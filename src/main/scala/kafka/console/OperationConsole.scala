@@ -1,7 +1,6 @@
 package kafka.console
 
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
-import kafka.admin.ReassignPartitionsCommand
 import org.apache.kafka.clients.admin.{ElectLeadersOptions, ListPartitionReassignmentsOptions, PartitionReassignment}
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.common.serialization.ByteArrayDeserializer
@@ -214,10 +213,10 @@ class OperationConsole(config: KafkaConfig, topicConsole: TopicConsole,
         topicList.asScala.flatMap(_.partitions().asScala.map(t => new TopicPartition(topic, t.partition()))).toSet.asJava
     }
 
-    def modifyInterBrokerThrottle(reassigningBrokers: util.Set[Int],
+    def modifyInterBrokerThrottle(reassigningBrokers: util.Set[Integer],
         interBrokerThrottle: Long): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            ReassignPartitionsCommand.modifyInterBrokerThrottle(admin, reassigningBrokers.asScala.toSet, interBrokerThrottle)
+            ReplicaReassignments.brokerThrottle(admin, reassigningBrokers, interBrokerThrottle.toString)
             (true, "")
         }, e => {
             log.error("modifyInterBrokerThrottle error.", e)
@@ -225,9 +224,9 @@ class OperationConsole(config: KafkaConfig, topicConsole: TopicConsole,
         }).asInstanceOf[(Boolean, String)]
     }
 
-    def clearBrokerLevelThrottles(brokers: util.Set[Int]): (Boolean, String) = {
+    def clearBrokerLevelThrottles(brokers: util.Set[Integer]): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            ReassignPartitionsCommand.clearBrokerLevelThrottles(admin, brokers.asScala.toSet)
+            ReplicaReassignments.brokerThrottle(admin, brokers, null)
             (true, "")
         }, e => {
             log.error("clearBrokerLevelThrottles error.", e)
@@ -249,27 +248,14 @@ class OperationConsole(config: KafkaConfig, topicConsole: TopicConsole,
 
     def cancelPartitionReassignments(reassignments: util.Set[TopicPartition]): util.Map[TopicPartition, Throwable] = {
         withAdminClientAndCatchError(admin => {
-            val res = ReassignPartitionsCommand.cancelPartitionReassignments(admin, reassignments.asScala.toSet)
-            res.asJava
+            ReplicaReassignments.cancel(admin, reassignments)
         }, e => {
             log.error("cancelPartitionReassignments error.", e)
             throw e
         }).asInstanceOf[util.Map[TopicPartition, Throwable]]
     }
 
-    def proposedAssignments(reassignmentJson: String,
-        brokerListString: String): util.Map[TopicPartition, util.List[Int]] = {
-        withAdminClientAndCatchError(admin => {
-            val map = ReassignPartitionsCommand.generateAssignment(admin, reassignmentJson, brokerListString, true)._1
-            val res = new util.HashMap[TopicPartition, util.List[Int]]()
-            for (tp <- map.keys) {
-                res.put(tp, map(tp).asJava)
-//                res.put(tp, map.getOrElse(tp, Seq.empty).asJava)
-            }
-            res
-        }, e => {
-            log.error("proposedAssignments error.", e)
-            throw e
-        })
-    }.asInstanceOf[util.Map[TopicPartition, util.List[Int]]]
+    def proposedAssignments(topic: String, brokers: util.List[Integer]): util.Map[TopicPartition, util.List[Integer]] = {
+        withAdminClient(admin => ReplicaReassignments.propose(admin, topic, brokers))
+    }
 }

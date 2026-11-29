@@ -3,9 +3,9 @@ package kafka.console
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo
 import org.apache.kafka.clients.admin._
-import org.apache.kafka.clients.consumer.{ConsumerConfig, OffsetAndMetadata, OffsetResetStrategy}
+import org.apache.kafka.clients.consumer.{ConsumerConfig, OffsetAndMetadata}
 import org.apache.kafka.common.requests.ListOffsetsResponse
-import org.apache.kafka.common.{ConsumerGroupState, TopicPartition}
+import org.apache.kafka.common.{GroupState, TopicPartition}
 
 import java.time.Duration
 import java.util
@@ -23,9 +23,9 @@ import scala.jdk.CollectionConverters._
  * */
 class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig) with Logging {
 
-    def getConsumerGroupIdList(states: Set[ConsumerGroupState]): Set[String] = {
+    def getConsumerGroupIdList(states: Set[GroupState]): Set[String] = {
 
-        withAdminClientAndCatchError(admin => admin.listConsumerGroups(new ListConsumerGroupsOptions().inStates(states)).all().get()
+        withAdminClientAndCatchError(admin => admin.listGroups(ListGroupsOptions.forConsumerGroups().inGroupStates(states)).all().get()
             .asScala.map(_.groupId()).toSet.asJava,
             e => {
                 log.error("listConsumerGroups error.", e)
@@ -139,30 +139,22 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
     }
 
     def resetOffsetToEarliest(groupId: String, topic: String): (Boolean, String) = {
-        resetOffsetToEndpoint(groupId, topic, OffsetResetStrategy.EARLIEST)
+        resetOffsetToEndpoint(groupId, topic, OffsetSpec.earliest())
     }
 
-    def resetOffsetToEndpoint(groupId: String, topic: String, strategy: OffsetResetStrategy): (Boolean, String) = {
-        val props = new Properties()
-        props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId)
-        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
-        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, strategy.name().toLowerCase);
-        withConsumerAndCatchError(consumer => {
-            consumer.subscribe(Collections.singleton(topic))
-            consumer.poll(0)
-            val partitions = consumer.partitionsFor(topic).asScala.map(p => new TopicPartition(topic, p.partition())).toList
-            strategy match {
-                case OffsetResetStrategy.EARLIEST => consumer.seekToBeginning(partitions.asJava)
-                case OffsetResetStrategy.LATEST => consumer.seekToEnd(partitions.asJava)
-                case _ =>
-            }
-            partitions.foreach(consumer.position(_))
-            consumer.commitSync()
+    def resetOffsetToEndpoint(groupId: String, topic: String, endpoint: OffsetSpec): (Boolean, String) = {
+        withAdminClientAndCatchError(admin => {
+            val description = admin.describeTopics(Collections.singleton(topic), withTimeoutMs(new DescribeTopicsOptions))
+                .topicNameValues().get(topic).get()
+            val requests = description.partitions().asScala.map(p => new TopicPartition(topic, p.partition()) -> endpoint).toMap
+            val positions = admin.listOffsets(requests.asJava, withTimeoutMs(new ListOffsetsOptions)).all().get()
+            val offsets = positions.asScala.map { case (tp, result) => tp -> new OffsetAndMetadata(result.offset()) }
+            admin.alterConsumerGroupOffsets(groupId, offsets.asJava, withTimeoutMs(new AlterConsumerGroupOffsetsOptions)).all().get()
             (true, "")
         }, e => {
             log.error("resetOffsetToEndpoint error", e)
             (false, e.getMessage)
-        }, props).asInstanceOf[(Boolean, String)]
+        }).asInstanceOf[(Boolean, String)]
     }
 
     def resetPartitionToTargetOffset(groupId: String, partition: TopicPartition, offset: Long): (Boolean, String) = {

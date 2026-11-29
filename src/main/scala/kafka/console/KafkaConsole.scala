@@ -3,7 +3,6 @@ package kafka.console
 import com.google.common.cache.{CacheLoader, RemovalListener, RemovalNotification}
 import com.xuxd.kafka.console.cache.TimeBasedCache
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
-import kafka.zk.AdminZkClient
 import org.apache.kafka.clients.admin._
 import org.apache.kafka.clients.consumer.{ConsumerConfig, KafkaConsumer, OffsetAndMetadata}
 import org.apache.kafka.clients.producer.KafkaProducer
@@ -28,7 +27,7 @@ class KafkaConsole(config: KafkaConfig) {
 
 //    protected val timeoutMs: Int = config.getRequestTimeoutMs
 
-    protected def withAdminClient(f: Admin => Any): Any = {
+    protected def withAdminClient[T](f: Admin => T): T = {
 
         val admin = if (config.isCacheAdminConnection())  AdminCache.cache.get(ContextConfigHolder.CONTEXT_CONFIG.get().getBootstrapServer()) else createAdminClient()
         try {
@@ -100,19 +99,6 @@ class KafkaConsole(config: KafkaConfig) {
         finally {
             producer.close()
         }
-    }
-
-    @Deprecated
-    protected def withZKClient(f: AdminZkClient => Any): Any = {
-//        val zkClient = KafkaZkClient(config.getZookeeperAddr, false, 30000, 30000, Int.MaxValue, Time.SYSTEM)
-        // 3.x
-//        val zkClient = KafkaZkClient(config.getZookeeperAddr, false, 30000, 30000, Int.MaxValue, Time.SYSTEM, new ZKClientConfig(), "KafkaZkClient")
-//        val adminZkClient = new AdminZkClient(zkClient)
-//        try {
-//            f(adminZkClient)
-//        } finally {
-//            zkClient.close()
-//        }
     }
 
     protected def createAdminClient(props: Properties): Admin = {

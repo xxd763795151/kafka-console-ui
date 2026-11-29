@@ -2,7 +2,7 @@ package com.xuxd.kafka.console.beans.vo;
 
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.kafka.common.config.internals.QuotaConfigs;
+import org.apache.kafka.server.config.QuotaConfig;
 import org.apache.kafka.common.quota.ClientQuotaEntity;
 
 import java.util.List;
@@ -44,9 +44,9 @@ public class ClientQuotaEntityVO {
                     break;
             }
         });
-        entityVO.setConsumerRate(convert(config.getOrDefault(QuotaConfigs.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, "")));
-        entityVO.setProducerRate(convert(config.getOrDefault(QuotaConfigs.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, "")));
-        entityVO.setRequestPercentage(config.getOrDefault(QuotaConfigs.REQUEST_PERCENTAGE_OVERRIDE_CONFIG, "").toString());
+        entityVO.setConsumerRate(convert(config.getOrDefault(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, "")));
+        entityVO.setProducerRate(convert(config.getOrDefault(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, "")));
+        entityVO.setRequestPercentage(config.getOrDefault(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG, "").toString());
         return entityVO;
     }
 

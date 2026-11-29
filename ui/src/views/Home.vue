@@ -112,7 +112,7 @@ const columns = [
     key: "host",
   },
   {
-    title: "broker版本",
+    title: "Broker 版本（推测）",
     dataIndex: "brokerVersion",
     key: "brokerVersion",
   },

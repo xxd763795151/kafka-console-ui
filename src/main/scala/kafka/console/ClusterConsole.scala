@@ -45,6 +45,7 @@ class ClusterConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
     }
 
     def listBrokerVersionInfo(): java.util.HashMap[Node, NodeApiVersions] = {
-        BrokerApiVersion.listAllBrokerApiVersionInfo()
+        withAdminClient(admin => BrokerApiVersion.listAllBrokerApiVersionInfo(admin,
+            ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()))
     }
 }

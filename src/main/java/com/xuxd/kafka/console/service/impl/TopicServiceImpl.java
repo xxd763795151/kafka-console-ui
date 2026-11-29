@@ -1,6 +1,5 @@
 package com.xuxd.kafka.console.service.impl;
 
-import com.google.gson.Gson;
 import com.xuxd.kafka.console.beans.ReplicaAssignment;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.enums.TopicThrottleSwitch;
@@ -8,7 +7,6 @@ import com.xuxd.kafka.console.beans.enums.TopicType;
 import com.xuxd.kafka.console.beans.vo.TopicDescriptionVO;
 import com.xuxd.kafka.console.beans.vo.TopicPartitionVO;
 import com.xuxd.kafka.console.service.TopicService;
-import com.xuxd.kafka.console.utils.GsonUtil;
 import kafka.console.MessageConsole;
 import kafka.console.TopicConsole;
 import lombok.extern.slf4j.Slf4j;
@@ -42,8 +40,6 @@ public class TopicServiceImpl implements TopicService {
 
     @Autowired
     private MessageConsole messageConsole;
-
-    private Gson gson = GsonUtil.INSTANCE.get();
 
     @Override public ResponseData getTopicNameList(boolean internal) {
         return ResponseData.create().data(topicConsole.getTopicNameList(internal)).success();
@@ -165,14 +161,16 @@ public class TopicServiceImpl implements TopicService {
     }
 
     @Override public ResponseData getCurrentReplicaAssignment(String topic) {
-        Tuple2<Object, String> tuple2 = topicConsole.getCurrentReplicaAssignmentJson(topic);
-        boolean success = (boolean) tuple2._1();
-
-        return success ? ResponseData.create().data(gson.fromJson(tuple2._2(), ReplicaAssignment.class)).success() : ResponseData.create().failed(tuple2._2());
+        try {
+            return ResponseData.create().data(topicConsole.currentReplicaAssignment(topic)).success();
+        } catch (Exception e) {
+            log.error("Failed to read replica assignment for {}", topic, e);
+            return ResponseData.create().failed(e.getMessage());
+        }
     }
 
     @Override public ResponseData updateReplicaAssignment(ReplicaAssignment assignment) {
-        Tuple2<Object, String> tuple2 = topicConsole.updateReplicas(gson.toJson(assignment), assignment.getInterBrokerThrottle());
+        Tuple2<Object, String> tuple2 = topicConsole.updateReplicas(assignment);
         boolean success = (boolean) tuple2._1();
         return success ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
     }

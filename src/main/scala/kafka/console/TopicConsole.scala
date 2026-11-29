@@ -1,12 +1,10 @@
 package kafka.console
 
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
-import kafka.admin.ReassignPartitionsCommand._
-import kafka.utils.Json
+import com.xuxd.kafka.console.beans.ReplicaAssignment
 import org.apache.kafka.clients.admin._
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
-import org.apache.kafka.common.utils.Time
-import org.apache.kafka.common.{TopicPartition, TopicPartitionReplica}
+import org.apache.kafka.common.TopicPartition
 
 import java.util
 import java.util.concurrent.{ExecutionException, TimeUnit}
@@ -62,7 +60,7 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
         if (topics == null || topics.isEmpty) {
             Collections.emptyList()
         } else {
-            withAdminClientAndCatchError(admin => new util.ArrayList[TopicDescription](admin.describeTopics(topics).all().get().values()), e => {
+            withAdminClientAndCatchError(admin => new util.ArrayList[TopicDescription](admin.describeTopics(topics).allTopicNames().get().values()), e => {
                 log.error("describeTopics error.", e)
                 Collections.emptyList()
             }).asInstanceOf[List[TopicDescription]]
@@ -137,83 +135,28 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
         }).asInstanceOf[(Boolean, String)]
     }
 
-    def getCurrentReplicaAssignmentJson(topic: String): (Boolean, String) = {
-        withAdminClientAndCatchError(admin => {
-            val json = formatAsReassignmentJson(getReplicaAssignmentForTopics(admin, Seq(topic)), Map.empty)
-            (true, json)
-        }, e => {
-            log.error("getCurrentReplicaAssignmentJson error, ", e)
-            (false, e.getMessage)
-        }).asInstanceOf[(Boolean, String)]
+    def currentReplicaAssignment(topic: String): ReplicaAssignment = {
+        withAdminClient(admin => ReplicaReassignments.current(admin, topic))
     }
 
-    def updateReplicas(reassignmentJson: String, interBrokerThrottle: Long = -1L): (Boolean, String) = {
+    def updateReplicas(assignment: ReplicaAssignment): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            executeAssignment(admin, reassignmentJson, interBrokerThrottle)
+            ReplicaReassignments.execute(admin, assignment, ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs())
             (true, "")
         }, e => {
-            log.error("executeAssignment error, ", e)
+            log.error("updateReplicas error", e)
             (false, e.getMessage)
         }).asInstanceOf[(Boolean, String)]
-    }
-
-    /**
-     * Copy and modify from @{link kafka.admin.ReassignPartitionsCommand#executeAssignment}.
-     */
-    def executeAssignment(adminClient: Admin,
-        reassignmentJson: String,
-        interBrokerThrottle: Long = -1L,
-        logDirThrottle: Long = -1L,
-        timeoutMs: Long = 30000L,
-        time: Time = Time.SYSTEM): Unit = {
-        val (proposedParts, proposedReplicas) = parseExecuteAssignmentArgs(reassignmentJson)
-        val currentReassignments = adminClient.
-            listPartitionReassignments().reassignments().get().asScala
-        // If there is an existing assignment
-        // This helps avoid surprising users.
-        if (currentReassignments.nonEmpty) {
-            throw new TerseReassignmentFailureException("Cannot execute because there is an existing partition assignment.")
-        }
-        verifyBrokerIds(adminClient, proposedParts.values.flatten.toSet)
-        val currentParts = getReplicaAssignmentForPartitions(adminClient, proposedParts.keySet.toSet)
-        log.info("currentPartitionReplicaAssignment: " + currentPartitionReplicaAssignmentToString(proposedParts, currentParts))
-        log.info(s"newPartitionReplicaAssignment: $reassignmentJson")
-
-        if (interBrokerThrottle >= 0 || logDirThrottle >= 0) {
-
-            if (interBrokerThrottle >= 0) {
-                val moveMap = calculateProposedMoveMap(currentReassignments, proposedParts, currentParts)
-                modifyReassignmentThrottle(adminClient, moveMap)
-            }
-
-            if (logDirThrottle >= 0) {
-                val movingBrokers = calculateMovingBrokers(proposedReplicas.keySet.toSet)
-                modifyLogDirThrottle(adminClient, movingBrokers, logDirThrottle)
-            }
-        }
-
-        // Execute the partition reassignments.
-        val errors = alterPartitionReassignments(adminClient, proposedParts)
-        if (errors.nonEmpty) {
-            throw new TerseReassignmentFailureException(
-                "Error reassigning partition(s):%n%s".format(
-                    errors.keySet.toBuffer.sortWith(compareTopicPartitions).map { part =>
-                        s"$part: ${errors(part).getMessage}"
-                    }.mkString(System.lineSeparator())))
-        }
-        if (proposedReplicas.nonEmpty) {
-            executeMoves(adminClient, proposedReplicas, timeoutMs, time)
-        }
     }
 
     def configThrottle(topic: String, partitions: util.List[Integer]): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            val throttles = {
+            val throttle = {
                 if (partitions.get(0) == -1) {
-                    Map(topic -> "*")
+                    "*"
                 } else {
                     val topicDescription = admin.describeTopics(Collections.singleton(topic), withTimeoutMs(new DescribeTopicsOptions))
-                        .all().get().values().asScala.toList
+                        .allTopicNames().get().values().asScala.toList
 
                     def convert(partition: Integer, replicas: scala.List[Int]): String = {
                         replicas.map("%d:%d".format(partition, _)).toSet.mkString(",")
@@ -224,10 +167,10 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
                         case Some(v) => v.toList
                         case None => throw new IllegalArgumentException
                     })).toList
-                    Map(topic -> conf.mkString(","))
+                    conf.mkString(",")
                 }
             }
-            modifyTopicThrottles(admin, throttles, throttles)
+            ReplicaReassignments.topicThrottle(admin, topic, throttle, throttle)
             (true, "")
         }, e => {
             log.error("configThrottle error, ", e)
@@ -237,7 +180,7 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
 
     def clearThrottle(topic: String): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            clearTopicLevelThrottles(admin, Collections.singleton(topic).asScala.toSet)
+            ReplicaReassignments.topicThrottle(admin, topic, null, null)
             (true, "")
         }, e => {
             log.error("clearThrottle error, ", e)
@@ -261,44 +204,10 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
         }).asInstanceOf[util.Map[TopicPartition, java.lang.Long]]
     }
 
-    /**
-     * Get the current replica assignments for some topics.
-     *
-     * @param adminClient The AdminClient to use.
-     * @param topics      The topics to get information about.
-     * @return A map from partitions to broker assignments.
-     *         If any topic can't be found, an exception will be thrown.
-     */
-    private def getReplicaAssignmentForTopics(adminClient: Admin,
-        topics: Seq[String])
-    : Map[TopicPartition, Seq[Int]] = {
-        describeTopics(adminClient, topics.toSet.asJava).flatMap {
-            case (topicName, topicDescription) => topicDescription.partitions.asScala.map { info =>
-                (new TopicPartition(topicName, info.partition), info.replicas.asScala.map(_.id).toSeq)
-            }
-        }
-    }
-
-    private def formatAsReassignmentJson(partitionsToBeReassigned: Map[TopicPartition, Seq[Int]],
-        replicaLogDirAssignment: Map[TopicPartitionReplica, String]): String = {
-        Json.encodeAsString(Map(
-            "version" -> 1,
-            "partitions" -> partitionsToBeReassigned.keySet.toBuffer.sortWith(compareTopicPartitions).map {
-                tp =>
-                    val replicas = partitionsToBeReassigned(tp)
-                    Map(
-                        "topic" -> tp.topic,
-                        "partition" -> tp.partition,
-                        "replicas" -> replicas.asJava
-                    ).asJava
-            }.asJava
-        ).asJava)
-    }
-
     private def describeTopics(adminClient: Admin,
         topics: Set[String])
     : Map[String, TopicDescription] = {
-        adminClient.describeTopics(topics).values.asScala.map { case (topicName, topicDescriptionFuture) =>
+        adminClient.describeTopics(topics).topicNameValues().asScala.map { case (topicName, topicDescriptionFuture) =>
             try topicName -> topicDescriptionFuture.get
             catch {
                 case t: ExecutionException if t.getCause.isInstanceOf[UnknownTopicOrPartitionException] =>
@@ -306,11 +215,5 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
                         new UnknownTopicOrPartitionException(s"Topic $topicName not found."))
             }
         }
-    }
-
-    private def modifyReassignmentThrottle(admin: Admin, moveMap: MoveMap): Unit = {
-        val leaderThrottles = calculateLeaderThrottles(moveMap)
-        val followerThrottles = calculateFollowerThrottles(moveMap)
-        modifyTopicThrottles(admin, leaderThrottles, followerThrottles)
     }
 }

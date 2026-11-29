@@ -9,8 +9,8 @@ import com.xuxd.kafka.console.beans.dto.ResetOffsetDTO;
 import com.xuxd.kafka.console.service.ConsumerService;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.kafka.clients.consumer.OffsetResetStrategy;
-import org.apache.kafka.common.ConsumerGroupState;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -37,9 +37,9 @@ public class ConsumerController {
         }
         List<String> groupIdList = StringUtils.isNotBlank(dto.getGroupId()) ? Collections.singletonList(dto.getGroupId()) : Collections.emptyList();
 
-        Set<ConsumerGroupState> stateSet = new HashSet<>();
+        Set<GroupState> stateSet = new HashSet<>();
         if (CollectionUtils.isNotEmpty(dto.getStates())) {
-            dto.getStates().stream().forEach(s -> stateSet.add(ConsumerGroupState.valueOf(s.toUpperCase())));
+            dto.getStates().stream().forEach(s -> stateSet.add(GroupState.valueOf(s.toUpperCase())));
         }
         return consumerService.getConsumerGroupList(groupIdList, stateSet);
     }
@@ -83,10 +83,10 @@ public class ConsumerController {
                 switch (offsetDTO.getType()) {
                     case ResetOffsetDTO.Type
                             .EARLIEST:
-                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetResetStrategy.EARLIEST);
+                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetSpec.earliest());
                         break;
                     case ResetOffsetDTO.Type.LATEST:
-                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetResetStrategy.LATEST);
+                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetSpec.latest());
                         break;
                     case ResetOffsetDTO.Type.TIMESTAMP:
                         res = consumerService.resetOffsetByDate(offsetDTO.getGroupId(), offsetDTO.getTopic(), offsetDTO.getDateStr());

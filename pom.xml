@@ -22,10 +22,10 @@
         <frontend-maven-plugin.version>1.15.0</frontend-maven-plugin.version>
         <npm.version>11.6.2</npm.version>
         <compiler.version>17</compiler.version>
-        <kafka.version>3.5.0</kafka.version>
+        <kafka.version>4.4.0</kafka.version>
         <maven.assembly.plugin.version>3.7.1</maven.assembly.plugin.version>
         <mybatis-plus-spring-boot4-starter.version>3.5.17</mybatis-plus-spring-boot4-starter.version>
-        <scala.version>2.13.6</scala.version>
+        <scala.version>2.13.18</scala.version>
         <scala-maven-plugin.version>4.9.0</scala-maven-plugin.version>
         <build-helper-maven-plugin.version>3.6.0</build-helper-maven-plugin.version>
         <guava.version>33.2.1-jre</guava.version>
@@ -38,11 +38,6 @@
         <dependency>
             <groupId>org.scala-lang</groupId>
             <artifactId>scala-library</artifactId>
-            <version>${scala.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.scala-lang</groupId>
-            <artifactId>scala-compiler</artifactId>
             <version>${scala.version}</version>
         </dependency>
 
@@ -84,30 +79,17 @@
             <artifactId>kafka-clients</artifactId>
             <version>${kafka.version}</version>
         </dependency>
-
         <dependency>
             <groupId>org.apache.kafka</groupId>
-            <artifactId>kafka_2.13</artifactId>
+            <artifactId>kafka-metadata</artifactId>
             <version>${kafka.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>com.typesafe.scala-logging</groupId>
-                    <artifactId>scala-logging_2.13</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
-
-<!--        <dependency>-->
-<!--            <groupId>org.apache.kafka</groupId>-->
-<!--            <artifactId>kafka-tools</artifactId>-->
-<!--            <version>${kafka.version}</version>-->
-<!--        </dependency>-->
-
         <dependency>
-            <groupId>com.typesafe.scala-logging</groupId>
-            <artifactId>scala-logging_2.13</artifactId>
-            <version>3.9.2</version>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-server-common</artifactId>
+            <version>${kafka.version}</version>
         </dependency>
+
 
         <dependency>
             <groupId>org.apache.commons</groupId>

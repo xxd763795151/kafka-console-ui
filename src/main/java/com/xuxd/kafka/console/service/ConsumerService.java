@@ -3,8 +3,8 @@ package com.xuxd.kafka.console.service;
 import com.xuxd.kafka.console.beans.ResponseData;
 import java.util.List;
 import java.util.Set;
-import org.apache.kafka.clients.consumer.OffsetResetStrategy;
-import org.apache.kafka.common.ConsumerGroupState;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.TopicPartition;
 
 /**
@@ -15,7 +15,7 @@ import org.apache.kafka.common.TopicPartition;
  **/
 public interface ConsumerService {
 
-    ResponseData getConsumerGroupList(List<String> groupIds, Set<ConsumerGroupState> states);
+    ResponseData getConsumerGroupList(List<String> groupIds, Set<GroupState> states);
 
     ResponseData deleteConsumerGroup(String groupId);
 
@@ -25,7 +25,7 @@ public interface ConsumerService {
 
     ResponseData addSubscription(String groupId, String topic);
 
-    ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetResetStrategy strategy);
+    ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetSpec strategy);
 
     ResponseData resetOffsetByDate(String groupId, String topic, String dateStr);
 

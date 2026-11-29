@@ -4,8 +4,7 @@ import java.util
 import java.util.Collections
 import java.util.concurrent.TimeUnit
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
-import kafka.console.ConfigConsole.BrokerLoggerConfigType
-import kafka.server.ConfigType
+import org.apache.kafka.common.config.ConfigResource.Type
 import org.apache.kafka.clients.admin.{AlterConfigOp, Config, ConfigEntry, DescribeConfigsOptions}
 import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.internals.Topic
@@ -23,46 +22,46 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
     import java.util.List
 
     def getTopicConfig(topic: String): List[ConfigEntry] = {
-        getConfig(ConfigType.Topic, topic)
+        getConfig(Type.TOPIC, topic)
     }
 
     def getBrokerConfig(broker: String): List[ConfigEntry] = {
-        getConfig(ConfigType.Broker, broker)
+        getConfig(Type.BROKER, broker)
     }
 
     def getBrokerLoggerConfig(broker: String): List[ConfigEntry] = {
-        getConfig(BrokerLoggerConfigType, broker)
+        getConfig(Type.BROKER_LOGGER, broker)
     }
 
     def setBrokerConfig(broker: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(ConfigType.Broker, broker, entry, AlterConfigOp.OpType.SET)
+        alterConfig(Type.BROKER, broker, entry, AlterConfigOp.OpType.SET)
     }
 
     def deleteBrokerConfig(broker: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(ConfigType.Broker, broker, entry, AlterConfigOp.OpType.DELETE)
+        alterConfig(Type.BROKER, broker, entry, AlterConfigOp.OpType.DELETE)
     }
 
     def setTopicConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(ConfigType.Topic, topic, entry, AlterConfigOp.OpType.SET)
+        alterConfig(Type.TOPIC, topic, entry, AlterConfigOp.OpType.SET)
     }
 
     def deleteTopicConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(ConfigType.Topic, topic, entry, AlterConfigOp.OpType.DELETE)
+        alterConfig(Type.TOPIC, topic, entry, AlterConfigOp.OpType.DELETE)
     }
 
     def setBrokerLoggerConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(BrokerLoggerConfigType, topic, entry, AlterConfigOp.OpType.SET)
+        alterConfig(Type.BROKER_LOGGER, topic, entry, AlterConfigOp.OpType.SET)
     }
 
     def deleteBrokerLoggerConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(BrokerLoggerConfigType, topic, entry, AlterConfigOp.OpType.DELETE)
+        alterConfig(Type.BROKER_LOGGER, topic, entry, AlterConfigOp.OpType.DELETE)
     }
 
-    def getConfig(entityType: String, entityName: String): List[ConfigEntry] = {
+    def getConfig(entityType: Type, entityName: String): List[ConfigEntry] = {
         getResourceConfig(entityType, entityName, false).asJava
     }
 
-    def alterConfig(entityType: String, entityName: String, entry: ConfigEntry,
+    def alterConfig(entityType: Type, entityName: String, entry: ConfigEntry,
         opType: AlterConfigOp.OpType): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
             val configResource = new ConfigResource(getResourceTypeAndValidate(entityType, entityName), entityName)
@@ -77,7 +76,7 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
         }).asInstanceOf[(Boolean, String)]
     }
 
-    private def getResourceConfig(entityType: String, entityName: String, includeSynonyms: Boolean) = {
+    private def getResourceConfig(entityType: Type, entityName: String, includeSynonyms: Boolean) = {
         val configResourceType = getResourceTypeAndValidate(entityType, entityName)
 
         val configResource = new ConfigResource(configResourceType, entityName)
@@ -96,21 +95,21 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
 
     }
 
-    private def getResourceTypeAndValidate(entityType: String, entityName: String): ConfigResource.Type = {
+    private def getResourceTypeAndValidate(entityType: Type, entityName: String): Type = {
         def validateBrokerId(): Unit = try entityName.toInt catch {
             case _: NumberFormatException =>
                 throw new IllegalArgumentException(s"The entity name for $entityType must be a valid integer broker id, found: $entityName")
         }
 
         val configResourceType = entityType match {
-            case ConfigType.Topic =>
+            case Type.TOPIC =>
                 if (!entityName.isEmpty)
                     Topic.validate(entityName)
                 ConfigResource.Type.TOPIC
-            case ConfigType.Broker =>
+            case Type.BROKER =>
                 validateBrokerId()
                 ConfigResource.Type.BROKER
-            case BrokerLoggerConfigType =>
+            case Type.BROKER_LOGGER =>
                 if (!entityName.isEmpty)
                     validateBrokerId()
                 ConfigResource.Type.BROKER_LOGGER
@@ -118,8 +117,4 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
         }
         configResourceType
     }
-}
-
-object ConfigConsole {
-    val BrokerLoggerConfigType = "broker-loggers"
 }
