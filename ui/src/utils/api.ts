@@ -152,6 +152,14 @@ export const KafkaTopicApi: Record<string, ApiConfig> = {
   },
 };
 
+export const DiagnosticsApi = {
+  features: { url: '/diagnostics/features', method: 'get' },
+  quorum: { url: '/diagnostics/quorum', method: 'get' },
+  groups: { url: '/diagnostics/groups', method: 'post' },
+  members: { url: '/diagnostics/members', method: 'get' },
+  shareOffsets: { url: '/diagnostics/share-offsets', method: 'get' },
+} satisfies Record<string, ApiConfig>;
+
 export const KafkaConsumerApi: Record<string, ApiConfig> = {
   getConsumerGroupList: {
     url: '/consumer/group/list',

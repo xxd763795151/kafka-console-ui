@@ -36,6 +36,7 @@
             </template>
           </template>
         </a-table>
+        <ClusterDiagnostics />
       </div>
       <BrokerConfig
         :open="showBrokerConfigDialog"
@@ -52,6 +53,7 @@ import { defineComponent } from "vue";
 import request from "@/utils/request";
 import { KafkaClusterApi } from "@/utils/api";
 import BrokerConfig from "@/views/cluster/BrokerConfig.vue";
+import ClusterDiagnostics from "./ClusterDiagnostics.vue";
 import notification from "ant-design-vue/lib/notification";
 
 interface NodeRecord {
@@ -86,7 +88,7 @@ const columns = [
 
 export default defineComponent({
   name: "Cluster",
-  components: { BrokerConfig },
+  components: { BrokerConfig, ClusterDiagnostics },
   data() {
     return {
       data: [] as NodeRecord[],

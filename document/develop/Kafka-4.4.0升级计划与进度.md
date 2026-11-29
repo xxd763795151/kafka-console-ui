@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 2 已完成发行包和现有功能回归。Windows 删除 Topic 时有一项 Broker 端异常，详见下文。下一阶段从集群特性版本与 KRaft 仲裁的只读视图开始。**
+**阶段 3 已完成。管理台可查看集群特性、KRaft 仲裁及四类组的成员或分配。下一阶段从 Share 组的配置和位点操作开始。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -17,7 +17,7 @@
 | 0 · 准备 | 已完成 | 核对当前依赖与目标源码，记录迁移入口、功能清单、验收条件，建立仓库协作约定。 |
 | 1 · 依赖与编译迁移 | 已完成 | 已核对 Maven 依赖树，完成生产与测试代码的干净编译。构件来源和定向验证结果见下文。 |
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
-| 3 · 集群能力与组只读视图 | 待开始 | 展示集群已生效的特性版本和 KRaft 仲裁状态；在组列表区分 Classic、Consumer、Share、Streams，并展示对应成员、分配、任务或位点。用不同类型的组验证结果，区分空组、无权限和特性未启用。 |
+| 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 待开始 | 分批交付下方的组管理功能。位点操作核对目标组状态及逐分区结果，DLQ 和拓扑展示分别验证已启用和未配置的情况。 |
 | 5 · 其他管理能力 | 待排期 | 从下方清单按实际需求选取。选定单项后记录其验收条件、所需权限和测试环境，再开始实现。 |
 
@@ -59,6 +59,25 @@ mvn -B -Pdeploy package "-Dtest=ClientCacheKeyTest,ReplicaReassignmentsTest,Cont
 
 **Windows 删除 Topic。** 管理台提交删除后，测试 Broker 重命名分区目录时抛出 `AccessDeniedException` 并退出，首次重启仍遇到同一分区目录。停机隔离本次创建的临时分区目录后，原节点已重启并通过管理台读回节点与协议明细。此次未验收 Windows 上删除 Topic 后 Broker 持续可用，后续复测使用独立数据目录。
 
+### 阶段 3 实现与验证
+
+| 入口 | 可读取的信息 |
+| --- | --- |
+| 集群页 · 集群特性版本 | `describeFeatures` 返回的集群生效级别、生效 Epoch 和响应节点支持范围。缺失的范围显示为“未报告”。 |
+| 集群页 · KRaft 元数据仲裁 | `describeMetadataQuorum` 返回的 Leader ID、Leader Epoch、高水位，以及 Voter 和 Observer 的日志末端、最近拉取与追平时间。两个面板可以独立刷新和报告错误。 |
+| 消费组页 · 查询与成员 | 按组 ID、类型、状态查询。Classic、Consumer、Share、Streams 按类型批量描述。组内没有成员时数量为 0，个别组读取失败时在该行显示原因。 |
+| Consumer、Share 与 Streams 详情 | Consumer 显示成员 Epoch 和当前、目标分区。Share 显示成员分配与分区起始位点。Streams 按当前、目标分配分别展示活跃、备用、预热任务。成员与位点查询沿用 `group:client` 和 `group:consumer-detail` 权限。 |
+
+使用独立数据目录和 Kafka 4.4.0 客户端创建四种活跃组及一个空组。已读回 Consumer 的当前与目标分配、Share 的分区起始位点、Streams 的活跃任务，并验证精确组 ID、类型及状态组合筛选。在受限 Kafka 账号下，仲裁、组成员和 Share 位点查询返回授权失败。Kafka 可能按 ACL 过滤组列表，页面的空结果表示没有可见的匹配组。
+
+在第二个集群上关闭 `group.version`、`share.version` 和 `streams.version`，按对应类型筛选时均显示特性未启用。浏览器验证了仲裁和特性面板、消费组搜索、Consumer 成员弹窗、Share 位点和 Streams 任务。实测 Streams 拓扑产生了活跃任务，非空备用和预热任务的映射由[专项测试](../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)覆盖。
+
+以下命令通过前端类型检查、Vite 构建、15 项定向后端测试和发行包构建。
+
+```powershell
+mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,ReplicaReassignmentsTest,ContextSetFilterTest,GlobalExceptionHandlerTest,DataInitTest,KafkaConsoleUiApplicationTests" "-Dspring.datasource.url=jdbc:h2:mem:stage3;DB_CLOSE_DELAY=-1"
+```
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -77,5 +96,6 @@ mvn -B -Pdeploy package "-Dtest=ClientCacheKeyTest,ReplicaReassignmentsTest,Cont
 | 2026-11-28 | 0 | 已核对 POM、现有打包依赖、前后端调用点及目标源码。当前成果为协作约定与本计划；4.4 编译、打包和集群回归均待执行。 | 从阶段 1 开始，确认 4.4.0 依赖解析结果，按编译错误逐项适配。 |
 | 2026-11-29 | 1 | 完成 Kafka 4.4.0 依赖与编译迁移，适配副本重分配、Broker API 探测、普通消费组位点、配额及 SCRAM。依赖树、定向后端测试和前端构建通过。 | 进入阶段 2，先在本机 4.4.0 集群核对节点和 Topic 列表，再回归读写操作和发行包。 |
 | 2026-11-29 | 2 | 已从发行包验证单节点读写、认证集群、多 Broker 副本变更、跨集群位点同步和页面登录。修复连接缓存和首次登录的集群初始化问题，记录 Windows 删除 Topic 的异常。 | 阶段 3 先接入 `describeFeatures` 和 `describeMetadataQuorum`，再扩展组类型和各类组的详情。 |
+| 2026-11-29 | 3 | 完成集群与组的只读页面，使用四类真实组、关闭特性的集群和受限 Kafka 账号完成联调。 | 阶段 4 先交付 Share 组配置与位点操作，逐分区核对结果。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

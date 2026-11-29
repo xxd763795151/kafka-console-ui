@@ -33,6 +33,7 @@ public class FilterConfig {
                 "/cluster/*",
                 "/config/*",
                 "/consumer/*",
+                "/diagnostics/*",
                 "/message/*",
                 "/topic/*",
                 "/op/*",
