@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * kafka-console-ui.
@@ -81,20 +82,26 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData getClusterInfoList() {
+        return ResponseData.create().data(visibleClusters().collect(Collectors.toList())).success();
+    }
+
+    private Stream<ClusterInfoVO> visibleClusters() {
         // 如果开启权限管理，当前用户没有集群切换->集群信息的编辑权限，隐藏集群的属性信息，避免ACL属性暴露出来
         Credentials credentials = CredentialsContext.get();
         boolean enableClusterAuthority = credentials != null && authConfig.isEnableClusterAuthority();
         final Set<Long> clusterInfoIdSet = new HashSet<>();
         if (enableClusterAuthority) {
             List<Long> roleIdList = credentials.getRoleIdList();
+            if (CollectionUtils.isEmpty(roleIdList)) {
+                return Stream.empty();
+            }
             QueryWrapper<ClusterRoleRelationDO> queryWrapper = new QueryWrapper<>();
             queryWrapper.in("role_id", roleIdList);
             clusterInfoIdSet.addAll(clusterRoleRelationMapper.selectList(queryWrapper).
                     stream().map(ClusterRoleRelationDO::getClusterInfoId).
                     collect(Collectors.toSet()));
         }
-        return ResponseData.create().
-                data(clusterInfoMapper.selectList(null).stream().
+        return clusterInfoMapper.selectList(null).stream().
                         filter(e -> !enableClusterAuthority || clusterInfoIdSet.contains(e.getId())).
                         map(e -> {
                             ClusterInfoVO vo = ClusterInfoVO.from(e);
@@ -102,7 +109,7 @@ public class ClusterServiceImpl implements ClusterService {
                                 vo.setProperties(Collections.emptyList());
                             }
                             return vo;
-                        }).collect(Collectors.toList())).success();
+                        });
     }
 
     @Override
@@ -161,11 +168,9 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData peekClusterInfo() {
-        List<ClusterInfoDO> dos = clusterInfoMapper.selectList(null);
-        if (CollectionUtils.isEmpty(dos)) {
-            return ResponseData.create().failed("No Cluster Info.");
-        }
-        return ResponseData.create().data(dos.stream().findFirst().map(ClusterInfoVO::from)).success();
+        return visibleClusters().findFirst()
+                .map(cluster -> ResponseData.create().data(cluster).success())
+                .orElseGet(() -> ResponseData.create().failed("No Cluster Info."));
     }
 
     @Override

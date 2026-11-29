@@ -58,6 +58,7 @@ public class ClusterController {
         return clusterService.updateClusterInfo(dto.to());
     }
 
+    @Permission
     @GetMapping("/info/peek")
     public Object peekClusterInfo() {
         return clusterService.peekClusterInfo();

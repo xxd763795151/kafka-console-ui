@@ -40,7 +40,7 @@
         </span>
       </div>
     </div>
-    <router-view class="content" />
+    <router-view v-if="$route.name === 'Login' || clusterReady" class="content" />
   </div>
 </template>
 
@@ -55,22 +55,38 @@ import {
   deleteUsername,
   getClusterInfo,
   getPermissions,
+  getToken,
   getUsername,
 } from '@/utils/local-cache';
 import { notification } from 'ant-design-vue';
 import { AUTH, CLUSTER } from '@/store/mutation-types';
+import store from '@/store';
 
 export default defineComponent({
   name: 'App',
   components: { SmileOutlined },
   data() {
     return {
-      config: {} as Record<string, any>,
+      clusterReady: false,
     };
   },
   created() {
     this.beforeLoadFn();
-    this.initClusterInfo();
+    if (!store.state.auth.enable || getToken()) {
+      this.initClusterInfo();
+    }
+  },
+  watch: {
+    '$route.path'(path: string, previousPath: string) {
+      if (!store.state.auth.enable) {
+        return;
+      }
+      if (path === '/login-page') {
+        this.clusterReady = false;
+      } else if (previousPath === '/login-page' && getToken()) {
+        this.initClusterInfo();
+      }
+    },
   },
   computed: {
     ...mapState({
@@ -97,24 +113,26 @@ export default defineComponent({
         this.setPermissions(perms);
       }
     },
-    initClusterInfo() {
+    async initClusterInfo() {
       const clusterInfo = getClusterInfo();
-      if (!clusterInfo) {
-        request({
+      try {
+        if (clusterInfo) {
+          this.switchCluster(clusterInfo);
+          return;
+        }
+        const res: any = await request({
           url: KafkaClusterApi.peekClusterInfo.url,
           method: KafkaClusterApi.peekClusterInfo.method,
-        }).then((res: any) => {
-          if (res.code == 0) {
-            this.switchCluster(res.data);
-          } else {
-            notification.error({
-              message: 'error',
-              description: res.msg,
-            });
-          }
         });
-      } else {
-        this.switchCluster(clusterInfo);
+        if (res.code == 0) {
+          this.switchCluster(res.data);
+        } else {
+          notification.error({ message: 'error', description: res.msg });
+        }
+      } catch {
+        // The request interceptor displays HTTP and network errors.
+      } finally {
+        this.clusterReady = true;
       }
     },
     logout() {

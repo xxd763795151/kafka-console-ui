@@ -15,7 +15,7 @@ import java.util.Properties
 import java.util.concurrent.Executors
 import scala.collection.{Map, Seq}
 import scala.concurrent.{ExecutionContext, Future}
-import scala.jdk.CollectionConverters.{MapHasAsJava, MapHasAsScala}
+import scala.jdk.CollectionConverters._
 
 /**
  * kafka-console-ui.
@@ -29,7 +29,7 @@ class KafkaConsole(config: KafkaConfig) {
 
     protected def withAdminClient[T](f: Admin => T): T = {
 
-        val admin = if (config.isCacheAdminConnection())  AdminCache.cache.get(ContextConfigHolder.CONTEXT_CONFIG.get().getBootstrapServer()) else createAdminClient()
+        val admin = if (config.isCacheAdminConnection) AdminCache.cache.get(ClientCacheKey.current()) else createAdminClient()
         try {
             f(admin)
         } finally {
@@ -49,12 +49,8 @@ class KafkaConsole(config: KafkaConfig) {
 
     protected def withConsumerAndCatchError(f: KafkaConsumer[Array[Byte], Array[Byte]] => Any, eh: Exception => Any,
         extra: Properties = new Properties()): Any = {
-//        val props = getProps()
-//        props.putAll(extra)
-//        props.put(ConsumerConfig.CLIENT_ID_CONFIG, String.valueOf(System.currentTimeMillis()))
-//        val consumer = new KafkaConsumer(props, new ByteArrayDeserializer, new ByteArrayDeserializer)
-        ConsumerCache.setProperties(extra)
-        val consumer = if (config.isCacheConsumerConnection) ConsumerCache.cache.get(ContextConfigHolder.CONTEXT_CONFIG.get().getBootstrapServer()) else KafkaConsole.createByteArrayKVConsumer(extra)
+        val key = ClientCacheKey.current(extra)
+        val consumer = if (config.isCacheConsumerConnection) ConsumerCache.cache.get(key) else key.createConsumer()
 
         try {
             f(consumer)
@@ -62,7 +58,6 @@ class KafkaConsole(config: KafkaConfig) {
             case er: Exception => eh(er)
         }
         finally {
-            ConsumerCache.clearProperties()
             if (!config.isCacheConsumerConnection) {
                 consumer.close()
             }
@@ -71,15 +66,15 @@ class KafkaConsole(config: KafkaConfig) {
 
     protected def withProducerAndCatchError(f: KafkaProducer[String, String] => Any, eh: Exception => Any,
         extra: Properties = new Properties()): Any = {
-        ProducerCache.setProperties(extra)
-        val producer = if (config.isCacheProducerConnection) ProducerCache.cache.get(ContextConfigHolder.CONTEXT_CONFIG.get().getBootstrapServer) else KafkaConsole.createProducer(extra)
+
+        val key = ClientCacheKey.current(extra)
+        val producer = if (config.isCacheProducerConnection) ProducerCache.cache.get(key) else key.createProducer()
         try {
             f(producer)
         } catch {
             case er: Exception => eh(er)
         }
         finally {
-            ProducerCache.clearProperties()
             if (!config.isCacheProducerConnection) {
                 producer.close()
             }
@@ -123,19 +118,6 @@ object KafkaConsole {
 
     def createAdminClient(): Admin = {
         Admin.create(getProps())
-    }
-
-    def createByteArrayKVConsumer(extra: Properties) : KafkaConsumer[Array[Byte], Array[Byte]] = {
-        val props = getProps()
-        props.putAll(extra)
-        props.put(ConsumerConfig.CLIENT_ID_CONFIG, String.valueOf(System.currentTimeMillis()))
-        new KafkaConsumer(props, new ByteArrayDeserializer, new ByteArrayDeserializer)
-    }
-
-    def createProducer(extra: Properties) : KafkaProducer[String, String] = {
-        val props = getProps()
-        props.putAll(extra)
-        new KafkaProducer(props, new StringSerializer, new StringSerializer)
     }
 
     def createByteArrayStringProducer(extra: Properties) : KafkaProducer[Array[Byte], Array[Byte]] = {
@@ -204,16 +186,38 @@ object KafkaConsole {
     implicit val ec = ExecutionContext.fromExecutorService(Executors.newFixedThreadPool(2))
 }
 
+private[console] final case class ClientCacheKey(clusterId: java.lang.Long, settings: scala.collection.immutable.Map[String, Object]) {
+    def createConsumer(): KafkaConsumer[Array[Byte], Array[Byte]] = {
+        val props = settings.updated(ConsumerConfig.CLIENT_ID_CONFIG, System.currentTimeMillis().toString)
+        new KafkaConsumer(props.asJava, new ByteArrayDeserializer, new ByteArrayDeserializer)
+    }
+
+    def createProducer(): KafkaProducer[String, String] =
+        new KafkaProducer(settings.asJava, new StringSerializer, new StringSerializer)
+
+    // The settings can contain SASL credentials. Cache diagnostics only need the cluster ID.
+    override def toString: String = s"cluster=$clusterId"
+}
+
+private[console] object ClientCacheKey {
+    def current(extra: Properties = new Properties()): ClientCacheKey = {
+        val props = KafkaConsole.getProps()
+        props.putAll(extra)
+        ClientCacheKey(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId,
+            props.entrySet().asScala.iterator.map(e => e.getKey.toString -> e.getValue).toMap)
+    }
+}
+
 object AdminCache {
 
     private val log: Logger = LoggerFactory.getLogger(this.getClass)
 
-    private val cacheLoader = new CacheLoader[String, Admin] {
-        override def load(key: String): Admin = KafkaConsole.createAdminClient()
+    private val cacheLoader = new CacheLoader[ClientCacheKey, Admin] {
+        override def load(key: ClientCacheKey): Admin = Admin.create(key.settings.asJava)
     }
 
-    private val removeListener = new RemovalListener[String, Admin] {
-        override def onRemoval(notification: RemovalNotification[String, Admin]): Unit = {
+    private val removeListener = new RemovalListener[ClientCacheKey, Admin] {
+        override def onRemoval(notification: RemovalNotification[ClientCacheKey, Admin]): Unit = {
             Future {
                 log.warn("Close expired admin connection: {}", notification.getKey)
                 notification.getValue.close()
@@ -222,21 +226,19 @@ object AdminCache {
 
         }
     }
-    val cache = new TimeBasedCache[String, Admin](cacheLoader, removeListener)
+    val cache = new TimeBasedCache[ClientCacheKey, Admin](cacheLoader, removeListener)
 }
 
 object ConsumerCache {
 
     private val log: Logger = LoggerFactory.getLogger(this.getClass)
 
-    private val threadLocal = new ThreadLocal[Properties]
-
-    private val cacheLoader = new CacheLoader[String, KafkaConsumer[Array[Byte], Array[Byte]]] {
-        override def load(key: String): KafkaConsumer[Array[Byte], Array[Byte]] = KafkaConsole.createByteArrayKVConsumer(threadLocal.get())
+    private val cacheLoader = new CacheLoader[ClientCacheKey, KafkaConsumer[Array[Byte], Array[Byte]]] {
+        override def load(key: ClientCacheKey): KafkaConsumer[Array[Byte], Array[Byte]] = key.createConsumer()
     }
 
-    private val removeListener = new RemovalListener[String, KafkaConsumer[Array[Byte], Array[Byte]]] {
-        override def onRemoval(notification: RemovalNotification[String, KafkaConsumer[Array[Byte], Array[Byte]]]): Unit = {
+    private val removeListener = new RemovalListener[ClientCacheKey, KafkaConsumer[Array[Byte], Array[Byte]]] {
+        override def onRemoval(notification: RemovalNotification[ClientCacheKey, KafkaConsumer[Array[Byte], Array[Byte]]]): Unit = {
             Future {
                 log.warn("Close expired consumer connection: {}", notification.getKey)
                 notification.getValue.close()
@@ -245,29 +247,20 @@ object ConsumerCache {
 
         }
     }
-    val cache = new TimeBasedCache[String, KafkaConsumer[Array[Byte], Array[Byte]]](cacheLoader, removeListener)
+    val cache = new TimeBasedCache[ClientCacheKey, KafkaConsumer[Array[Byte], Array[Byte]]](cacheLoader, removeListener)
 
-    def setProperties(props : Properties) : Unit = {
-        threadLocal.set(props)
-    }
-
-    def clearProperties() : Unit = {
-        threadLocal.remove()
-    }
 }
 
 object ProducerCache {
 
     private val log: Logger = LoggerFactory.getLogger(this.getClass)
 
-    private val threadLocal = new ThreadLocal[Properties]
-
-    private val cacheLoader = new CacheLoader[String, KafkaProducer[String, String]] {
-        override def load(key: String): KafkaProducer[String, String] = KafkaConsole.createProducer(threadLocal.get())
+    private val cacheLoader = new CacheLoader[ClientCacheKey, KafkaProducer[String, String]] {
+        override def load(key: ClientCacheKey): KafkaProducer[String, String] = key.createProducer()
     }
 
-    private val removeListener = new RemovalListener[String, KafkaProducer[String, String]] {
-        override def onRemoval(notification: RemovalNotification[String, KafkaProducer[String, String]]): Unit = {
+    private val removeListener = new RemovalListener[ClientCacheKey, KafkaProducer[String, String]] {
+        override def onRemoval(notification: RemovalNotification[ClientCacheKey, KafkaProducer[String, String]]): Unit = {
             Future {
                 log.warn("Close expired producer connection: {}", notification.getKey)
                 notification.getValue.close()
@@ -276,13 +269,6 @@ object ProducerCache {
 
         }
     }
-    val cache = new TimeBasedCache[String, KafkaProducer[String, String]](cacheLoader, removeListener)
+    val cache = new TimeBasedCache[ClientCacheKey, KafkaProducer[String, String]](cacheLoader, removeListener)
 
-    def setProperties(props : Properties) : Unit = {
-        threadLocal.set(props)
-    }
-
-    def clearProperties() : Unit = {
-        threadLocal.remove()
-    }
 }
