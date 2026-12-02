@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 3 已完成。管理台可查看集群特性、KRaft 仲裁及四类组的成员或分配。下一阶段从 Share 组的配置和位点操作开始。**
+**阶段 4 进行中。Share 组已支持配置、重置分区起始位点、按 Topic 删除位点和删除空组。下一批从普通消费组或文件初始化 Share 位点。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -18,7 +18,7 @@
 | 1 · 依赖与编译迁移 | 已完成 | 已核对 Maven 依赖树，完成生产与测试代码的干净编译。构件来源和定向验证结果见下文。 |
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
-| 4 · Share 与 Streams 操作 | 待开始 | 分批交付下方的组管理功能。位点操作核对目标组状态及逐分区结果，DLQ 和拓扑展示分别验证已启用和未配置的情况。 |
+| 4 · Share 与 Streams 操作 | 进行中 | 已完成 Share 组配置、分区起始位点重置、按 Topic 删除位点和空组删除。待开发位点初始化、DLQ 和 Streams 操作。 |
 | 5 · 其他管理能力 | 待排期 | 从下方清单按实际需求选取。选定单项后记录其验收条件、所需权限和测试环境，再开始实现。 |
 
 ### 阶段 1 的迁移入口
@@ -78,6 +78,21 @@ mvn -B -Pdeploy package "-Dtest=ClientCacheKeyTest,ReplicaReassignmentsTest,Cont
 mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,ReplicaReassignmentsTest,ContextSetFilterTest,GlobalExceptionHandlerTest,DataInitTest,KafkaConsoleUiApplicationTests" "-Dspring.datasource.url=jdbc:h2:mem:stage3;DB_CLOSE_DELAY=-1"
 ```
 
+### 阶段 4 第一批 · Share 组配置与位点重置
+
+- 在消费组列表的 Share 行打开“组配置”，可查看 Broker 返回的 `share.*` 配置、有效值和来源。编辑单项使用增量 SET，恢复默认使用 DELETE 移除该项的组级覆盖。
+- 在“分区起始位点”填写需要重置的已有分区及目标值，确认后提交。后端在写入前重新查询组状态，只允许 Empty 组。目标位点以十进制字符串传输，支持从 0 到 64 位有符号整数最大值。页面逐分区显示结果并重新读取实际位点。
+- 启用认证时，新建库的两个内置管理员角色包含本批权限。已有库可通过 `auth.reload-permission=true` 加载新权限定义，再在角色管理中显式分配。查看配置需要 `group:share-config`，修改和恢复配置另需 `group:share-config:edit`。打开位点页面沿用 `group:consumer-detail`，提交重置另需 `group:share-offset:reset`。
+- 使用阶段 3 的 H2 表结构、用户与角色种子数据及一条既有集群记录启动发行 JAR。验证原账号登录和读取原集群，未授权读取或修改配置、重置位点均返回 403。授权后在独立 Kafka 4.4.0 KRaft 集群设置并恢复 `share.auto.offset.reset`，验证活跃组拒绝重置、空组双分区成功，以及同批有效和无效 Topic 的逐分区结果。通过浏览器实际保存、恢复配置、确认重置并读回位点。
+- `mvn -B -Pdeploy package` 配合内存 H2 和阶段 3 的定向测试集合，增加 [ShareGroupServiceTest](../../src/test/java/com/xuxd/kafka/console/service/ShareGroupServiceTest.java) 后共 18 项通过。前端类型检查、Vite 构建、ZIP 与 tar.gz 打包通过。
+
+### 阶段 4 第二批 · 按 Topic 删除 Share 位点与删除空组
+
+- 在 Share 组的“分区起始位点”中可选择多个 Topic。确认框列出组名和选中的 Topic，删除范围是这些 Topic 在该组的全部分区位点。页面逐 Topic 显示 Kafka 返回的结果，并重新查询实际位点。组列表的“删除空组”另行确认，删除范围是整个组及其全部位点。
+- 两个操作提交前均通过当前集群的 Admin 重新查询 Share 组并检查 Empty 状态。删除位点需要新增的 `group:share-offset:delete` 权限，打开位点页面沿用 `group:consumer-detail`。删除空组沿用已有的 `group:del`。已有库可设置 `auth.reload-permission=true` 加载新定义，再在角色管理中分配位点删除权限。
+- 在独立 Kafka 4.4.0 KRaft 实例和内存 H2 上，以第一批的权限定义、既有账号、角色和集群记录启动发行 JAR。原账号可以查询该集群，缺少对应权限时两个删除接口均返回 403。授权后，两项操作均拒绝活跃组。成员退出后，在同一批中提交一个含两个分区的 Topic 和一个不存在的 Topic，分别返回成功和失败。重新查询仅剩另一个 Topic 的位点 3。删除空组后按组 ID 再查，结果为空。
+- 浏览器核对了 Topic 多选、删除范围提示和两个确认框的取消操作。实际删除及回读通过发行 JAR 的 HTTP 接口验证。前端通过 TypeScript 检查与 Vite 生产构建，Maven 生成可执行 JAR、ZIP 和 tar.gz。8 个测试类共 22 项通过，其中 [ShareGroupServiceTest](../../src/test/java/com/xuxd/kafka/console/service/ShareGroupServiceTest.java) 新增 4 项，覆盖无效或重复 Topic、活跃组、部分成功和空组检查后有成员加入时的 Broker 拒绝。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -97,5 +112,7 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-11-29 | 1 | 完成 Kafka 4.4.0 依赖与编译迁移，适配副本重分配、Broker API 探测、普通消费组位点、配额及 SCRAM。依赖树、定向后端测试和前端构建通过。 | 进入阶段 2，先在本机 4.4.0 集群核对节点和 Topic 列表，再回归读写操作和发行包。 |
 | 2026-11-29 | 2 | 已从发行包验证单节点读写、认证集群、多 Broker 副本变更、跨集群位点同步和页面登录。修复连接缓存和首次登录的集群初始化问题，记录 Windows 删除 Topic 的异常。 | 阶段 3 先接入 `describeFeatures` 和 `describeMetadataQuorum`，再扩展组类型和各类组的详情。 |
 | 2026-11-29 | 3 | 完成集群与组的只读页面，使用四类真实组、关闭特性的集群和受限 Kafka 账号完成联调。 | 阶段 4 先交付 Share 组配置与位点操作，逐分区核对结果。 |
+| 2026-12-02 | 4 · 第一批 | Share 组配置、恢复默认及已有分区起始位点重置已完成，已验证权限、部分成功和浏览器写入。 | 实现按 Topic 删除 Share 位点和删除空组，再推进位点初始化、DLQ 与 Streams 功能。 |
+| 2026-12-02 | 4 · 第二批 | 完成按 Topic 删除 Share 位点与删除空组。已验证旧角色授权、活跃组保护、部分成功、回读和页面确认范围。 | 从普通消费组或文件初始化 Share 位点，再推进 DLQ 与 Streams 操作。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

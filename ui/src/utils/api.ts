@@ -160,6 +160,15 @@ export const DiagnosticsApi = {
   shareOffsets: { url: '/diagnostics/share-offsets', method: 'get' },
 } satisfies Record<string, ApiConfig>;
 
+export const ShareGroupApi = {
+  config: { url: '/consumer/share/config', method: 'get' },
+  updateConfig: { url: '/consumer/share/config', method: 'put' },
+  restoreConfig: { url: '/consumer/share/config', method: 'delete' },
+  resetOffsets: { url: '/consumer/share/offsets', method: 'put' },
+  deleteOffsets: { url: '/consumer/share/offsets', method: 'delete' },
+  deleteGroup: { url: '/consumer/share/group', method: 'delete' },
+} satisfies Record<string, ApiConfig>;
+
 export const KafkaConsumerApi: Record<string, ApiConfig> = {
   getConsumerGroupList: {
     url: '/consumer/group/list',

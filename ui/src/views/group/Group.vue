@@ -131,7 +131,14 @@
               <template v-else-if="record.type === 'Share' || record.type === 'Streams'">
                 <a-button size="small" v-action:group:client @click="openConsumerMemberDialog(record)">成员详情</a-button>
                 <a-button v-if="record.type === 'Share'" size="small" v-action:group:consumer-detail
-                  @click="offsetGroup = record.groupId">分区起始位点</a-button>
+                  @click="offsetGroup = { id: record.groupId, state: record.state }">分区起始位点</a-button>
+                <a-button v-if="record.type === 'Share'" size="small" v-action:group:share-config
+                  @click="configGroup = record.groupId">组配置</a-button>
+                <a-popconfirm v-if="record.type === 'Share' && record.state === 'Empty'"
+                  :title="'确认删除 Share 组 ' + record.groupId + ' 及其全部位点？'"
+                  ok-text="删除组" cancel-text="取消" @confirm="deleteGroup(record.groupId, true)">
+                  <a-button size="small" danger v-action:group:del>删除空组</a-button>
+                </a-popconfirm>
               </template>
             </template>
           </template>
@@ -142,7 +149,8 @@
           :group="selectDetail.resourceName"
           @closeConsumerMemberDialog="closeConsumerDialog"
         ></Member>
-        <ShareOffsets v-if="offsetGroup" :group="offsetGroup" @close="offsetGroup = ''" />
+        <ShareOffsets v-if="offsetGroup" :group="offsetGroup.id" :state="offsetGroup.state" @close="offsetGroup = null" />
+        <ShareGroupConfig v-if="configGroup" :group="configGroup" @close="configGroup = ''" />
         <ConsumerDetail
           :visible="showConsumerDetailDialog"
           :group="selectDetail.resourceName"
@@ -168,7 +176,8 @@
 import { defineComponent, reactive } from 'vue';
 import request from '@/utils/request';
 import ShareOffsets from './ShareOffsets.vue';
-import { DiagnosticsApi, KafkaConsumerApi } from '@/utils/api';
+import ShareGroupConfig from './ShareGroupConfig.vue';
+import { DiagnosticsApi, KafkaConsumerApi, ShareGroupApi } from '@/utils/api';
 import { notification } from 'ant-design-vue';
 import Member from '@/views/group/Member.vue';
 import ConsumerDetail from '@/views/group/ConsumerDetail.vue';
@@ -178,7 +187,7 @@ import { isAuthorized } from '@/utils/auth';
 
 export default defineComponent({
   name: 'ConsumerGroup',
-  components: { Member, ShareOffsets, ConsumerDetail, AddSupscription, OffsetTopicPartition },
+  components: { Member, ShareOffsets, ShareGroupConfig, ConsumerDetail, AddSupscription, OffsetTopicPartition },
   setup() {
     const formState = reactive({
       groupId: '',
@@ -195,7 +204,8 @@ export default defineComponent({
       types: ['Classic', 'Consumer', 'Share', 'Streams'],
       states: ['Empty', 'Stable', 'Dead', 'PreparingRebalance', 'CompletingRebalance', 'Assigning', 'Reconciling', 'NotReady', 'Unknown'],
       warnings: [] as string[],
-      offsetGroup: '',
+      offsetGroup: null as { id: string; state: string } | null,
+      configGroup: '',
       data: [] as any[],
       filteredData: [] as any[],
       columns,
@@ -242,23 +252,21 @@ export default defineComponent({
         this.loading = false;
       }
     },
-    deleteGroup(group: string) {
+    async deleteGroup(groupId: string, share = false) {
       this.loading = true;
-      request({
-        url: KafkaConsumerApi.deleteConsumerGroup.url + '?groupId=' + group,
-        method: KafkaConsumerApi.deleteConsumerGroup.method,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code == 0) {
+      try {
+        const api = share ? ShareGroupApi.deleteGroup : KafkaConsumerApi.deleteConsumerGroup;
+        const res = await request<unknown, { code: number; msg: string }>({ ...api, params: { groupId } });
+        if (res.code === 0) {
           this.$message.success(res.msg);
-          this.getConsumerGroupList();
         } else {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
+          notification.error({ message: '删除组失败', description: res.msg });
         }
-      });
+      } catch {
+        // The request interceptor reports HTTP and network errors.
+      } finally {
+        await this.getConsumerGroupList();
+      }
     },
     openConsumerMemberDialog(record: { groupId: string; type: string }) {
       if (!isAuthorized('group:client')) {

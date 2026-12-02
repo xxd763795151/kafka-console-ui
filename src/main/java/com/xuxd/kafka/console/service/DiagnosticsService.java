@@ -202,7 +202,7 @@ public class DiagnosticsService extends KafkaConsole {
                 .sorted(Comparator.comparing(ShareOffset::topic).thenComparingInt(ShareOffset::partition)).toList());
     }
 
-    private static <T> T await(KafkaFuture<T> future) {
+    static <T> T await(KafkaFuture<T> future) {
         try {
             return future.get();
         } catch (InterruptedException ex) {
