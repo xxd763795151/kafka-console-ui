@@ -31,6 +31,13 @@
               <label class="title">消息头: </label>
               <span class="m-info">{{ data.headers }}</span>
             </p>
+            <section v-if="dlq" aria-label="Share 死信来源">
+              <h4>Share 死信来源</h4>
+              <p>消费组 {{ dlq.group }} · Topic {{ dlq.topic }} · 分区 {{ dlq.partition }} · 位点 {{ dlq.offset }}</p>
+              <p v-if="dlq.deliveryCount != null">投递次数 {{ dlq.deliveryCount }}</p>
+              <p v-if="dlq.error">{{ dlq.error }}</p>
+              <p v-if="data.key == null && data.value == null">此条死信仅含来源元数据，Key 和消息体均为 null。</p>
+            </section>
             <p>
               <label class="title">时间类型: </label>
               <span class="m-info"
@@ -47,7 +54,7 @@
               <label class="title">Key反序列化: </label>
               <a-select
                 style="width: 120px"
-                v-model="keyDeserializer"
+                v-model:value="keyDeserializer"
                 @change="keyDeserializerChange"
                 :filter-option="true"
                 option-filter-prop="label"
@@ -64,13 +71,13 @@
               <span>选一个合适反序列化器，要不可能乱码了</span>
             </p>
             <p>
-              <label class="title">Key: </label>
-              <span class="m-info">{{ data.key }}</span>
+              <label class="title">{{ dlq ? '原消息 Key' : 'Key' }}: </label>
+              <span class="m-info">{{ data.key ?? (dlq ? 'null' : '') }}</span>
             </p>
             <p>
               <label class="title">消息体反序列化: </label>
               <a-select
-                v-model="valueDeserializer"
+                v-model:value="valueDeserializer"
                 style="width: 120px"
                 @change="valueDeserializerChange"
                 :filter-option="true"
@@ -88,10 +95,10 @@
               <span>选一个合适反序列化器，要不可能乱码了</span>
             </p>
             <p>
-              <label class="title">消息体: </label>
+              <label class="title">{{ dlq ? '原消息体' : '消息体' }}: </label>
               <a-textarea
                 type="textarea"
-                :value="data.value"
+                :value="data.value ?? (dlq ? 'null' : '')"
                 :rows="5"
                 :read-only="true"
               ></a-textarea>
@@ -148,7 +155,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, reactive, toRefs, watch } from "vue";
+import { computed, defineComponent, reactive, toRefs, watch } from "vue";
 import { ReloadOutlined, PlusOutlined } from "@ant-design/icons-vue";
 import request from "@/utils/request";
 import { KafkaMessageApi } from "@/utils/api";
@@ -171,7 +178,7 @@ interface DataItem {
   topic?: string;
   partition?: number;
   offset?: number;
-  headers?: string;
+  headers?: { key: string; value: string | null }[];
   timestampType?: string;
   timestamp?: number;
   key?: string;
@@ -219,6 +226,16 @@ export default defineComponent({
       showForwardDialog: false,
     });
 
+    const dlq = computed(() => {
+      const headers = new Map(state.data.headers?.map(h => [h.key, h.value]));
+      const group = headers.get('__dlq.errors.group');
+      const topic = headers.get('__dlq.errors.topic');
+      const partition = headers.get('__dlq.errors.partition');
+      const offset = headers.get('__dlq.errors.offset');
+      if (!group || !topic || partition == null || offset == null) return null;
+      return { group, topic, partition, offset, deliveryCount: headers.get('__dlq.errors.delivery.count'),
+        error: headers.get('__dlq.errors.message') };
+    });
     watch(
       () => props.visible,
       (v: boolean) => {
@@ -316,6 +333,7 @@ export default defineComponent({
 
     return {
       ...toRefs(state),
+      dlq,
       columns,
       getMessageDetail,
       getDeserializerList,

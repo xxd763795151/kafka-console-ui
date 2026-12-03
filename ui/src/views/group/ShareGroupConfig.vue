@@ -2,11 +2,23 @@
   <a-modal :open="true" :title="group + ' · Share 组配置'" width="980px" :footer="null"
     :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @cancel="$emit('close')">
     <a-alert v-if="error || writeError" type="error" :message="error || writeError" show-icon />
-    <a-table :data-source="data ?? []" :loading="loading || saving" :columns="columns" row-key="name" size="small">
+    <a-alert v-if="dlqError" type="warning" :message="'死信队列：' + dlqError" show-icon />
+    <p v-if="dlqSettings?.length">死信 Topic 名称须符合集群前缀（默认 <code>dlq.</code>）。手动创建的 Topic 需设置
+      <code>errors.deadletterqueue.group.enable=true</code>。集群开启死信 Topic 自动创建后，也可以填写尚未创建的 Topic。</p>
+    <a-table :data-source="[...(dlqSettings ?? []), ...(data ?? [])]" :loading="loading || dlqLoading || saving" :columns="columns" row-key="name" size="small">
       <template #bodyCell="{ column, record, text }">
-        <template v-if="column.key === 'value'">
-          <a-input v-if="editing === record.name" v-model:value="value" :aria-label="record.name" />
-          <span v-else>{{ text ?? '—' }}</span>
+        <template v-if="column.dataIndex === 'name' && labels[record.name]">
+          {{ labels[record.name] }}<br /><code>{{ record.name }}</code>
+        </template>
+        <template v-else-if="column.key === 'value'">
+          <a-select v-if="editing === copySetting && record.name === copySetting" v-model:value="value"
+            :options="[{ value: 'true', label: '复制' }, { value: 'false', label: '不复制' }]" aria-label="复制原消息" />
+          <a-input v-else-if="editing === record.name" v-model:value="value" :aria-label="record.name" />
+          <template v-else>
+            {{ record.name === topicSetting && !text ? '未配置' : text ?? '—' }}
+            <router-link v-if="record.name === topicSetting && text && !saving && canSearch"
+              :to="{ name: 'Message', query: { dlqTopic: text, shareGroup: group } }">查看死信消息</router-link>
+          </template>
         </template>
         <template v-if="column.key === 'actions' && record.editable">
           <a-space v-if="editing === record.name">
@@ -38,6 +50,12 @@ const props = defineProps<{ group: string }>();
 defineEmits<{ close: [] }>();
 interface Setting { name: string; value: string | null; source: string; overridden: boolean; editable: boolean }
 const { data, loading, error, refresh } = useDiagnostic<Setting[]>(ShareGroupApi.config, { groupId: props.group });
+const { data: dlqSettings, loading: dlqLoading, error: dlqError, refresh: refreshDlq } =
+  useDiagnostic<Setting[]>(ShareGroupApi.dlqConfig, { groupId: props.group });
+const topicSetting = 'errors.deadletterqueue.topic.name';
+const copySetting = 'errors.deadletterqueue.copy.record.enable';
+const labels: Record<string, string> = { [topicSetting]: '死信 Topic', [copySetting]: '复制原消息的 Key 和消息体' };
+const canSearch = isAuthorized('message:search-time');
 const canEdit = isAuthorized('group:share-config:edit');
 const columns = [
   { title: '配置项', dataIndex: 'name' }, { title: '当前值', key: 'value', dataIndex: 'value' },
@@ -64,7 +82,7 @@ async function save(name: string, restore = false) {
     if (result.code !== 0) { writeError.value = result.msg; return; }
     editing.value = '';
     message.success(restore ? '已移除组级覆盖值' : '已保存组配置');
-    await refresh();
+    await (labels[name] ? refreshDlq() : refresh());
   } catch {
     writeError.value = '请求失败，请重新打开组配置核对实际值';
   } finally {

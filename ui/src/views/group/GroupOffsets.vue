@@ -1,8 +1,8 @@
 <template>
-  <a-modal :open="true" :title="group + ' · 分区起始位点'" width="820px" :footer="null"
+  <a-modal :open="true" :title="group + ' · ' + offsetTitle" width="820px" :footer="null"
     :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @cancel="$emit('close')">
     <a-alert v-if="error || submitError" type="warning" :message="error || submitError" show-icon />
-    <p v-if="(canReset || canDelete) && state !== 'Empty'">组状态为 {{ state }}。停止消费并重新查询，组进入 Empty 后可修改位点。</p>
+    <p v-if="(canReset || canDelete) && state !== 'Empty'">组状态为 {{ state }}。停止应用并重新查询组列表，组进入 Empty 后可修改位点。</p>
     <a-table :data-source="data ?? []" :loading="loading" :columns="columns" :row-key="key"
       :locale="{ emptyText: '没有已记录的分区位点' }">
       <template #bodyCell="{ column, record, text }">
@@ -15,7 +15,7 @@
       <p v-if="invalid">目标位点必须是 0 到 9223372036854775807 之间的整数。</p>
       <a-popconfirm :title="'确认重置 ' + group + ' 的 ' + targets.length + ' 个分区？消费将从新位点开始。'"
         ok-text="确认重置" cancel-text="取消" @confirm="reset">
-        <a-button danger v-action:group:share-offset:reset :disabled="!targets.length || invalid || loading || saving" :loading="pending === 'reset'">
+        <a-button danger v-action:[resetPermission] :disabled="!targets.length || invalid || loading || saving" :loading="pending === 'reset'">
           重置已填写的分区
         </a-button>
       </a-popconfirm>
@@ -42,25 +42,29 @@
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
-import { DiagnosticsApi, ShareGroupApi } from '@/utils/api';
+import { DiagnosticsApi, ShareGroupApi, StreamsGroupApi } from '@/utils/api';
 import { isAuthorized } from '@/utils/auth';
 import request from '@/utils/request';
 import { useDiagnostic } from '@/utils/use-diagnostic';
-const props = defineProps<{ group: string; state: string }>();
+const props = defineProps<{ group: string; state: string; type: 'Streams' | 'Share' }>();
 defineEmits<{ close: [] }>();
 interface Partition { topic: string; partition: number }
-interface Offset extends Partition { startOffset: string | null }
+interface Offset extends Partition { startOffset?: string | null; offset?: string }
 interface Result extends Partition { offset: string; success: boolean; error: string | null }
 interface TopicResult { topic: string; success: boolean; error: string | null }
-const { data, loading, error, refresh } = useDiagnostic<Offset[]>(DiagnosticsApi.shareOffsets, { groupId: props.group });
-const canReset = isAuthorized('group:share-offset:reset');
-const canDelete = isAuthorized('group:share-offset:delete');
+const share = props.type === 'Share';
+const offsetTitle = share ? '分区起始位点' : '分区已提交位点';
+const resetPermission = share ? 'group:share-offset:reset' : 'group:streams-offset:reset';
+const api = share ? ShareGroupApi : StreamsGroupApi;
+const { data, loading, error, refresh } = useDiagnostic<Offset[]>(share ? DiagnosticsApi.shareOffsets : StreamsGroupApi.offsets, { groupId: props.group });
+const canReset = isAuthorized(resetPermission);
+const canDelete = share && isAuthorized('group:share-offset:delete');
 const selectedTopics = ref<string[]>([]);
 const topicOptions = computed(() => [...new Set(data.value?.map(r => r.topic))].map(value => ({ value })));
 const deleteResults = ref<TopicResult[]>([]);
 const editable = computed(() => canReset && props.state === 'Empty');
 const columns = computed(() => [
-  { title: 'Topic', dataIndex: 'topic' }, { title: '分区', dataIndex: 'partition' }, { title: '起始位点', dataIndex: 'startOffset' },
+  { title: 'Topic', dataIndex: 'topic' }, { title: '分区', dataIndex: 'partition' }, { title: share ? '起始位点' : '已提交位点', dataIndex: share ? 'startOffset' : 'offset' },
   ...(editable.value ? [{ title: '目标位点', key: 'target' }] : []),
 ]);
 const key = (row: Partition) => row.topic + ':' + row.partition;
@@ -80,15 +84,15 @@ async function reset() {
   submitError.value = '';
   try {
     const res = await request<unknown, { code: number; msg: string; data: Result[] }>({
-      ...ShareGroupApi.resetOffsets, data: { groupId: props.group, partitions: targets.value },
+      ...api.resetOffsets, data: { groupId: props.group, partitions: targets.value },
     });
     if (res.code !== 0) { submitError.value = res.msg; return; }
     results.value = res.data;
     for (const row of res.data) if (row.success) delete draft[key(row)];
-    await refresh();
   } catch {
     submitError.value = '请求失败，请刷新并核对各分区的实际位点';
   } finally {
+    await refresh();
     pending.value = null;
   }
 }

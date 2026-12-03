@@ -12,6 +12,7 @@ import org.apache.kafka.common.header.Header
 import org.apache.kafka.common.header.internals.RecordHeader
 
 import java.time.Duration
+import java.nio.charset.StandardCharsets
 import java.util
 import java.util.Properties
 import java.util.concurrent.Future
@@ -43,19 +44,15 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
             throw new RuntimeException("getLogTimestampOffsets error", e)
         })
 
-        val headerValueBytes = if (StringUtils.isNotEmpty(filter.getHeaderValue())) filter.getHeaderValue().getBytes() else None
+        val headerValueBytes = Option(filter.getHeaderValue()).map(_.getBytes(StandardCharsets.UTF_8)).orNull
 
         def filterMessage(record: ConsumerRecord[Array[Byte], Array[Byte]]): Boolean = {
             filter.getFilterType() match {
                 case FilterType.BODY => {
                     val body = filter.getDeserializer().deserialize(record.topic(), record.value())
-                    var contains = false
-                    if (filter.isContainsValue) {
-                        contains = body.asInstanceOf[String].contains(filter.getSearchContent().asInstanceOf[String])
-                    } else {
-                        contains = body.equals(filter.getSearchContent)
-                    }
-                    contains
+                    body != null && (if (filter.isContainsValue)
+                        body.asInstanceOf[String].contains(filter.getSearchContent().asInstanceOf[String])
+                    else body.equals(filter.getSearchContent))
                 }
                 case FilterType.HEADER => {
                     if (StringUtils.isNotEmpty(filter.getHeaderKey()) && StringUtils.isNotEmpty(filter.getHeaderValue())) {
@@ -63,7 +60,7 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
                         var contains = false
                         while (iterator.hasNext() && !contains) {
                             val next = iterator.next().value()
-                            contains = (next.sameElements(headerValueBytes.asInstanceOf[Array[Byte]]))
+                            contains = util.Arrays.equals(next, headerValueBytes)
                         }
                         contains
                     } else if (StringUtils.isNotEmpty(filter.getHeaderKey()) && StringUtils.isEmpty(filter.getHeaderValue())) {
@@ -84,6 +81,9 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
         if (!terminate) {
 
             val arrive = new util.HashSet[TopicPartition](partitions)
+            endOffTable.foreach { case (tp, end) =>
+                if (startOffTable(tp) >= end) arrive.remove(tp)
+            }
             val props = new Properties()
             props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
             withConsumerAndCatchError(consumer => {
@@ -140,7 +140,7 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
                                                 record.headers(),
                                                 record.leaderEpoch())).toSeq.asJava
                                             res.addAll(nullVList)
-                                            if (recordList.get(recordList.size() - 1).offset() >= endOff) {
+                                            if (recordList.get(recordList.size() - 1).offset() >= endOff - 1) {
                                                 arrive.remove(tp)
                                             }
                                             if (recordList != null) {

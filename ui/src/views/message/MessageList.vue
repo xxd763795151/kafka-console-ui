@@ -11,10 +11,10 @@
       "
       @change="handleChange"
     >
-      <template #operation="record">
+      <template #bodyCell="{ column, record }">
         <a-button
+          v-if="column.key === 'operation'"
           size="small"
-          href="javascript:;"
           class="operation-btn"
           @click="openDetailDialog(record)"
           v-action:message:detail

@@ -31,6 +31,7 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.stereotype.Service;
 import scala.Tuple2;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -191,7 +192,7 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
             record.headers().forEach(header -> {
                 MessageDetailVO.HeaderVO headerVO = new MessageDetailVO.HeaderVO();
                 headerVO.setKey(header.key());
-                headerVO.setValue(new String(header.value()));
+                headerVO.setValue(header.value() == null ? null : new String(header.value(), StandardCharsets.UTF_8));
                 vo.getHeaders().add(headerVO);
             });
 

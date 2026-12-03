@@ -66,6 +66,7 @@
             v-action:group:add
             >新增订阅</a-button
           >
+          <a-button v-action:group:share-offset:initialize @click="showInitialize = true">初始化 Share 位点</a-button>
         </div>
         <a-table
           :columns="columns"
@@ -130,8 +131,8 @@
               </span>
               <template v-else-if="record.type === 'Share' || record.type === 'Streams'">
                 <a-button size="small" v-action:group:client @click="openConsumerMemberDialog(record)">成员详情</a-button>
-                <a-button v-if="record.type === 'Share'" size="small" v-action:group:consumer-detail
-                  @click="offsetGroup = { id: record.groupId, state: record.state }">分区起始位点</a-button>
+                <a-button size="small" v-action:group:consumer-detail
+                  @click="offsetGroup = { id: record.groupId, state: record.state, type: record.type }">{{ record.type === 'Share' ? '分区起始位点' : '分区已提交位点' }}</a-button>
                 <a-button v-if="record.type === 'Share'" size="small" v-action:group:share-config
                   @click="configGroup = record.groupId">组配置</a-button>
                 <a-popconfirm v-if="record.type === 'Share' && record.state === 'Empty'"
@@ -149,7 +150,8 @@
           :group="selectDetail.resourceName"
           @closeConsumerMemberDialog="closeConsumerDialog"
         ></Member>
-        <ShareOffsets v-if="offsetGroup" :group="offsetGroup.id" :state="offsetGroup.state" @close="offsetGroup = null" />
+        <ShareOffsetInitialize v-if="showInitialize" @close="showInitialize = false" @submitted="getConsumerGroupList" />
+        <GroupOffsets v-if="offsetGroup" :group="offsetGroup.id" :state="offsetGroup.state" :type="offsetGroup.type" @close="offsetGroup = null" />
         <ShareGroupConfig v-if="configGroup" :group="configGroup" @close="configGroup = ''" />
         <ConsumerDetail
           :visible="showConsumerDetailDialog"
@@ -175,7 +177,8 @@
 <script lang="ts">
 import { defineComponent, reactive } from 'vue';
 import request from '@/utils/request';
-import ShareOffsets from './ShareOffsets.vue';
+import GroupOffsets from './GroupOffsets.vue';
+import ShareOffsetInitialize from './ShareOffsetInitialize.vue';
 import ShareGroupConfig from './ShareGroupConfig.vue';
 import { DiagnosticsApi, KafkaConsumerApi, ShareGroupApi } from '@/utils/api';
 import { notification } from 'ant-design-vue';
@@ -187,7 +190,7 @@ import { isAuthorized } from '@/utils/auth';
 
 export default defineComponent({
   name: 'ConsumerGroup',
-  components: { Member, ShareOffsets, ShareGroupConfig, ConsumerDetail, AddSupscription, OffsetTopicPartition },
+  components: { Member, GroupOffsets, ShareOffsetInitialize, ShareGroupConfig, ConsumerDetail, AddSupscription, OffsetTopicPartition },
   setup() {
     const formState = reactive({
       groupId: '',
@@ -204,8 +207,9 @@ export default defineComponent({
       types: ['Classic', 'Consumer', 'Share', 'Streams'],
       states: ['Empty', 'Stable', 'Dead', 'PreparingRebalance', 'CompletingRebalance', 'Assigning', 'Reconciling', 'NotReady', 'Unknown'],
       warnings: [] as string[],
-      offsetGroup: null as { id: string; state: string } | null,
+      offsetGroup: null as { id: string; state: string; type: 'Streams' | 'Share' } | null,
       configGroup: '',
+      showInitialize: false,
       data: [] as any[],
       filteredData: [] as any[],
       columns,

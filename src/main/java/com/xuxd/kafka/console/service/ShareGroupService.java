@@ -2,6 +2,8 @@ package com.xuxd.kafka.console.service;
 
 import com.xuxd.kafka.console.config.KafkaConfig;
 import kafka.console.KafkaConsole;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.KafkaException;
@@ -10,19 +12,23 @@ import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.errors.*;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.*;
 
 import static com.xuxd.kafka.console.service.DiagnosticsService.await;
+import static com.xuxd.kafka.console.service.GroupOffsets.*;
 
 @Service
 public class ShareGroupService extends KafkaConsole {
+    private static final Set<String> DLQ_SETTINGS = Set.of(
+            "errors.deadletterqueue.topic.name", "errors.deadletterqueue.copy.record.enable");
+
     public ShareGroupService(KafkaConfig config) {
         super(config);
     }
 
     public record Setting(String name, String value, String source, boolean editable, boolean overridden) {}
-    public record OffsetInput(String topic, Integer partition, String offset) {}
-    public record OffsetResult(String topic, int partition, String offset, boolean success, String error) {}
     public record TopicResult(String topic, boolean success, String error) {}
 
     private ShareGroupDescription describe(Admin admin, String groupId) {
@@ -37,10 +43,20 @@ public class ShareGroupService extends KafkaConsole {
     }
 
     public List<Setting> settings(String groupId) {
+        return settings(groupId, false);
+    }
+
+    public List<Setting> dlqSettings(String groupId) {
+        return settings(groupId, true);
+    }
+
+    private List<Setting> settings(String groupId, boolean dlq) {
         return withAdminClient(admin -> {
+            if (dlq) requireDlqFeature(admin);
             describe(admin, groupId);
             var resource = new ConfigResource(ConfigResource.Type.GROUP, groupId);
-            return config(admin, resource).entries().stream().filter(e -> e.name().startsWith("share."))
+            return config(admin, resource).entries().stream()
+                    .filter(e -> dlq ? DLQ_SETTINGS.contains(e.name()) : e.name().startsWith("share."))
                     .sorted(Comparator.comparing(ConfigEntry::name))
                     .map(e -> new Setting(e.name(), e.isSensitive() ? null : e.value(), e.source().name(),
                             !e.isReadOnly() && !e.isSensitive(), e.source() == ConfigEntry.ConfigSource.DYNAMIC_GROUP_CONFIG))
@@ -48,12 +64,23 @@ public class ShareGroupService extends KafkaConsole {
         });
     }
 
+    private void requireDlqFeature(Admin admin) {
+        var metadata = await(admin.describeFeatures(withTimeoutMs(new DescribeFeaturesOptions())).featureMetadata());
+        if (metadata.finalizedFeaturesEpoch().isEmpty()) {
+            throw new IllegalArgumentException("集群未报告 share.version 的生效级别，无法确认 Share 死信队列可用");
+        }
+        var version = metadata.finalizedFeatures().get("share.version");
+        int level = version == null ? 0 : version.maxVersionLevel();
+        if (level < 2) throw new IllegalArgumentException("Share 死信队列需要 share.version ≥ 2，当前生效级别为 " + level);
+    }
+
     public void changeSetting(String groupId, String name, String value, AlterConfigOp.OpType operation) {
-        if (name == null || !name.startsWith("share.")) throw new IllegalArgumentException("请选择 Share 组配置项");
+        if (name == null || !(name.startsWith("share.") || DLQ_SETTINGS.contains(name))) throw new IllegalArgumentException("请选择 Share 组配置项");
         if (operation == AlterConfigOp.OpType.SET && (value == null || value.isBlank())) {
             throw new IllegalArgumentException("配置值不能为空");
         }
         withAdminClient(admin -> {
+            if (DLQ_SETTINGS.contains(name)) requireDlqFeature(admin);
             describe(admin, groupId);
             var resource = new ConfigResource(ConfigResource.Type.GROUP, groupId);
             var entry = config(admin, resource).get(name);
@@ -68,21 +95,68 @@ public class ShareGroupService extends KafkaConsole {
         var targets = parseOffsets(partitions);
         return withAdminClient(admin -> {
             requireEmpty(admin, groupId);
-            var result = admin.alterShareGroupOffsets(groupId, targets, withTimeoutMs(new AlterShareGroupOffsetsOptions()));
-            var rows = new ArrayList<OffsetResult>();
-            for (var target : targets.entrySet()) {
-                var tp = target.getKey();
-                String error = null;
-                try {
-                    await(result.partitionResult(tp));
-                } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
-                    error = failure(ex);
-                }
-                rows.add(new OffsetResult(tp.topic(), tp.partition(), target.getValue().toString(), error == null, error));
-            }
+            return writeOffsets(admin, groupId, targets);
+        });
+    }
+
+    public List<OffsetInput> committedOffsets(String sourceGroup) {
+        if (sourceGroup == null || sourceGroup.isBlank()) throw new IllegalArgumentException("请输入源消费组 ID");
+        return withAdminClient(admin -> {
+            await(admin.describeConsumerGroups(List.of(sourceGroup), withTimeoutMs(new DescribeConsumerGroupsOptions()))
+                    .describedGroups().get(sourceGroup));
+            var offsets = await(admin.listConsumerGroupOffsets(Map.of(sourceGroup, new ListConsumerGroupOffsetsSpec()),
+                    withTimeoutMs(new ListConsumerGroupOffsetsOptions()).requireStable(true)).partitionsToOffsetAndMetadata(sourceGroup));
+            var rows = offsets.entrySet().stream().filter(e -> e.getValue() != null)
+                    .map(e -> new OffsetInput(e.getKey().topic(), e.getKey().partition(), Long.toString(e.getValue().offset())))
+                    .sorted(Comparator.comparing(OffsetInput::topic).thenComparingInt(OffsetInput::partition)).toList();
+            if (rows.isEmpty()) throw new IllegalArgumentException("源消费组没有已提交位点");
             return rows;
         });
+    }
+
+    public List<OffsetInput> offsetsFromCsv(String targetGroup, String csv) {
+        if (targetGroup == null || targetGroup.isBlank()) throw new IllegalArgumentException("请输入目标 Share 组 ID");
+        if (csv == null || csv.isBlank()) throw new IllegalArgumentException("CSV 文件为空");
+        var rows = new ArrayList<OffsetInput>();
+        try (var parser = CSVParser.parse(csv.startsWith("\uFEFF") ? csv.substring(1) : csv, CSVFormat.DEFAULT)) {
+            int columns = 0;
+            for (var row : parser) {
+                if (columns == 0) columns = row.size();
+                if ((columns != 3 && columns != 4) || row.size() != columns) {
+                    throw new IllegalArgumentException("CSV 第 " + row.getRecordNumber() + " 条记录列数有误，请统一使用三列或四列");
+                }
+                if (columns == 4 && !targetGroup.equals(row.get(0))) continue;
+                String partition = row.get(columns - 2);
+                try {
+                    if (!partition.matches("[0-9]+")) throw new NumberFormatException();
+                    rows.add(new OffsetInput(row.get(columns - 3), Integer.parseInt(partition), row.get(columns - 1)));
+                } catch (NumberFormatException ex) {
+                    throw new IllegalArgumentException("CSV 第 " + row.getRecordNumber() + " 条记录分区号无效");
+                }
+            }
+        } catch (IOException | UncheckedIOException ex) {
+            throw new IllegalArgumentException("CSV 文件格式有误，请检查引号和分隔符", ex);
+        }
+        if (rows.isEmpty()) throw new IllegalArgumentException("CSV 中没有目标组可导入的分区");
+        parseOffsets(rows);
+        return rows;
+    }
+
+    public List<OffsetResult> initialize(String groupId, List<OffsetInput> partitions) {
+        var targets = parseOffsets(partitions);
+        return withAdminClient(admin -> {
+            try {
+                requireEmpty(admin, groupId);
+            } catch (GroupIdNotFoundException missing) {
+                // Kafka creates a missing Share group when it accepts the offsets.
+            }
+            return writeOffsets(admin, groupId, targets);
+        });
+    }
+
+    private List<OffsetResult> writeOffsets(Admin admin, String groupId, Map<TopicPartition, Long> targets) {
+        var result = admin.alterShareGroupOffsets(groupId, targets, withTimeoutMs(new AlterShareGroupOffsetsOptions()));
+        return partitionResults(targets, result::partitionResult);
     }
 
     private void requireEmpty(Admin admin, String groupId) {
@@ -125,38 +199,4 @@ public class ShareGroupService extends KafkaConsole {
         });
     }
 
-    static Map<TopicPartition, Long> parseOffsets(List<OffsetInput> inputs) {
-        if (inputs == null || inputs.isEmpty()) throw new IllegalArgumentException("请选择要重置的分区");
-        var targets = new LinkedHashMap<TopicPartition, Long>();
-        for (var input : inputs) {
-            if (input == null || input.topic() == null || input.topic().isBlank() || input.partition() == null || input.partition() < 0) {
-                throw new IllegalArgumentException("Topic 或分区无效");
-            }
-            if (input.offset() == null || !input.offset().matches("[0-9]+")) throw new IllegalArgumentException("位点必须是非负整数");
-            long offset;
-            try {
-                offset = Long.parseLong(input.offset());
-            } catch (NumberFormatException ex) {
-                throw new IllegalArgumentException("位点超过 64 位整数范围");
-            }
-            if (targets.put(new TopicPartition(input.topic(), input.partition()), offset) != null) {
-                throw new IllegalArgumentException("请求中存在重复分区");
-            }
-        }
-        return targets;
-    }
-
-    public static String failure(KafkaException ex) {
-        if (ex instanceof GroupNotEmptyException) return "组中仍有活跃成员";
-        if (ex instanceof UnknownTopicOrPartitionException) return "Topic 或分区不存在";
-        if (ex instanceof InvalidConfigurationException || ex instanceof InvalidRequestException || ex instanceof InvalidPartitionsException) {
-            return "Kafka 拒绝参数：" + ex.getMessage();
-        }
-        if (ex instanceof TimeoutException) return "Kafka 请求超时，请刷新并核对实际结果";
-        if (ex instanceof AuthorizationException || ex instanceof AuthenticationException ||
-                ex instanceof UnsupportedVersionException || ex instanceof GroupIdNotFoundException) {
-            return DiagnosticsService.reason(ex);
-        }
-        return "Kafka 操作失败（" + ex.getClass().getSimpleName() + "）";
-    }
 }

@@ -8,6 +8,9 @@ import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.GroupNotEmptyException;
+import org.apache.kafka.common.errors.GroupIdNotFoundException;
+import org.apache.kafka.common.errors.GroupAuthorizationException;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.*;
@@ -15,6 +18,7 @@ import scala.Function1;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,18 +43,88 @@ class ShareGroupServiceTest {
     }
 
     @Test void validatesAllTargetsBeforeWriting() {
-        var p = new ShareGroupService.OffsetInput("t", 0, "9223372036854775807");
-        assertEquals(Long.MAX_VALUE, ShareGroupService.parseOffsets(List.of(p)).get(new TopicPartition("t", 0)));
+        var p = new GroupOffsets.OffsetInput("t", 0, "9223372036854775807");
+        assertEquals(Long.MAX_VALUE, GroupOffsets.parseOffsets(List.of(p)).get(new TopicPartition("t", 0)));
         assertThrows(IllegalArgumentException.class, () -> service.reset("g", List.of(p, p)));
         assertThrows(IllegalArgumentException.class, () -> service.reset("g", List.of(p,
-                new ShareGroupService.OffsetInput("t", 1, "9223372036854775808"))));
+                new GroupOffsets.OffsetInput("t", 1, "9223372036854775808"))));
         verifyNoInteractions(admin);
     }
 
     @Test void activeGroupCannotReset() {
         groupState(GroupState.STABLE);
-        assertThrows(IllegalArgumentException.class, () -> service.reset("g", List.of(new ShareGroupService.OffsetInput("t", 0, "0"))));
+        assertThrows(IllegalArgumentException.class, () -> service.reset("g", List.of(new GroupOffsets.OffsetInput("t", 0, "0"))));
+        assertThrows(IllegalArgumentException.class, () -> service.initialize("g", List.of(new GroupOffsets.OffsetInput("t", 0, "0"))));
         verify(admin, never()).alterShareGroupOffsets(anyString(), anyMap(), any());
+    }
+
+    @Test void dlqChecksFinalizedLevelBeforeReadingSettingOrRemovingOverride() {
+        var result = mock(DescribeFeaturesResult.class);
+        var metadata = mock(FeatureMetadata.class);
+        when(admin.describeFeatures(any())).thenReturn(result);
+        when(result.featureMetadata()).thenReturn(KafkaFuture.completedFuture(metadata));
+        when(metadata.finalizedFeaturesEpoch()).thenReturn(Optional.of(7L));
+        when(metadata.finalizedFeatures()).thenReturn(Map.of("share.version", new FinalizedVersionRange((short) 1, (short) 1)));
+        when(metadata.supportedFeatures()).thenReturn(Map.of("share.version", new SupportedVersionRange((short) 0, (short) 2)));
+        String name = "errors.deadletterqueue.topic.name";
+        assertThrows(IllegalArgumentException.class, () -> service.dlqSettings("g"));
+        assertThrows(IllegalArgumentException.class, () -> service.changeSetting("g", name, "dlq.t", AlterConfigOp.OpType.SET));
+        assertThrows(IllegalArgumentException.class, () -> service.changeSetting("g", name, null, AlterConfigOp.OpType.DELETE));
+        when(metadata.finalizedFeaturesEpoch()).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> service.dlqSettings("g"));
+        verify(admin, never()).incrementalAlterConfigs(anyMap(), any());
+        verify(admin, never()).describeConfigs(anyCollection(), any());
+    }
+
+    @Test void csvSupportsKafkaSingleAndMultiGroupExports() {
+        var expected = List.of(new GroupOffsets.OffsetInput("topic", 0, "9223372036854775807"));
+        assertEquals(expected, service.offsetsFromCsv("g", "\uFEFFtopic,0,9223372036854775807\r\n"));
+        assertEquals(expected, service.offsetsFromCsv("g,1", "\"g,1\",topic,0,9223372036854775807\ng,topic,0,2\n"));
+        verifyNoInteractions(admin);
+    }
+
+    @Test void csvRejectsInvalidOrAmbiguousPlans() {
+        for (String csv : List.of("t,0,1\nt,0,2", "t,0,1\ng,t,1,2", "g2,t,0,1", "t,2147483648,1",
+                "t,0,9223372036854775808", "\"unterminated,t,0,1", "topic,partition,offset")) {
+            assertThrows(IllegalArgumentException.class, () -> service.offsetsFromCsv("g", csv), csv);
+        }
+        verifyNoInteractions(admin);
+    }
+
+    @Test void previewsOnlyCommittedPartitionsWithoutLosingPrecision() {
+        var description = mock(DescribeConsumerGroupsResult.class);
+        when(admin.describeConsumerGroups(eq(List.of("source")), any())).thenReturn(description);
+        when(description.describedGroups()).thenReturn(Map.of("source", KafkaFuture.completedFuture(mock(ConsumerGroupDescription.class))));
+        var result = mock(ListConsumerGroupOffsetsResult.class);
+        when(admin.listConsumerGroupOffsets(anyMap(), any())).thenReturn(result);
+        var offsets = new java.util.HashMap<TopicPartition, OffsetAndMetadata>();
+        offsets.put(new TopicPartition("t", 1), null);
+        offsets.put(new TopicPartition("t", 0), new OffsetAndMetadata(Long.MAX_VALUE));
+        when(result.partitionsToOffsetAndMetadata("source")).thenReturn(KafkaFuture.completedFuture(offsets));
+        assertEquals(List.of(new GroupOffsets.OffsetInput("t", 0, Long.toString(Long.MAX_VALUE))), service.committedOffsets("source"));
+        offsets.clear();
+        assertThrows(IllegalArgumentException.class, () -> service.committedOffsets("source"));
+        verify(admin, never()).alterShareGroupOffsets(anyString(), anyMap(), any());
+    }
+
+    @Test void onlyInitializationCanCreateMissingGroupAndAuthorizationErrorsStopWriting() {
+        var groups = mock(DescribeShareGroupsResult.class);
+        when(admin.describeShareGroups(eq(List.of("g")), any())).thenReturn(groups);
+        var missing = new KafkaFutureImpl<ShareGroupDescription>();
+        missing.completeExceptionally(new GroupIdNotFoundException("g"));
+        when(groups.describedGroups()).thenReturn(Map.of("g", missing));
+        var targets = List.of(new GroupOffsets.OffsetInput("t", 0, "7"));
+        assertThrows(GroupIdNotFoundException.class, () -> service.reset("g", targets));
+        var tp = new TopicPartition("t", 0);
+        var result = mock(AlterShareGroupOffsetsResult.class);
+        when(admin.alterShareGroupOffsets(eq("g"), eq(Map.of(tp, 7L)), any())).thenReturn(result);
+        when(result.partitionResult(tp)).thenReturn(KafkaFuture.completedFuture(null));
+        assertTrue(service.initialize("g", targets).get(0).success());
+        var denied = new KafkaFutureImpl<ShareGroupDescription>();
+        denied.completeExceptionally(new GroupAuthorizationException("denied"));
+        when(groups.describedGroups()).thenReturn(Map.of("g", denied));
+        assertThrows(GroupAuthorizationException.class, () -> service.initialize("g", targets));
+        verify(admin, times(1)).alterShareGroupOffsets(anyString(), anyMap(), any());
     }
 
     @Test void keepsSuccessfulPartitionsWhenAnotherPartitionFails() {
@@ -61,8 +135,8 @@ class ShareGroupServiceTest {
         var failure = new KafkaFutureImpl<Void>();
         failure.completeExceptionally(new UnknownTopicOrPartitionException());
         when(result.partitionResult(new TopicPartition("t", 1))).thenReturn(failure);
-        var rows = service.reset("g", List.of(new ShareGroupService.OffsetInput("t", 0, "1"),
-                new ShareGroupService.OffsetInput("t", 1, "2")));
+        var rows = service.reset("g", List.of(new GroupOffsets.OffsetInput("t", 0, "1"),
+                new GroupOffsets.OffsetInput("t", 1, "2")));
         assertTrue(rows.get(0).success());
         assertFalse(rows.get(1).success());
         assertEquals("Topic 或分区不存在", rows.get(1).error());

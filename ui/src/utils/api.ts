@@ -160,7 +160,16 @@ export const DiagnosticsApi = {
   shareOffsets: { url: '/diagnostics/share-offsets', method: 'get' },
 } satisfies Record<string, ApiConfig>;
 
+export const StreamsGroupApi = {
+  offsets: { url: '/consumer/streams/offsets', method: 'get' },
+  resetOffsets: { url: '/consumer/streams/offsets', method: 'put' },
+} satisfies Record<string, ApiConfig>;
+
 export const ShareGroupApi = {
+  dlqConfig: { url: '/consumer/share/config/dlq', method: 'get' },
+  committedOffsets: { url: '/consumer/share/offsets/committed', method: 'get' },
+  csvPreview: { url: '/consumer/share/offsets/csv-preview', method: 'post' },
+  initialize: { url: '/consumer/share/offsets/initialize', method: 'put' },
   config: { url: '/consumer/share/config', method: 'get' },
   updateConfig: { url: '/consumer/share/config', method: 'put' },
   restoreConfig: { url: '/consumer/share/config', method: 'delete' },

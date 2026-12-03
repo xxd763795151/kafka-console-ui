@@ -4,6 +4,7 @@ import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.service.ShareGroupService;
+import com.xuxd.kafka.console.service.GroupOffsets;
 import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.common.KafkaException;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +28,12 @@ public class ShareGroupController {
 
     public record SettingUpdate(String groupId, String name, String value) {}
 
+    @GetMapping("/config/dlq")
+    @Permission("group:share-config")
+    public ResponseData dlqSettings(@RequestParam String groupId) {
+        return ResponseData.create().data(service.dlqSettings(groupId)).success();
+    }
+
     @PutMapping("/config")
     @Permission("group:share-config:edit")
     @ControllerLog("更新 Share 组配置")
@@ -43,7 +50,28 @@ public class ShareGroupController {
         return ResponseData.create().success();
     }
 
-    public record ResetRequest(String groupId, List<ShareGroupService.OffsetInput> partitions) {}
+    public record ResetRequest(String groupId, List<GroupOffsets.OffsetInput> partitions) {}
+
+    @GetMapping("/offsets/committed")
+    @Permission("group:consumer-detail")
+    public ResponseData committed(@RequestParam String sourceGroup) {
+        return ResponseData.create().data(service.committedOffsets(sourceGroup)).success();
+    }
+
+    public record CsvPreview(String groupId, String csv) {}
+
+    @PostMapping("/offsets/csv-preview")
+    @Permission("group:share-offset:initialize")
+    public ResponseData csvPreview(@RequestBody CsvPreview request) {
+        return ResponseData.create().data(service.offsetsFromCsv(request.groupId(), request.csv())).success();
+    }
+
+    @PutMapping("/offsets/initialize")
+    @Permission("group:share-offset:initialize")
+    @ControllerLog("初始化 Share 组分区起始位点")
+    public ResponseData initialize(@RequestBody ResetRequest request) {
+        return ResponseData.create().data(service.initialize(request.groupId(), request.partitions())).success();
+    }
 
     @PutMapping("/offsets")
     @Permission("group:share-offset:reset")
@@ -76,6 +104,6 @@ public class ShareGroupController {
 
     @ExceptionHandler(KafkaException.class)
     public ResponseData kafkaError(KafkaException ex) {
-        return ResponseData.create().failed(ShareGroupService.failure(ex));
+        return ResponseData.create().failed(GroupOffsets.failure(ex));
     }
 }

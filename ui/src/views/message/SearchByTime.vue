@@ -197,7 +197,9 @@ import request from "@/utils/request";
 import { KafkaMessageApi, KafkaTopicApi } from "@/utils/api";
 import notification from "ant-design-vue/lib/notification";
 import MessageList from "@/views/message/MessageList.vue";
-import type { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
+import { useRoute } from "vue-router";
+import { isAuthorized } from "@/utils/auth";
 
 interface FormState {
   topic?: string;
@@ -231,6 +233,7 @@ export default defineComponent({
     },
   },
   setup() {
+    const route = useRoute();
     const formRef = ref();
     const formState = reactive<FormState>({
       topic: undefined,
@@ -261,14 +264,13 @@ export default defineComponent({
         partition: state.selectPartition,
       });
       data.startTime = formState.time?.[0]?.valueOf();
-      data.endTime = formState.time?.[1];
+      data.endTime = formState.time?.[1]?.valueOf();
       state.loading = true;
-      request({
+      return request({
         url: KafkaMessageApi.searchByTime.url,
         method: KafkaMessageApi.searchByTime.method,
         data: data,
       }).then((res: any) => {
-        state.loading = false;
         if (res.code == 0) {
           message.success(res.msg);
           state.data = res.data;
@@ -278,16 +280,19 @@ export default defineComponent({
             description: res.msg,
           });
         }
-      });
+      }).finally(() => { state.loading = false; });
     };
 
     const getPartitionInfo = (topic: string) => {
+      if (!isAuthorized('topic:partition-detail')) {
+        state.partitions = [-1];
+        return;
+      }
       state.loading = true;
-      request({
+      return request({
         url: KafkaTopicApi.getPartitionInfo.url + "?topic=" + topic,
         method: KafkaTopicApi.getPartitionInfo.method,
       }).then((res: any) => {
-        state.loading = false;
         if (res.code != 0) {
           notification.error({
             message: "error",
@@ -297,7 +302,7 @@ export default defineComponent({
           state.partitions = res.data.map((v: any) => v.partition);
           state.partitions.splice(0, 0, -1);
         }
-      });
+      }).finally(() => { state.loading = false; });
     };
 
     const handleTopicChange = (topic: string) => {
@@ -338,8 +343,21 @@ export default defineComponent({
       });
     };
 
-    onMounted(() => {
+    onMounted(async () => {
       getDeserializerList();
+      const { dlqTopic, shareGroup } = route.query;
+      if (typeof dlqTopic === 'string' && dlqTopic && typeof shareGroup === 'string' && shareGroup) {
+        const now = dayjs();
+        formState.topic = dlqTopic;
+        formState.time = [now.subtract(1, 'hour'), now];
+        formState.filter = 'header';
+        formState.headerKey = '__dlq.errors.group';
+        formState.headerValue = shareGroup;
+        onFilterChange('header');
+        state.selectPartition = -1;
+        await getPartitionInfo(dlqTopic);
+        await handleSearch();
+      }
     });
 
     return {
