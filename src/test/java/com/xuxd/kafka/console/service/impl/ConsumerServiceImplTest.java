@@ -1,27 +1,38 @@
 package com.xuxd.kafka.console.service.impl;
 
-import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.beans.CounterList;
+import com.xuxd.kafka.console.beans.vo.ConsumerGroupVO;
+import kafka.console.ConsumerConsole;
+import org.apache.kafka.clients.admin.ConsumerGroupDescription;
+import org.apache.kafka.common.GroupState;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
-/**
- * kafka-console-ui.
- *
- * @author xuxd
- * @date 2021-09-10 20:11:22
- **/
-@SpringBootTest
-public class ConsumerServiceImplTest {
+@ExtendWith(MockitoExtension.class)
+class ConsumerServiceImplTest {
+    @Mock private ConsumerConsole consumers;
+    @InjectMocks private ConsumerServiceImpl service;
 
-    @Autowired
-    private ConsumerService consumerService;
+    @Test void getConsumerGroupList() {
+        var group = mock(ConsumerGroupDescription.class);
+        when(group.groupId()).thenReturn("orders");
+        when(group.groupState()).thenReturn(GroupState.EMPTY);
+        var ids = Set.of("orders");
+        when(consumers.getConsumerGroupIdList(null)).thenReturn(ids);
+        when(consumers.getConsumerGroupList(ids)).thenReturn(Set.of(group));
 
-    @Test
-    public void getConsumerGroupList() {
-        Object data = consumerService.getConsumerGroupList(null, null).getData();
-        System.out.println(data);
+        CounterList<?> result = assertInstanceOf(CounterList.class, service.getConsumerGroupList(null, null).getData());
+        assertEquals(1, result.getTotal());
+        var row = assertInstanceOf(ConsumerGroupVO.class, result.getList().get(0));
+        assertEquals("orders", row.getGroupId());
+        assertEquals("EMPTY", row.getState());
     }
 }

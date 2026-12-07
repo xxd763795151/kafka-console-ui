@@ -133,6 +133,7 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 在独立 Kafka 4.4.0 单节点注册两个可记录实际调用的测试分配器。首次分配调用 `fixture-default`。在浏览器保存 `fixture-second` 后，配置来源变为 `DYNAMIC_GROUP_CONFIG`，协调者报告下次使用新短名，此时没有新增分配调用。第二个成员加入后实际调用 `fixture-second`。在页面取消恢复后仍有组级覆盖，确认恢复后回读默认值；第二个成员退出时实际调用 `fixture-default`。两个分区的已提交位点均保持为 5。
 - 使用上一批的用户、角色、权限和一条集群记录，在内存 H2 上启动发行 JAR。原账号可登录并访问原集群，未授权时三个接口均返回 403。只读角色可以查看配置，页面隐藏编辑表单，直接保存和恢复均返回 403。授权后在页面提交未注册的短名，页面显示 Broker 返回的原因及已注册名称，回读仍为原值。
 - JDK 17 下 9 个定向测试类共 34 项通过。前端通过 TypeScript 检查和 Vite 生产构建，已生成可执行 JAR、ZIP 和 tar.gz。
+- 全量打包回归中修复了 Topic 和消费组服务测试对 HTTP 集群上下文的依赖。配额测试使用模拟 Admin 核对查询条件、变更对象和速率值。使用 JDK 17 和内存 H2 执行 `mvn clean package`，13 个测试类共 40 项全部通过，耗时 26.4 秒。
 
 ## 新功能清单
 
