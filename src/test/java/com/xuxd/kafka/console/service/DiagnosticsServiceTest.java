@@ -78,6 +78,7 @@ class DiagnosticsServiceTest {
         var standby = List.of(new StreamsGroupMemberAssignment.TaskIds("b", List.of(1)));
         var warmup = List.of(new StreamsGroupMemberAssignment.TaskIds("c", List.of(2)));
         var member = mock(StreamsGroupMemberDescription.class);
+        when(member.instanceId()).thenReturn(Optional.of("streams-instance-1"));
         when(member.assignment()).thenReturn(new StreamsGroupMemberAssignment(active, standby, warmup));
         when(member.targetAssignment()).thenReturn(new StreamsGroupMemberAssignment(warmup, active, standby));
         var group = mock(StreamsGroupDescription.class);
@@ -87,6 +88,7 @@ class DiagnosticsServiceTest {
         when(result.describedGroups()).thenReturn(Map.of("group", KafkaFuture.completedFuture(group)));
 
         var row = service.members("group", GroupType.STREAMS).get(0);
+        assertEquals("streams-instance-1", row.instanceId());
         assertEquals(new DiagnosticsService.Tasks(List.of("a:0"), List.of("b:1"), List.of("c:2")), row.tasks());
         assertEquals(new DiagnosticsService.Tasks(List.of("c:2"), List.of("a:0"), List.of("b:1")), row.targetTasks());
     }

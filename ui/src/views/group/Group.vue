@@ -135,9 +135,11 @@
                   @click="offsetGroup = { id: record.groupId, state: record.state, type: record.type }">{{ record.type === 'Share' ? '分区起始位点' : '分区已提交位点' }}</a-button>
                 <a-button v-if="record.type === 'Share'" size="small" v-action:group:share-config
                   @click="configGroup = record.groupId">组配置</a-button>
-                <a-popconfirm v-if="record.type === 'Share' && record.state === 'Empty'"
-                  :title="'确认删除 Share 组 ' + record.groupId + ' 及其全部位点？'"
-                  ok-text="删除组" cancel-text="取消" @confirm="deleteGroup(record.groupId, true)">
+                <a-button v-if="record.type === 'Streams'" size="small" v-action:group:streams-config
+                  @click="assignorGroup = record.groupId">分配器配置</a-button>
+                <a-popconfirm v-if="record.state === 'Empty'"
+                  :title="'确认删除 ' + record.type + ' 组 ' + record.groupId + ' 及其全部位点？'"
+                  ok-text="删除组" cancel-text="取消" @confirm="deleteGroup(record.groupId, record.type)">
                   <a-button size="small" danger v-action:group:del>删除空组</a-button>
                 </a-popconfirm>
               </template>
@@ -153,6 +155,7 @@
         <ShareOffsetInitialize v-if="showInitialize" @close="showInitialize = false" @submitted="getConsumerGroupList" />
         <GroupOffsets v-if="offsetGroup" :group="offsetGroup.id" :state="offsetGroup.state" :type="offsetGroup.type" @close="offsetGroup = null" />
         <ShareGroupConfig v-if="configGroup" :group="configGroup" @close="configGroup = ''" />
+        <StreamsAssignor v-if="assignorGroup" :group="assignorGroup" @close="assignorGroup = ''" @changed="getConsumerGroupList" />
         <ConsumerDetail
           :visible="showConsumerDetailDialog"
           :group="selectDetail.resourceName"
@@ -180,7 +183,8 @@ import request from '@/utils/request';
 import GroupOffsets from './GroupOffsets.vue';
 import ShareOffsetInitialize from './ShareOffsetInitialize.vue';
 import ShareGroupConfig from './ShareGroupConfig.vue';
-import { DiagnosticsApi, KafkaConsumerApi, ShareGroupApi } from '@/utils/api';
+import StreamsAssignor from './StreamsAssignor.vue';
+import { DiagnosticsApi, KafkaConsumerApi, ShareGroupApi, StreamsGroupApi } from '@/utils/api';
 import { notification } from 'ant-design-vue';
 import Member from '@/views/group/Member.vue';
 import ConsumerDetail from '@/views/group/ConsumerDetail.vue';
@@ -190,7 +194,7 @@ import { isAuthorized } from '@/utils/auth';
 
 export default defineComponent({
   name: 'ConsumerGroup',
-  components: { Member, GroupOffsets, ShareOffsetInitialize, ShareGroupConfig, ConsumerDetail, AddSupscription, OffsetTopicPartition },
+  components: { Member, GroupOffsets, ShareOffsetInitialize, ShareGroupConfig, StreamsAssignor, ConsumerDetail, AddSupscription, OffsetTopicPartition },
   setup() {
     const formState = reactive({
       groupId: '',
@@ -209,6 +213,7 @@ export default defineComponent({
       warnings: [] as string[],
       offsetGroup: null as { id: string; state: string; type: 'Streams' | 'Share' } | null,
       configGroup: '',
+      assignorGroup: '',
       showInitialize: false,
       data: [] as any[],
       filteredData: [] as any[],
@@ -256,10 +261,11 @@ export default defineComponent({
         this.loading = false;
       }
     },
-    async deleteGroup(groupId: string, share = false) {
+    async deleteGroup(groupId: string, type: 'Consumer' | 'Share' | 'Streams' = 'Consumer') {
       this.loading = true;
       try {
-        const api = share ? ShareGroupApi.deleteGroup : KafkaConsumerApi.deleteConsumerGroup;
+        const api = { Consumer: KafkaConsumerApi.deleteConsumerGroup, Share: ShareGroupApi.deleteGroup,
+          Streams: StreamsGroupApi.deleteGroup }[type];
         const res = await request<unknown, { code: number; msg: string }>({ ...api, params: { groupId } });
         if (res.code === 0) {
           this.$message.success(res.msg);

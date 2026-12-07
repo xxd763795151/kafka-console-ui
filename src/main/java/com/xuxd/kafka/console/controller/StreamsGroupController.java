@@ -5,6 +5,7 @@ import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.service.GroupOffsets;
 import com.xuxd.kafka.console.service.StreamsGroupService;
+import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.common.KafkaException;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,6 +18,30 @@ public class StreamsGroupController {
 
     public StreamsGroupController(StreamsGroupService service) {
         this.service = service;
+    }
+
+    @GetMapping("/assignor")
+    @Permission("group:streams-config")
+    public ResponseData assignor(@RequestParam String groupId) {
+        return ResponseData.create().data(service.assignor(groupId)).success();
+    }
+
+    public record AssignorUpdate(String groupId, String value) {}
+
+    @PutMapping("/assignor")
+    @Permission("group:streams-config:edit")
+    @ControllerLog("设置 Streams 组分配器")
+    public ResponseData updateAssignor(@RequestBody AssignorUpdate update) {
+        service.changeAssignor(update.groupId(), update.value(), AlterConfigOp.OpType.SET);
+        return ResponseData.create().success();
+    }
+
+    @DeleteMapping("/assignor")
+    @Permission("group:streams-config:edit")
+    @ControllerLog("恢复 Streams 组默认分配器")
+    public ResponseData restoreAssignor(@RequestParam String groupId) {
+        service.changeAssignor(groupId, null, AlterConfigOp.OpType.DELETE);
+        return ResponseData.create().success();
     }
 
     @GetMapping("/offsets")
@@ -32,6 +57,14 @@ public class StreamsGroupController {
     @ControllerLog("重置 Streams 组已提交位点")
     public ResponseData reset(@RequestBody ResetRequest request) {
         return ResponseData.create().data(service.reset(request.groupId(), request.partitions())).success();
+    }
+
+    @DeleteMapping("/group")
+    @Permission("group:del")
+    @ControllerLog("删除空 Streams 组")
+    public ResponseData deleteGroup(@RequestParam String groupId) {
+        service.deleteGroup(groupId);
+        return ResponseData.create().success();
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

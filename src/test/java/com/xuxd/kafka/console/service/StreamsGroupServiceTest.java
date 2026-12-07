@@ -6,7 +6,9 @@ import com.xuxd.kafka.console.config.KafkaConfig;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.*;
+import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.errors.GroupIdNotFoundException;
+import org.apache.kafka.common.errors.GroupNotEmptyException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.*;
@@ -53,20 +55,63 @@ class StreamsGroupServiceTest {
         assertEquals(List.of(target), service.offsets("g"));
     }
 
-    @Test void requiresExistingStreamsGroupBeforeUsingSharedOffsetProtocol() {
+    @Test void requiresExistingStreamsGroupBeforeUsingSharedProtocols() {
         var missing = new KafkaFutureImpl<StreamsGroupDescription>();
         missing.completeExceptionally(new GroupIdNotFoundException("not a Streams group"));
         describe(missing);
         assertThrows(GroupIdNotFoundException.class, () -> service.offsets("g"));
         assertThrows(GroupIdNotFoundException.class, () -> service.reset("g", List.of(target)));
+        assertThrows(GroupIdNotFoundException.class, () -> service.deleteGroup("g"));
+        assertThrows(GroupIdNotFoundException.class, () -> service.assignor("g"));
+        assertThrows(GroupIdNotFoundException.class, () -> service.changeAssignor("g", "sticky", AlterConfigOp.OpType.SET));
         verify(admin, never()).listStreamsGroupOffsets(anyMap(), any());
         verify(admin, never()).alterStreamsGroupOffsets(anyString(), anyMap(), any());
+        verify(admin, never()).deleteStreamsGroups(anyCollection(), any());
+        verify(admin, never()).describeConfigs(anyCollection(), any());
+        verify(admin, never()).incrementalAlterConfigs(anyMap(), any());
     }
 
-    @Test void activeGroupCannotChangeOffsets() {
+    @Test void keepsConfiguredValueSeparateFromCoordinatorsNextAssignor() {
+        var group = mock(StreamsGroupDescription.class);
+        when(group.assignorName()).thenReturn(Optional.of("sticky"));
+        describe(KafkaFuture.completedFuture(group));
+        var resource = new ConfigResource(ConfigResource.Type.GROUP, "g");
+        var result = mock(DescribeConfigsResult.class);
+        when(admin.describeConfigs(eq(List.of(resource)), any())).thenReturn(result);
+        var entry = new ConfigEntry("streams.assignor.name", "custom", ConfigEntry.ConfigSource.DYNAMIC_GROUP_CONFIG,
+                false, false, List.of(), ConfigEntry.ConfigType.STRING, null);
+        when(result.values()).thenReturn(Map.of(resource, KafkaFuture.completedFuture(new Config(List.of(entry)))));
+        assertEquals(new StreamsGroupService.AssignorConfig("custom", "DYNAMIC_GROUP_CONFIG", true, true, "sticky"),
+                service.assignor("g"));
+    }
+
+    @Test void missingAssignorSettingPreventsAlterOnOlderBroker() {
+        state(GroupState.STABLE);
+        var resource = new ConfigResource(ConfigResource.Type.GROUP, "g");
+        var result = mock(DescribeConfigsResult.class);
+        when(admin.describeConfigs(eq(List.of(resource)), any())).thenReturn(result);
+        when(result.values()).thenReturn(Map.of(resource, KafkaFuture.completedFuture(new Config(List.of()))));
+        assertThrows(IllegalArgumentException.class, () -> service.assignor("g"));
+        assertThrows(IllegalArgumentException.class, () -> service.changeAssignor("g", null, AlterConfigOp.OpType.DELETE));
+        verify(admin, never()).incrementalAlterConfigs(anyMap(), any());
+    }
+
+    @Test void activeGroupCannotChangeOffsetsOrBeDeleted() {
         state(GroupState.STABLE);
         assertThrows(IllegalArgumentException.class, () -> service.reset("g", List.of(target)));
+        assertThrows(IllegalArgumentException.class, () -> service.deleteGroup("g"));
         verify(admin, never()).alterStreamsGroupOffsets(anyString(), anyMap(), any());
+        verify(admin, never()).deleteStreamsGroups(anyCollection(), any());
+    }
+
+    @Test void propagatesBrokerRejectionIfMemberRejoinsBeforeDeletion() {
+        state(GroupState.EMPTY);
+        var result = mock(DeleteStreamsGroupsResult.class);
+        when(admin.deleteStreamsGroups(eq(List.of("g")), any())).thenReturn(result);
+        var rejected = new KafkaFutureImpl<Void>();
+        rejected.completeExceptionally(new GroupNotEmptyException("member rejoined"));
+        when(result.deletedGroups()).thenReturn(Map.of("g", rejected));
+        assertThrows(GroupNotEmptyException.class, () -> service.deleteGroup("g"));
     }
 
     @Test void preservesPartitionResultsAndOffsetPrecision() {

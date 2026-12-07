@@ -161,6 +161,10 @@ export const DiagnosticsApi = {
 } satisfies Record<string, ApiConfig>;
 
 export const StreamsGroupApi = {
+  assignor: { url: '/consumer/streams/assignor', method: 'get' },
+  updateAssignor: { url: '/consumer/streams/assignor', method: 'put' },
+  restoreAssignor: { url: '/consumer/streams/assignor', method: 'delete' },
+  deleteGroup: { url: '/consumer/streams/group', method: 'delete' },
   offsets: { url: '/consumer/streams/offsets', method: 'get' },
   resetOffsets: { url: '/consumer/streams/offsets', method: 'put' },
 } satisfies Record<string, ApiConfig>;
