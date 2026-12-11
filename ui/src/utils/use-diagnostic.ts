@@ -12,8 +12,11 @@ export function useDiagnostic<T>(api: ApiConfig, params?: Record<string, string>
     data.value = undefined;
     try {
       const result = await request<unknown, { code: number; data: T; msg: string }>({ ...api, params });
-      if (result.code === 0) data.value = result.data;
-      else error.value = result.msg;
+      if (result.code === 0) {
+        data.value = result.data;
+      } else {
+        error.value = result.msg;
+      }
     } catch {
       error.value = '请求失败，请检查连接或访问权限';
     } finally {

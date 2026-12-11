@@ -2,8 +2,7 @@
   <a-modal
     :title="'消费组: ' + group"
     v-model:open="show"
-    :width="1200"
-    :mask="false"
+    width="min(1100px, 92vw)"
     :destroyOnClose="true"
     :footer="null"
     :maskClosable="true"
@@ -11,80 +10,87 @@
   >
     <div>
       <a-spin :spinning="loading">
-        <div v-for="(v, k) in data" :key="k as string">
-          <strong>Topic: </strong><span class="color-font">{{ k as string }}</span
-          ><strong> | 积压: </strong><span class="color-font">{{ v.lag }}</span>
-          <strong> | 重置消费位点->: </strong>
-          <a-popconfirm
-            :title="
-              '重置topic下列所有分区: ' + k + '的消费位点为最小位点，从头消费？'
-            "
-            ok-text="确认"
-            cancel-text="取消"
-            @confirm="resetTopicOffsetToEndpoint(group, k as string, 1)"
-          >
-            <a-button
-              size="small"
-              type="primary"
-              danger
-              style="margin-right: 1%"
-              v-action:group:consumer-detail:min
-              >最小位点
-            </a-button>
-          </a-popconfirm>
-          <a-popconfirm
-            :title="
-              '重置topic下列所有分区: ' + k + '的消费位点为最新位点，继续消费？'
-            "
-            ok-text="确认"
-            cancel-text="取消"
-            @confirm="resetTopicOffsetToEndpoint(group, k as string, 2)"
-          >
-            <a-button
-              size="small"
-              type="primary"
-              danger
-              style="margin-right: 1%"
-              v-action:group:consumer-detail:last
-              >最新位点
-            </a-button>
-          </a-popconfirm>
-
-          <a-button
-            size="small"
-            type="primary"
-            danger
-            style="margin-right: 1%"
-            @click="openResetOffsetByTimeDialog(k as string)"
-            v-action:group:consumer-detail:timestamp
-            >时间戳
-          </a-button>
-          <a-button
-            type="primary"
-            size="small"
-            style="float: right"
-            @click="getConsumerDetail"
-          >
+        <div v-if="!loading && Object.keys(data).length === 0" class="empty-detail">
+          <a-empty description="该消费组暂无已订阅 Topic 或消费位点信息" />
+          <a-button type="primary" size="small" @click="getConsumerDetail">
             <template #icon><ReloadOutlined /></template>
             刷新
           </a-button>
+        </div>
+        <div v-for="(v, k) in data" :key="k as string" class="topic-section">
+          <div class="topic-header">
+            <div class="topic-header-main">
+              <span><strong>Topic: </strong><span class="color-font">{{ k as string }}</span></span>
+              <span><strong>积压: </strong><span class="color-font">{{ v.lag }}</span></span>
+              <span><strong>重置消费位点: </strong></span>
+              <a-popconfirm
+                :title="
+                  '重置topic下列所有分区: ' + k + '的消费位点为最小位点，从头消费？'
+                "
+                ok-text="确认"
+                cancel-text="取消"
+                @confirm="resetTopicOffsetToEndpoint(group, k as string, 1)"
+              >
+                <a-button
+                  size="small"
+                  type="primary"
+                  danger
+                  v-action:group:consumer-detail:min
+                  >最小位点
+                </a-button>
+              </a-popconfirm>
+              <a-popconfirm
+                :title="
+                  '重置topic下列所有分区: ' + k + '的消费位点为最新位点，继续消费？'
+                "
+                ok-text="确认"
+                cancel-text="取消"
+                @confirm="resetTopicOffsetToEndpoint(group, k as string, 2)"
+              >
+                <a-button
+                  size="small"
+                  type="primary"
+                  danger
+                  v-action:group:consumer-detail:last
+                  >最新位点
+                </a-button>
+              </a-popconfirm>
+
+              <a-button
+                size="small"
+                type="primary"
+                danger
+                @click="openResetOffsetByTimeDialog(k as string)"
+                v-action:group:consumer-detail:timestamp
+                >时间戳
+              </a-button>
+            </div>
+            <a-button
+              type="primary"
+              size="small"
+              @click="getConsumerDetail"
+            >
+              <template #icon><ReloadOutlined /></template>
+              刷新
+            </a-button>
+          </div>
           <hr />
           <a-table
             :columns="columns"
             :data-source="v.data"
+            :scroll="{ x: 'max-content' }"
             bordered
             :rowKey="(record: any) => record.topic + record.partition"
           >
             <template #bodyCell="{ column, text, record }">
               <template v-if="column.key === 'clientId'">
-                <span v-if="text"> {{ text }}@{{ record.host }} </span>
+                <span v-if="text">{{ text }}@{{ record.host }}</span>
+                <span v-else>—</span>
               </template>
               <template v-else-if="column.key === 'operation'">
                 <a-button
                   type="primary"
                   size="small"
-                  href="javascript:;"
-                  class="operation-btn"
                   @click="
                     openResetPartitionOffsetDialog(record.topic, record.partition)
                   "
@@ -94,10 +100,8 @@
               </template>
             </template>
           </a-table>
-          <p>
-            <strong style="color: red"
-              >注意：重置位点时，要求当前没有正在运行的消费端，否则重置的时候会报错，返回失败信息</strong
-            >
+          <p class="reset-tip">
+            <strong>注意：重置位点时，要求当前没有正在运行的消费端，否则重置的时候会报错，返回失败信息</strong>
           </p>
         </div>
 
@@ -131,6 +135,7 @@
               <a-input-number
                 v-model:value="resetPartitionOffsetFormState.offset"
                 :min="0"
+                style="width: 100%"
               />
             </a-form-item>
           </a-form>
@@ -206,17 +211,23 @@ export default defineComponent({
       request({
         url: KafkaConsumerApi.getConsumerDetail.url + '?groupId=' + this.group,
         method: KafkaConsumerApi.getConsumerDetail.method,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code != 0) {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        } else {
-          this.data = res.data;
-        }
-      });
+      })
+        .then((res: any) => {
+          if (res.code != 0) {
+            notification.error({
+              message: 'error',
+              description: res.msg,
+            });
+          } else {
+            this.data = res.data;
+          }
+        })
+        .catch(() => {
+          // The request interceptor reports HTTP and network errors.
+        })
+        .finally(() => {
+          this.loading = false;
+        });
     },
     handleCancel() {
       this.data = {};
@@ -233,32 +244,44 @@ export default defineComponent({
     },
     requestResetOffset(data: any, callbackOnSuccess?: () => void) {
       this.loading = true;
+      let refreshing = false;
       request({
         url: KafkaConsumerApi.resetOffset.url,
         method: KafkaConsumerApi.resetOffset.method,
         data: data,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code != 0) {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        } else {
-          this.$message.success(res.msg);
-          this.getConsumerDetail();
-          if (callbackOnSuccess) {
-            callbackOnSuccess();
+      })
+        .then((res: any) => {
+          if (res.code != 0) {
+            notification.error({
+              message: 'error',
+              description: res.msg,
+            });
+          } else {
+            this.$message.success(res.msg);
+            if (callbackOnSuccess) {
+              callbackOnSuccess();
+            }
+            refreshing = true;
+            this.getConsumerDetail();
           }
-        }
-      });
+        })
+        .catch(() => {
+          // The request interceptor reports HTTP and network errors.
+        })
+        .finally(() => {
+          if (!refreshing) {
+            this.loading = false;
+          }
+        });
     },
     openResetPartitionOffsetDialog(topic: string, partition: number) {
+      this.resetPartitionOffsetFormState.offset = 0;
       this.showResetPartitionOffsetDialog = true;
       this.select.topic = topic;
       this.select.partition = partition;
     },
     closeResetPartitionOffsetDialog() {
+      this.resetPartitionOffsetFormState.offset = 0;
       this.showResetPartitionOffsetDialog = false;
     },
     async resetPartitionOffset() {
@@ -293,32 +316,36 @@ const columns = [
     title: '分区',
     dataIndex: 'partition',
     key: 'partition',
+    width: 80,
   },
   {
     title: '客户端',
     dataIndex: 'clientId',
     key: 'clientId',
-    width: 400,
+    width: 320,
   },
   {
     title: '日志位点',
     dataIndex: 'logEndOffset',
     key: 'logEndOffset',
+    width: 120,
   },
   {
     title: '消费位点',
     dataIndex: 'consumerOffset',
     key: 'consumerOffset',
+    width: 120,
   },
   {
     title: '积压',
     dataIndex: 'lag',
     key: 'lag',
+    width: 100,
   },
   {
     title: '操作',
     key: 'operation',
-    width: 500,
+    width: 120,
   },
 ];
 </script>
@@ -327,7 +354,31 @@ const columns = [
 .color-font {
   color: dodgerblue;
 }
-#resetPartitionOffsetModal .ant-input-number {
-  width: 100% !important;
+.empty-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0;
+}
+.topic-section {
+  margin-bottom: 16px;
+}
+.topic-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.topic-header-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reset-tip {
+  margin-top: 8px;
+  color: #ff4d4f;
 }
 </style>

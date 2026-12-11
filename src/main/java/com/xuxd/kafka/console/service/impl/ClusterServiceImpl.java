@@ -14,11 +14,9 @@ import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.dao.ClusterRoleRelationMapper;
 import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterService;
-import kafka.console.BrokerVersion;
 import kafka.console.ClusterConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.NodeApiVersions;
 import org.apache.kafka.common.Node;
 import org.springframework.beans.factory.ObjectProvider;
@@ -177,27 +175,7 @@ public class ClusterServiceImpl implements ClusterService {
     public ResponseData getBrokerApiVersionInfo() {
         HashMap<Node, NodeApiVersions> map = clusterConsole.listBrokerVersionInfo();
         List<BrokerApiVersionVO> list = new ArrayList<>(map.size());
-        map.forEach(((node, versions) -> {
-            BrokerApiVersionVO vo = new BrokerApiVersionVO();
-            vo.setBrokerId(node.id());
-            vo.setHost(node.host() + ":" + node.port());
-            vo.setSupportNums(versions.allSupportedApiVersions().size());
-            String versionInfo = versions.toString(true);
-            int from = 0;
-            int count = 0;
-            int index = -1;
-            while ((index = versionInfo.indexOf("UNSUPPORTED", from)) >= 0 && from < versionInfo.length()) {
-                count++;
-                from = index + 1;
-            }
-            vo.setUnSupportNums(count);
-            versionInfo = versionInfo.substring(1, versionInfo.length() - 2);
-            vo.setVersionInfo(Arrays.asList(StringUtils.split(versionInfo, ",")));
-            list.add(vo);
-            // 推测broker版本
-            String vs = BrokerVersion.guessBrokerVersion(versions);
-            vo.setBrokerVersion(vs);
-        }));
+        map.forEach((node, versions) -> list.add(BrokerApiVersionVO.from(node, versions)));
         Collections.sort(list, Comparator.comparingInt(BrokerApiVersionVO::getBrokerId));
         return ResponseData.create().data(list).success();
     }

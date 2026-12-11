@@ -71,7 +71,9 @@ public class DiagnosticsService extends KafkaConsole {
     public Groups groups(String id, Set<GroupState> states, GroupType type) {
         return withAdminClient(admin -> {
             var options = new ListGroupsOptions().inGroupStates(states);
-            if (type != null) options.withTypes(Set.of(type));
+            if (type != null) {
+                options.withTypes(Set.of(type));
+            }
             var result = admin.listGroups(withTimeoutMs(options));
             var listings = await(result.valid()).stream().filter(g -> id == null || id.isBlank() || id.equals(g.groupId()))
                     .sorted(Comparator.comparing(GroupListing::groupId)).toList();
@@ -83,7 +85,9 @@ public class DiagnosticsService extends KafkaConsole {
                 Summary summary = null;
                 String error = null;
                 try {
-                    if (future != null) summary = await(future);
+                    if (future != null) {
+                        summary = await(future);
+                    }
                 } catch (KafkaException ex) {
                     error = reason(ex);
                 }
@@ -106,7 +110,9 @@ public class DiagnosticsService extends KafkaConsole {
             case STREAMS -> "streams.version";
             default -> null;
         };
-        if (feature == null) return;
+        if (feature == null) {
+            return;
+        }
         try {
             var metadata = featureMetadata(admin);
             var range = metadata.finalizedFeatures().get(feature);
@@ -209,17 +215,29 @@ public class DiagnosticsService extends KafkaConsole {
             Thread.currentThread().interrupt();
             throw new KafkaException("Interrupted", ex);
         } catch (ExecutionException ex) {
-            if (ex.getCause() instanceof KafkaException kafka) throw kafka;
+            if (ex.getCause() instanceof KafkaException kafka) {
+                throw kafka;
+            }
             throw new KafkaException(ex.getCause());
         }
     }
 
     public static String reason(Throwable error) {
-        if (error instanceof AuthorizationException) return "Kafka 拒绝授权";
-        if (error instanceof AuthenticationException) return "Kafka 认证失败";
-        if (error instanceof UnsupportedVersionException) return "当前集群不支持此 API 或未启用对应特性";
-        if (error instanceof GroupIdNotFoundException) return "组不存在或已删除";
-        if (error instanceof TimeoutException) return "Kafka 请求超时";
+        if (error instanceof AuthorizationException) {
+            return "Kafka 拒绝授权";
+        }
+        if (error instanceof AuthenticationException) {
+            return "Kafka 认证失败";
+        }
+        if (error instanceof UnsupportedVersionException) {
+            return "当前集群不支持此 API 或未启用对应特性";
+        }
+        if (error instanceof GroupIdNotFoundException) {
+            return "组不存在或已删除";
+        }
+        if (error instanceof TimeoutException) {
+            return "Kafka 请求超时";
+        }
         return "Kafka 查询失败（" + error.getClass().getSimpleName() + "）";
     }
 }

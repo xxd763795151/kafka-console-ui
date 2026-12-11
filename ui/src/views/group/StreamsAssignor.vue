@@ -1,15 +1,15 @@
 <template>
-  <a-modal :open="true" :title="group + ' · Streams 分配器配置'" :footer="null"
+  <a-modal :open="true" :title="group + ' · Streams 分配器配置'" width="min(640px, 92vw)" :footer="null"
     :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @cancel="emit('close')">
     <a-spin :spinning="loading || saving">
-      <a-alert v-if="error || writeError" type="error" :message="error || writeError" show-icon />
+      <a-alert v-if="error || writeError" class="modal-alert" type="error" :message="error || writeError" show-icon />
       <template v-if="data">
         <a-descriptions :column="1" size="small" bordered>
           <a-descriptions-item label="streams.assignor.name">{{ data.value ?? '未报告' }}</a-descriptions-item>
           <a-descriptions-item label="配置来源">{{ data.source }}</a-descriptions-item>
           <a-descriptions-item label="下次分配使用">{{ data.nextAssignor ?? '协调者未报告' }}</a-descriptions-item>
         </a-descriptions>
-        <p>修改配置后，现有任务分配会保留到下一次重平衡。恢复默认后使用 Broker 注册的第一个分配器。</p>
+        <p class="assignor-tip">修改配置后，现有任务分配会保留到下一次重平衡。恢复默认后使用 Broker 注册的第一个分配器。</p>
         <a-form v-if="canEdit && data.editable" layout="vertical" @submit="save(false)">
           <a-form-item label="分配器短名">
             <a-input v-model:value="value" aria-label="分配器短名" placeholder="输入 Broker 已注册的短名" :disabled="saving" />
@@ -47,7 +47,9 @@ const value = ref('');
 watch(data, config => { value.value = config?.value ?? ''; });
 
 async function save(restore: boolean) {
-  if (saving.value || (!restore && !value.value.trim())) return;
+  if (saving.value || (!restore && !value.value.trim())) {
+    return;
+  }
   saving.value = true;
   writeError.value = '';
   try {
@@ -68,3 +70,8 @@ async function save(restore: boolean) {
   }
 }
 </script>
+
+<style scoped>
+.modal-alert { margin-bottom: 12px; }
+.assignor-tip { margin: 12px 0; color: rgba(0, 0, 0, 0.65); }
+</style>

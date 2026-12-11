@@ -63,7 +63,13 @@ class ClientQuotaConsole(config: KafkaConfig) extends KafkaConsole(config: Kafka
     //    if (invalidConfigs.nonEmpty)
     //      throw new InvalidConfigurationException(s"Invalid config(s): ${invalidConfigs.mkString(",")}")
 
-    val alterEntityNames = entityNames.map(en => if (en.nonEmpty) en else null)
+    val alterEntityNames = entityNames.map { en =>
+      if (en.nonEmpty) {
+        en
+      } else {
+        null
+      }
+    }
     // Explicitly populate a HashMap to ensure nulls are recorded properly.
     val alterEntityMap = new java.util.HashMap[String, String]
     entityTypes.zip(alterEntityNames).foreach { case (k, v) => alterEntityMap.put(k, v) }

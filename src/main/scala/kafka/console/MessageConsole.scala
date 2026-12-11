@@ -50,9 +50,11 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
             filter.getFilterType() match {
                 case FilterType.BODY => {
                     val body = filter.getDeserializer().deserialize(record.topic(), record.value())
-                    body != null && (if (filter.isContainsValue)
+                    body != null && (if (filter.isContainsValue) {
                         body.asInstanceOf[String].contains(filter.getSearchContent().asInstanceOf[String])
-                    else body.equals(filter.getSearchContent))
+                    } else {
+                        body.equals(filter.getSearchContent)
+                    })
                 }
                 case FilterType.HEADER => {
                     if (StringUtils.isNotEmpty(filter.getHeaderKey()) && StringUtils.isNotEmpty(filter.getHeaderValue())) {
@@ -82,7 +84,9 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
 
             val arrive = new util.HashSet[TopicPartition](partitions)
             endOffTable.foreach { case (tp, end) =>
-                if (startOffTable(tp) >= end) arrive.remove(tp)
+                if (startOffTable(tp) >= end) {
+                    arrive.remove(tp)
+                }
             }
             val props = new Properties()
             props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
@@ -222,10 +226,17 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
 
     def send(topic: String, partition: Int, key: String, value: String, num: Int): Unit = {
         withProducerAndCatchError(producer => {
-            val nullKey = if (key != null && key.trim().isEmpty) null else key
+            val nullKey = if (key != null && key.trim().isEmpty) {
+                null
+            } else {
+                key
+            }
             for (a <- 1 to num) {
-                val record = if (partition != -1) new ProducerRecord[String, String](topic, partition, nullKey, value)
-                else new ProducerRecord[String, String](topic, nullKey, value)
+                val record = if (partition != -1) {
+                    new ProducerRecord[String, String](topic, partition, nullKey, value)
+                } else {
+                    new ProducerRecord[String, String](topic, nullKey, value)
+                }
                 producer.send(record)
             }
         }, e => log.error("send error.", e))
@@ -241,11 +252,18 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
              headerValues: Array[String],
              sync: Boolean): (Boolean, String) = {
         withProducerAndCatchError(producer => {
-            val nullKey = if (key != null && key.trim().isEmpty) null else key
+            val nullKey = if (key != null && key.trim().isEmpty) {
+                null
+            } else {
+                key
+            }
             val results = ArrayBuffer.empty[Future[RecordMetadata]]
             for (a <- 1 to num) {
-                val record = if (partition != -1) new ProducerRecord[String, String](topic, partition, nullKey, value)
-                else new ProducerRecord[String, String](topic, nullKey, value)
+                val record = if (partition != -1) {
+                    new ProducerRecord[String, String](topic, partition, nullKey, value)
+                } else {
+                    new ProducerRecord[String, String](topic, nullKey, value)
+                }
                 if (!headerKeys.isEmpty && headerKeys.length == headerValues.length) {
                     val headers: Array[Header] = headerKeys.zip(headerValues).map { case (key, value) =>
                         new RecordHeader(key, value.getBytes())

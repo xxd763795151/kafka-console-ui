@@ -114,27 +114,20 @@ export default defineComponent({
       }
     );
 
-    function handleSubmit(formValues: Record<string, any>) {
-      const values = { ...formValues };
-      if (values.configs) {
-        const config: Record<string, string> = {};
-        values.configs.split("\n").forEach((e) => {
-          const c = e.split("=");
-          if (c.length > 1) {
-            const k = c[0].trim();
-            const v = c[1].trim();
-            if (k && v) {
-              config[k] = v;
-            }
-          }
-        });
-        (values as any).configs = config;
+    function handleSubmit() {
+      const configs: Record<string, string> = {};
+      for (const line of formState.configs.split("\n")) {
+        const separator = line.indexOf("=");
+        if (separator < 0) continue;
+        const key = line.slice(0, separator).trim();
+        const value = line.slice(separator + 1).trim();
+        if (key && value) configs[key] = value;
       }
       loading.value = true;
       request({
         url: KafkaTopicApi.creatTopic.url,
         method: KafkaTopicApi.creatTopic.method,
-        data: values,
+        data: { ...formState, configs },
       }).then((res: any) => {
         loading.value = false;
         if (res.code == 0) {

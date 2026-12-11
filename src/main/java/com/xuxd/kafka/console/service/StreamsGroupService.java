@@ -23,7 +23,9 @@ public class StreamsGroupService extends KafkaConsole {
     }
 
     private StreamsGroupDescription describe(Admin admin, String groupId) {
-        if (groupId == null || groupId.isBlank()) throw new IllegalArgumentException("请选择 Streams 组");
+        if (groupId == null || groupId.isBlank()) {
+            throw new IllegalArgumentException("请选择 Streams 组");
+        }
         return await(admin.describeStreamsGroups(List.of(groupId), withTimeoutMs(new DescribeStreamsGroupsOptions()))
                 .describedGroups().get(groupId));
     }
@@ -34,7 +36,9 @@ public class StreamsGroupService extends KafkaConsole {
         var config = await(admin.describeConfigs(List.of(resource), withTimeoutMs(new DescribeConfigsOptions()))
                 .values().get(resource));
         var entry = config.get(ASSIGNOR_NAME);
-        if (entry == null) throw new IllegalArgumentException("集群未报告 " + ASSIGNOR_NAME + " 配置");
+        if (entry == null) {
+            throw new IllegalArgumentException("集群未报告 " + ASSIGNOR_NAME + " 配置");
+        }
         return entry;
     }
 
@@ -56,7 +60,9 @@ public class StreamsGroupService extends KafkaConsole {
             describe(admin, groupId);
             var resource = new ConfigResource(ConfigResource.Type.GROUP, groupId);
             var entry = assignorEntry(admin, resource);
-            if (entry.isReadOnly() || entry.isSensitive()) throw new IllegalArgumentException("分配器配置不可修改");
+            if (entry.isReadOnly() || entry.isSensitive()) {
+                throw new IllegalArgumentException("分配器配置不可修改");
+            }
             var op = new AlterConfigOp(new ConfigEntry(ASSIGNOR_NAME, value), operation);
             return await(admin.incrementalAlterConfigs(Map.of(resource, List.of(op)), withTimeoutMs(new AlterConfigsOptions()))
                     .values().get(resource));

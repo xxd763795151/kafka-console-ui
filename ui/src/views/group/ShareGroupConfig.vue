@@ -1,22 +1,22 @@
 <template>
-  <a-modal :open="true" :title="group + ' · Share 组配置'" width="980px" :footer="null"
+  <a-modal :open="true" :title="group + ' · Share 组配置'" width="min(980px, 92vw)" :footer="null"
     :closable="!saving" :mask-closable="!saving" :keyboard="!saving" @cancel="$emit('close')">
-    <a-alert v-if="error || writeError" type="error" :message="error || writeError" show-icon />
-    <a-alert v-if="dlqError" type="warning" :message="'死信队列：' + dlqError" show-icon />
-    <p v-if="dlqSettings?.length">死信 Topic 名称须符合集群前缀（默认 <code>dlq.</code>）。手动创建的 Topic 需设置
+    <a-alert v-if="error || writeError" class="modal-alert" type="error" :message="error || writeError" show-icon />
+    <a-alert v-if="dlqError" class="modal-alert" type="warning" :message="'死信队列：' + dlqError" show-icon />
+    <p v-if="dlqSettings?.length" class="dlq-tip">死信 Topic 名称须符合集群前缀（默认 <code>dlq.</code>）。手动创建的 Topic 需设置
       <code>errors.deadletterqueue.group.enable=true</code>。集群开启死信 Topic 自动创建后，也可以填写尚未创建的 Topic。</p>
-    <a-table :data-source="[...(dlqSettings ?? []), ...(data ?? [])]" :loading="loading || dlqLoading || saving" :columns="columns" row-key="name" size="small">
+    <a-table :data-source="[...(dlqSettings ?? []), ...(data ?? [])]" :loading="loading || dlqLoading || saving" :columns="columns" :scroll="{ x: 'max-content' }" row-key="name" size="small">
       <template #bodyCell="{ column, record, text }">
         <template v-if="column.dataIndex === 'name' && labels[record.name]">
           {{ labels[record.name] }}<br /><code>{{ record.name }}</code>
         </template>
         <template v-else-if="column.key === 'value'">
-          <a-select v-if="editing === copySetting && record.name === copySetting" v-model:value="value"
+          <a-select v-if="editing === copySetting && record.name === copySetting" v-model:value="value" style="min-width: 120px"
             :options="[{ value: 'true', label: '复制' }, { value: 'false', label: '不复制' }]" aria-label="复制原消息" />
           <a-input v-else-if="editing === record.name" v-model:value="value" :aria-label="record.name" />
           <template v-else>
             {{ record.name === topicSetting && !text ? '未配置' : text ?? '—' }}
-            <router-link v-if="record.name === topicSetting && text && !saving && canSearch"
+            <router-link v-if="record.name === topicSetting && text && !saving && canSearch" class="dlq-link"
               :to="{ name: 'Message', query: { dlqTopic: text, shareGroup: group } }">查看死信消息</router-link>
           </template>
         </template>
@@ -71,7 +71,9 @@ function edit(name: string, current: string | null) {
   writeError.value = '';
 }
 async function save(name: string, restore = false) {
-  if (saving.value) return;
+  if (saving.value) {
+    return;
+  }
   saving.value = true;
   writeError.value = '';
   const params = { groupId: props.group, name };
@@ -79,7 +81,10 @@ async function save(name: string, restore = false) {
     const result = await request<unknown, { code: number; msg: string }>(restore
       ? { ...ShareGroupApi.restoreConfig, params }
       : { ...ShareGroupApi.updateConfig, data: { ...params, value: value.value } });
-    if (result.code !== 0) { writeError.value = result.msg; return; }
+    if (result.code !== 0) {
+      writeError.value = result.msg;
+      return;
+    }
     editing.value = '';
     message.success(restore ? '已移除组级覆盖值' : '已保存组配置');
     await (labels[name] ? refreshDlq() : refresh());
@@ -90,3 +95,9 @@ async function save(name: string, restore = false) {
   }
 }
 </script>
+
+<style scoped>
+.modal-alert { margin-bottom: 12px; }
+.dlq-tip { margin: 0 0 12px; color: rgba(0, 0, 0, 0.65); }
+.dlq-link { margin-left: 8px; }
+</style>

@@ -32,7 +32,9 @@ public class ShareGroupService extends KafkaConsole {
     public record TopicResult(String topic, boolean success, String error) {}
 
     private ShareGroupDescription describe(Admin admin, String groupId) {
-        if (groupId == null || groupId.isBlank()) throw new IllegalArgumentException("请选择 Share 组");
+        if (groupId == null || groupId.isBlank()) {
+            throw new IllegalArgumentException("请选择 Share 组");
+        }
         return await(admin.describeShareGroups(List.of(groupId), withTimeoutMs(new DescribeShareGroupsOptions()))
                 .describedGroups().get(groupId));
     }
@@ -52,7 +54,9 @@ public class ShareGroupService extends KafkaConsole {
 
     private List<Setting> settings(String groupId, boolean dlq) {
         return withAdminClient(admin -> {
-            if (dlq) requireDlqFeature(admin);
+            if (dlq) {
+                requireDlqFeature(admin);
+            }
             describe(admin, groupId);
             var resource = new ConfigResource(ConfigResource.Type.GROUP, groupId);
             return config(admin, resource).entries().stream()
@@ -71,20 +75,28 @@ public class ShareGroupService extends KafkaConsole {
         }
         var version = metadata.finalizedFeatures().get("share.version");
         int level = version == null ? 0 : version.maxVersionLevel();
-        if (level < 2) throw new IllegalArgumentException("Share 死信队列需要 share.version ≥ 2，当前生效级别为 " + level);
+        if (level < 2) {
+            throw new IllegalArgumentException("Share 死信队列需要 share.version ≥ 2，当前生效级别为 " + level);
+        }
     }
 
     public void changeSetting(String groupId, String name, String value, AlterConfigOp.OpType operation) {
-        if (name == null || !(name.startsWith("share.") || DLQ_SETTINGS.contains(name))) throw new IllegalArgumentException("请选择 Share 组配置项");
+        if (name == null || !(name.startsWith("share.") || DLQ_SETTINGS.contains(name))) {
+            throw new IllegalArgumentException("请选择 Share 组配置项");
+        }
         if (operation == AlterConfigOp.OpType.SET && (value == null || value.isBlank())) {
             throw new IllegalArgumentException("配置值不能为空");
         }
         withAdminClient(admin -> {
-            if (DLQ_SETTINGS.contains(name)) requireDlqFeature(admin);
+            if (DLQ_SETTINGS.contains(name)) {
+                requireDlqFeature(admin);
+            }
             describe(admin, groupId);
             var resource = new ConfigResource(ConfigResource.Type.GROUP, groupId);
             var entry = config(admin, resource).get(name);
-            if (entry == null || entry.isReadOnly() || entry.isSensitive()) throw new IllegalArgumentException("此配置项不可修改");
+            if (entry == null || entry.isReadOnly() || entry.isSensitive()) {
+                throw new IllegalArgumentException("此配置项不可修改");
+            }
             var op = new AlterConfigOp(new ConfigEntry(name, value), operation);
             return await(admin.incrementalAlterConfigs(Map.of(resource, List.of(op)),
                     withTimeoutMs(new AlterConfigsOptions())).values().get(resource));
@@ -100,7 +112,9 @@ public class ShareGroupService extends KafkaConsole {
     }
 
     public List<OffsetInput> committedOffsets(String sourceGroup) {
-        if (sourceGroup == null || sourceGroup.isBlank()) throw new IllegalArgumentException("请输入源消费组 ID");
+        if (sourceGroup == null || sourceGroup.isBlank()) {
+            throw new IllegalArgumentException("请输入源消费组 ID");
+        }
         return withAdminClient(admin -> {
             await(admin.describeConsumerGroups(List.of(sourceGroup), withTimeoutMs(new DescribeConsumerGroupsOptions()))
                     .describedGroups().get(sourceGroup));
@@ -109,26 +123,38 @@ public class ShareGroupService extends KafkaConsole {
             var rows = offsets.entrySet().stream().filter(e -> e.getValue() != null)
                     .map(e -> new OffsetInput(e.getKey().topic(), e.getKey().partition(), Long.toString(e.getValue().offset())))
                     .sorted(Comparator.comparing(OffsetInput::topic).thenComparingInt(OffsetInput::partition)).toList();
-            if (rows.isEmpty()) throw new IllegalArgumentException("源消费组没有已提交位点");
+            if (rows.isEmpty()) {
+                throw new IllegalArgumentException("源消费组没有已提交位点");
+            }
             return rows;
         });
     }
 
     public List<OffsetInput> offsetsFromCsv(String targetGroup, String csv) {
-        if (targetGroup == null || targetGroup.isBlank()) throw new IllegalArgumentException("请输入目标 Share 组 ID");
-        if (csv == null || csv.isBlank()) throw new IllegalArgumentException("CSV 文件为空");
+        if (targetGroup == null || targetGroup.isBlank()) {
+            throw new IllegalArgumentException("请输入目标 Share 组 ID");
+        }
+        if (csv == null || csv.isBlank()) {
+            throw new IllegalArgumentException("CSV 文件为空");
+        }
         var rows = new ArrayList<OffsetInput>();
         try (var parser = CSVParser.parse(csv.startsWith("\uFEFF") ? csv.substring(1) : csv, CSVFormat.DEFAULT)) {
             int columns = 0;
             for (var row : parser) {
-                if (columns == 0) columns = row.size();
+                if (columns == 0) {
+                    columns = row.size();
+                }
                 if ((columns != 3 && columns != 4) || row.size() != columns) {
                     throw new IllegalArgumentException("CSV 第 " + row.getRecordNumber() + " 条记录列数有误，请统一使用三列或四列");
                 }
-                if (columns == 4 && !targetGroup.equals(row.get(0))) continue;
+                if (columns == 4 && !targetGroup.equals(row.get(0))) {
+                    continue;
+                }
                 String partition = row.get(columns - 2);
                 try {
-                    if (!partition.matches("[0-9]+")) throw new NumberFormatException();
+                    if (!partition.matches("[0-9]+")) {
+                        throw new NumberFormatException();
+                    }
                     rows.add(new OffsetInput(row.get(columns - 3), Integer.parseInt(partition), row.get(columns - 1)));
                 } catch (NumberFormatException ex) {
                     throw new IllegalArgumentException("CSV 第 " + row.getRecordNumber() + " 条记录分区号无效");
@@ -137,7 +163,9 @@ public class ShareGroupService extends KafkaConsole {
         } catch (IOException | UncheckedIOException ex) {
             throw new IllegalArgumentException("CSV 文件格式有误，请检查引号和分隔符", ex);
         }
-        if (rows.isEmpty()) throw new IllegalArgumentException("CSV 中没有目标组可导入的分区");
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("CSV 中没有目标组可导入的分区");
+        }
         parseOffsets(rows);
         return rows;
     }
@@ -166,11 +194,17 @@ public class ShareGroupService extends KafkaConsole {
     }
 
     public List<TopicResult> deleteOffsets(String groupId, List<String> topics) {
-        if (topics == null || topics.isEmpty()) throw new IllegalArgumentException("请选择要删除位点的 Topic");
+        if (topics == null || topics.isEmpty()) {
+            throw new IllegalArgumentException("请选择要删除位点的 Topic");
+        }
         var targets = new LinkedHashSet<String>();
         for (String topic : topics) {
-            if (topic == null || topic.isBlank()) throw new IllegalArgumentException("Topic 名称不能为空");
-            if (!targets.add(topic)) throw new IllegalArgumentException("请求中存在重复 Topic");
+            if (topic == null || topic.isBlank()) {
+                throw new IllegalArgumentException("Topic 名称不能为空");
+            }
+            if (!targets.add(topic)) {
+                throw new IllegalArgumentException("请求中存在重复 Topic");
+            }
         }
         return withAdminClient(admin -> {
             requireEmpty(admin, groupId);
@@ -181,7 +215,9 @@ public class ShareGroupService extends KafkaConsole {
                     await(result.topicResult(topic));
                     rows.add(new TopicResult(topic, true, null));
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     String error = ex instanceof UnknownTopicOrPartitionException
                             ? "Topic 不存在或该组没有可删除的位点" : failure(ex);
                     rows.add(new TopicResult(topic, false, error));

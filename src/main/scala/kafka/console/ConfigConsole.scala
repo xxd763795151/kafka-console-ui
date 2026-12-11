@@ -103,15 +103,17 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
 
         val configResourceType = entityType match {
             case Type.TOPIC =>
-                if (!entityName.isEmpty)
+                if (!entityName.isEmpty) {
                     Topic.validate(entityName)
+                }
                 ConfigResource.Type.TOPIC
             case Type.BROKER =>
                 validateBrokerId()
                 ConfigResource.Type.BROKER
             case Type.BROKER_LOGGER =>
-                if (!entityName.isEmpty)
+                if (!entityName.isEmpty) {
                     validateBrokerId()
+                }
                 ConfigResource.Type.BROKER_LOGGER
             case entityType => throw new IllegalArgumentException(s"Invalid entity type: $entityType")
         }

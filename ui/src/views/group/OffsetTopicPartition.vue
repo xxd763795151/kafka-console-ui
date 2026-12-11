@@ -2,8 +2,7 @@
   <a-modal
     title="位移主题分区"
     v-model:open="show"
-    :width="800"
-    :mask="false"
+    width="min(600px, 92vw)"
     :destroyOnClose="true"
     :footer="null"
     :maskClosable="true"
@@ -11,7 +10,10 @@
   >
     <div>
       <a-spin :spinning="loading">
-        {{ group }}提交位移到位移主题的[{{ data }}]分区
+        <template v-if="data !== null">
+          {{ group }} 提交位移到位移主题的 [{{ data }}] 分区
+        </template>
+        <span v-else-if="!loading" class="empty-tip">暂无位移主题分区信息</span>
       </a-spin>
     </div>
   </a-modal>
@@ -39,7 +41,7 @@ export default defineComponent({
   data() {
     return {
       show: this.visible,
-      data: [] as any[],
+      data: null as number | null,
       loading: false,
     };
   },
@@ -54,23 +56,30 @@ export default defineComponent({
   methods: {
     getOffsetPartition() {
       this.loading = true;
+      this.data = null;
       request({
         url: KafkaConsumerApi.getOffsetPartition.url + '?groupId=' + this.group,
         method: KafkaConsumerApi.getOffsetPartition.method,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code != 0) {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        } else {
-          this.data = res.data;
-        }
-      });
+      })
+        .then((res: any) => {
+          if (res.code != 0) {
+            notification.error({
+              message: 'error',
+              description: res.msg,
+            });
+          } else {
+            this.data = res.data;
+          }
+        })
+        .catch(() => {
+          // The request interceptor reports HTTP and network errors.
+        })
+        .finally(() => {
+          this.loading = false;
+        });
     },
     handleCancel() {
-      this.data = [];
+      this.data = null;
       this.$emit('update:visible', false);
       this.$emit('closeOffsetPartitionDialog', {});
     },
@@ -78,4 +87,8 @@ export default defineComponent({
 });
 </script>
 
-<style scoped></style>
+<style scoped>
+.empty-tip {
+  color: rgba(0, 0, 0, 0.45);
+}
+</style>

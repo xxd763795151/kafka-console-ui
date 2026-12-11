@@ -97,11 +97,17 @@ public final class ReplicaReassignments {
             changes.put(tp, Optional.of(new NewPartitionReassignment(replicas)));
             var dirs = row.getLogDirs();
             if (dirs != null) {
-                if (dirs.size() != replicas.size()) throw new IllegalArgumentException("log_dirs must match replicas for " + tp);
+                if (dirs.size() != replicas.size()) {
+                    throw new IllegalArgumentException("log_dirs must match replicas for " + tp);
+                }
                 for (int i = 0; i < dirs.size(); i++) {
                     String dir = dirs.get(i);
-                    if (dir == null || dir.isBlank()) throw new IllegalArgumentException("Empty log directory for " + tp);
-                    if (!dir.equals("any")) directories.put(new TopicPartitionReplica(tp.topic(), tp.partition(), replicas.get(i)), dir);
+                    if (dir == null || dir.isBlank()) {
+                        throw new IllegalArgumentException("Empty log directory for " + tp);
+                    }
+                    if (!dir.equals("any")) {
+                        directories.put(new TopicPartitionReplica(tp.topic(), tp.partition(), replicas.get(i)), dir);
+                    }
                 }
             }
         }
@@ -139,14 +145,18 @@ public final class ReplicaReassignments {
                     "; partition reassignment failures: " + failures + "; " + e.getMessage(), e);
             }
         }
-        if (!failures.isEmpty()) throw new IllegalStateException("Partition reassignment failed: " + failures);
+        if (!failures.isEmpty()) {
+            throw new IllegalStateException("Partition reassignment failed: " + failures);
+        }
     }
 
     private static void moveDirectories(Admin admin, Map<TopicPartitionReplica, String> pending, int timeoutMs) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         while (!pending.isEmpty()) {
             long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-            if (remaining <= 0) throw new TimeoutException("Log directory moves still pending: " + pending.keySet());
+            if (remaining <= 0) {
+                throw new TimeoutException("Log directory moves still pending: " + pending.keySet());
+            }
             var result = admin.alterReplicaLogDirs(Map.copyOf(pending), new AlterReplicaLogDirsOptions().timeoutMs((int) remaining));
             for (var entry : result.values().entrySet()) {
                 try {
@@ -154,10 +164,14 @@ public final class ReplicaReassignments {
                     pending.remove(entry.getKey());
                 } catch (ExecutionException e) {
                     // A newly assigned replica may not exist on its destination broker yet.
-                    if (!(e.getCause() instanceof ReplicaNotAvailableException)) throw e;
+                    if (!(e.getCause() instanceof ReplicaNotAvailableException)) {
+                        throw e;
+                    }
                 }
             }
-            if (!pending.isEmpty()) Thread.sleep(Math.min(100, remaining));
+            if (!pending.isEmpty()) {
+                Thread.sleep(Math.min(100, remaining));
+            }
         }
     }
 
@@ -183,7 +197,9 @@ public final class ReplicaReassignments {
         List<AlterConfigOp> ops = new ArrayList<>(List.of(
             configOp(QuotaConfig.LEADER_REPLICATION_THROTTLED_RATE_CONFIG, rate),
             configOp(QuotaConfig.FOLLOWER_REPLICATION_THROTTLED_RATE_CONFIG, rate)));
-        if (rate == null) ops.add(configOp(QuotaConfig.REPLICA_ALTER_LOG_DIRS_IO_MAX_BYTES_PER_SECOND_CONFIG, null));
+        if (rate == null) {
+            ops.add(configOp(QuotaConfig.REPLICA_ALTER_LOG_DIRS_IO_MAX_BYTES_PER_SECOND_CONFIG, null));
+        }
         Map<ConfigResource, Collection<AlterConfigOp>> updates = new HashMap<>();
         brokers.forEach(id -> updates.put(new ConfigResource(ConfigResource.Type.BROKER, id.toString()), ops));
         admin.incrementalAlterConfigs(updates).all().get();

@@ -34,7 +34,11 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
     }
 
     def getConsumerGroupList(groupIds: util.Collection[String]): Set[ConsumerGroupDescription] = {
-        val searchGroupIds: Set[String] = if (groupIds == null || groupIds.isEmpty) getConsumerGroupIdList(null) else new util.HashSet[String](groupIds)
+        val searchGroupIds: Set[String] = if (groupIds == null || groupIds.isEmpty) {
+            getConsumerGroupIdList(null)
+        } else {
+            new util.HashSet[String](groupIds)
+        }
         withAdminClientAndCatchError(admin => new util.HashSet[ConsumerGroupDescription](admin.describeConsumerGroups(searchGroupIds).all().get().values()),
             e => {
                 log.error("listConsumerGroups error.", e)

@@ -29,7 +29,11 @@ class KafkaConsole(config: KafkaConfig) {
 
     protected def withAdminClient[T](f: Admin => T): T = {
 
-        val admin = if (config.isCacheAdminConnection) AdminCache.cache.get(ClientCacheKey.current()) else createAdminClient()
+        val admin = if (config.isCacheAdminConnection) {
+            AdminCache.cache.get(ClientCacheKey.current())
+        } else {
+            createAdminClient()
+        }
         try {
             f(admin)
         } finally {
@@ -50,7 +54,11 @@ class KafkaConsole(config: KafkaConfig) {
     protected def withConsumerAndCatchError(f: KafkaConsumer[Array[Byte], Array[Byte]] => Any, eh: Exception => Any,
         extra: Properties = new Properties()): Any = {
         val key = ClientCacheKey.current(extra)
-        val consumer = if (config.isCacheConsumerConnection) ConsumerCache.cache.get(key) else key.createConsumer()
+        val consumer = if (config.isCacheConsumerConnection) {
+            ConsumerCache.cache.get(key)
+        } else {
+            key.createConsumer()
+        }
 
         try {
             f(consumer)
@@ -68,7 +76,11 @@ class KafkaConsole(config: KafkaConfig) {
         extra: Properties = new Properties()): Any = {
 
         val key = ClientCacheKey.current(extra)
-        val producer = if (config.isCacheProducerConnection) ProducerCache.cache.get(key) else key.createProducer()
+        val producer = if (config.isCacheProducerConnection) {
+            ProducerCache.cache.get(key)
+        } else {
+            key.createProducer()
+        }
         try {
             f(producer)
         } catch {

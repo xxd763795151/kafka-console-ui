@@ -39,7 +39,7 @@
           <a-form-item label="副本" name="assignment">
             <a-textarea
               rows="5"
-              placeholder="可选参数，指定新增分区的副本，格式示例如下：
+              placeholder="留空由 Kafka 自动分配。手动分配时，新增分区从 1 开始编号，每行填写序号和 Broker ID，例如：
 1=1,2
 2=2,3"
               v-model:value="formState.assignment"
@@ -108,28 +108,36 @@ export default defineComponent({
       loading.value = false;
     }
 
-    function handleSubmit(formValues: Record<string, any>) {
-      const values = { ...formValues };
-      if (values.assignment) {
-        const assignment: Record<string, string[]> = {};
-        values.assignment.split("\n").forEach((e) => {
-          const c = e.split("=");
-          if (c.length > 1) {
-            const k = c[0];
-            const v = c[1];
-            const arr = v.split(",");
-            if (arr.length > 0) {
-              assignment[k] = arr;
-            }
-          }
-        });
-        (values as any).assignment = assignment;
+    function handleSubmit() {
+      const assignment: Record<number, number[]> = {};
+      const lines = formState.assignment.split("\n").map(line => line.trim()).filter(Boolean);
+      if (lines.length && lines.length !== formState.addNum) {
+        message.error("请为每个新增分区各填写一行副本分配");
+        return;
+      }
+      for (const line of lines) {
+        const match = /^(\d+)\s*=\s*(\d+(?:\s*,\s*\d+)*)$/.exec(line);
+        if (!match) {
+          message.error("副本分配格式应为“序号=Broker ID 列表”，例如 1=0,2");
+          return;
+        }
+        const index = Number(match[1]);
+        if (index < 1 || index > formState.addNum || assignment[index]) {
+          message.error(`新增分区序号须在 1 至 ${formState.addNum} 范围内，且不能重复`);
+          return;
+        }
+        const brokerIds = match[2].split(",").map(Number);
+        if (brokerIds.some(id => id > 2147483647)) {
+          message.error("Broker ID 超出 32 位整数范围");
+          return;
+        }
+        assignment[index] = brokerIds;
       }
       loading.value = true;
       request({
         url: KafkaTopicApi.addPartition.url,
         method: KafkaTopicApi.addPartition.method,
-        data: values,
+        data: { ...formState, assignment },
       }).then((res: any) => {
         loading.value = false;
         if (res.code == 0) {

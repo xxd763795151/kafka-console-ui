@@ -37,13 +37,20 @@ object BrokerVersion {
   def guessBrokerVersion(nodeVersion: NodeApiVersions): String = {
     val supported = nodeVersion.supportedFeatures().get(MetadataVersion.FEATURE_NAME)
     if (supported != null && supported.max() >= MetadataVersion.MINIMUM_VERSION.featureLevel()) {
-      if (supported.max() > MetadataVersion.latestTesting().featureLevel()) return "> " + MetadataVersion.latestTesting().shortVersion()
+      if (supported.max() > MetadataVersion.latestTesting().featureLevel()) {
+        return "> " + MetadataVersion.latestTesting().shortVersion()
+      }
       return MetadataVersion.fromFeatureLevel(supported.max()).shortVersion()
     }
     val ids = nodeVersion.allSupportedApiVersions().keySet().asScala.map(_.id)
-    if (ids.isEmpty) return "unknown"
+    if (ids.isEmpty) {
+      return "unknown"
+    }
     val highest = ids.max
-    if (highest < define.head.apiVersion) "< " + define.head.brokerVersion
-    else define.find(_.apiVersion >= highest).map(_.brokerVersion).getOrElse("> " + define.last.brokerVersion)
+    if (highest < define.head.apiVersion) {
+      "< " + define.head.brokerVersion
+    } else {
+      define.find(_.apiVersion >= highest).map(_.brokerVersion).getOrElse("> " + define.last.brokerVersion)
+    }
   }
 }

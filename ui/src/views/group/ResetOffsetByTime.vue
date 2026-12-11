@@ -2,8 +2,7 @@
   <a-modal
     title="重置消费位点"
     v-model:open="show"
-    :width="600"
-    :mask="false"
+    width="min(600px, 92vw)"
     :destroyOnClose="true"
     :maskClosable="false"
     @cancel="handleCancel"
@@ -22,11 +21,12 @@
           <a-form-item
             label="重置消费位点到"
             name="dateTime"
-            :rules="[{ required: true, message: '输入消费位点!' }]"
+            :rules="[{ required: true, message: '请选择重置时间!' }]"
           >
             <a-date-picker
               v-model:value="formState.dateTime"
               show-time
+              style="width: 100%"
               placeholder="选择重置到哪个时间"
             />
           </a-form-item>
@@ -83,10 +83,14 @@ export default defineComponent({
   watch: {
     visible(v: boolean) {
       this.show = v;
+      if (v) {
+        this.formState.dateTime = undefined;
+      }
     },
   },
   methods: {
     handleCancel() {
+      this.formState.dateTime = undefined;
       this.$emit('update:visible', false);
       this.$emit('closeResetOffsetByTimeDialog', {});
     },
@@ -108,17 +112,25 @@ export default defineComponent({
         url: KafkaConsumerApi.resetOffset.url,
         method: KafkaConsumerApi.resetOffset.method,
         data: data,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code != 0) {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        } else {
-          this.$emit('closeResetOffsetByTimeDialog', { refresh: true });
-        }
-      });
+      })
+        .then((res: any) => {
+          if (res.code != 0) {
+            notification.error({
+              message: 'error',
+              description: res.msg,
+            });
+          } else {
+            this.$message.success(res.msg || '重置成功');
+            this.formState.dateTime = undefined;
+            this.$emit('closeResetOffsetByTimeDialog', { refresh: true });
+          }
+        })
+        .catch(() => {
+          // The request interceptor reports HTTP and network errors.
+        })
+        .finally(() => {
+          this.loading = false;
+        });
     },
   },
 });

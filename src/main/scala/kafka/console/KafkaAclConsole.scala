@@ -44,7 +44,11 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
                         principal = f.entryFilter().principal();
                     }
 
-                    val host: String = if (entry.getHost != null) f.entryFilter().host() else null
+                    val host: String = if (entry.getHost != null) {
+                        f.entryFilter().host()
+                    } else {
+                        null
+                    }
                     val filter = new AclBindingFilter(new ResourcePatternFilter(resourceType, name, f.patternFilter().patternType()),
                         new AccessControlEntryFilter(principal, host, AclOperation.ANY, AclPermissionType.ANY))
                     log.info(filter.toString)

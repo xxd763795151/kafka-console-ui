@@ -232,7 +232,9 @@ export default defineComponent({
       const topic = headers.get('__dlq.errors.topic');
       const partition = headers.get('__dlq.errors.partition');
       const offset = headers.get('__dlq.errors.offset');
-      if (!group || !topic || partition == null || offset == null) return null;
+      if (!group || !topic || partition == null || offset == null) {
+        return null;
+      }
       return { group, topic, partition, offset, deliveryCount: headers.get('__dlq.errors.delivery.count'),
         error: headers.get('__dlq.errors.message') };
     });
