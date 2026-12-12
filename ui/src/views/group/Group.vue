@@ -471,7 +471,7 @@ const columns = [
 .hr {
   height: 1px;
   border: none;
-  border-top: 1px dashed #0066cc;
+  border-top: 1px dashed #dce3e7;
   margin: 4px 0 16px;
 }
 </style>

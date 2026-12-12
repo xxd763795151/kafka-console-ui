@@ -302,7 +302,7 @@ export default defineComponent({
 .hr {
   height: 1px;
   border: none;
-  border-top: 1px dashed #0066cc;
+  border-top: 1px dashed #dce3e7;
   padding-right: 10%;
 }
 #search-result-view ul {

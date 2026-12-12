@@ -1,6 +1,7 @@
 <template>
-  <div id="app">
-    <header class="console-header">
+  <a-config-provider :theme="themeConfig">
+    <div id="app">
+      <header class="console-header">
       <h2 class="console-brand">
         <span class="brand-mark" aria-hidden="true"><CodeOutlined /></span>
         Kafka 控制台
@@ -34,8 +35,9 @@
         </a-dropdown>
       </div>
     </header>
-    <router-view v-if="$route.name === 'Login' || clusterReady" class="content" />
-  </div>
+      <router-view v-if="$route.name === 'Login' || clusterReady" class="content" />
+    </div>
+  </a-config-provider>
 </template>
 
 <script lang="ts">
@@ -56,12 +58,20 @@ import { notification } from 'ant-design-vue';
 import { AUTH, CLUSTER } from '@/store/mutation-types';
 import store from '@/store';
 
+const themeConfig = Object.freeze({
+  token: {
+    colorPrimary: '#0f766e',
+    colorInfo: '#0f766e',
+  },
+});
+
 export default defineComponent({
   name: 'App',
   components: { CodeOutlined, SmileOutlined },
   data() {
     return {
       clusterReady: false,
+      themeConfig,
     };
   },
   created() {

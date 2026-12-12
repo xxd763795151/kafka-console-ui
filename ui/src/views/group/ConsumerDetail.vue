@@ -352,7 +352,7 @@ const columns = [
 
 <style scoped>
 .color-font {
-  color: dodgerblue;
+  color: #0f766e;
 }
 .empty-detail {
   display: flex;
