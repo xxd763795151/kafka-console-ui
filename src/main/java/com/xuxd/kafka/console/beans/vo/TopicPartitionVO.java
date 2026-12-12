@@ -1,7 +1,6 @@
 package com.xuxd.kafka.console.beans.vo;
 
 import java.util.List;
-import java.util.stream.Collectors;
 import lombok.Data;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartitionInfo;
@@ -23,22 +22,36 @@ public class TopicPartitionVO {
 
     private List<String> isr;
 
-    private long beginOffset;
+    private List<String> elr;
 
-    private long endOffset;
+    private List<String> lastKnownElr;
 
-    private long diff;
+    private Long beginOffset;
 
-    private long beginTime;
+    private Long endOffset;
 
-    private long endTime;
+    private Long diff;
+
+    private long beginTime = -1L;
+
+    private long endTime = -1L;
 
     public static TopicPartitionVO from(TopicPartitionInfo partitionInfo) {
         TopicPartitionVO partitionVO = new TopicPartitionVO();
         partitionVO.setPartition(partitionInfo.partition());
-        partitionVO.setLeader(partitionInfo.leader().toString());
-        partitionVO.setReplicas(partitionInfo.replicas().stream().map(node -> node.host() + ":" + node.port() + " (id: " + node.idString() + ")").collect(Collectors.toList()));
-        partitionVO.setIsr(partitionInfo.isr().stream().map(Node::idString).collect(Collectors.toList()));
+        Node leader = partitionInfo.leader();
+        partitionVO.setLeader(leader == null || leader.isEmpty() ? null : leader.toString());
+        partitionVO.setReplicas(partitionInfo.replicas().stream().map(node -> node.isEmpty()
+            ? "Broker " + node.idString()
+            : node.host() + ":" + node.port() + " (id: " + node.idString() + ")").toList());
+        partitionVO.setIsr(brokerIds(partitionInfo.isr()));
+        partitionVO.setElr(brokerIds(partitionInfo.elr()));
+        partitionVO.setLastKnownElr(brokerIds(partitionInfo.lastKnownElr()));
         return partitionVO;
+    }
+
+    private static List<String> brokerIds(List<Node> nodes) {
+        // The Metadata fallback omits ELR fields. An empty list is a reported value.
+        return nodes == null ? null : nodes.stream().map(Node::idString).toList();
     }
 }

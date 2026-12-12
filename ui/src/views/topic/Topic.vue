@@ -179,8 +179,9 @@
           </template>
         </a-table>
         <PartitionInfo
+          v-if="showPartitionInfo"
+          :key="selectDetail.resourceName"
           :topic="selectDetail.resourceName"
-          :open="showPartitionInfo"
           @closePartitionInfoDialog="closePartitionInfoDialog"
         ></PartitionInfo>
         <CreateTopic
