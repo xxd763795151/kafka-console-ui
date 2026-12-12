@@ -201,6 +201,7 @@ export const ShareGroupApi = {
 } satisfies Record<string, ApiConfig>;
 
 export const KafkaConsumerApi: Record<string, ApiConfig> = {
+  removeMembers: { url: '/consumer/members', method: 'delete' },
   getConsumerGroupList: {
     url: '/consumer/group/list',
     method: 'post',

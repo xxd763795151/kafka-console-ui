@@ -6,12 +6,18 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddSubscriptionDTO;
 import com.xuxd.kafka.console.beans.dto.QueryConsumerGroupDTO;
 import com.xuxd.kafka.console.beans.dto.ResetOffsetDTO;
+import com.xuxd.kafka.console.service.ConsumerMemberService;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.GroupState;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.FencedInstanceIdException;
+import org.apache.kafka.common.errors.GroupAuthorizationException;
+import org.apache.kafka.common.errors.UnknownMemberIdException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,6 +35,9 @@ public class ConsumerController {
 
     @Autowired
     private ConsumerService consumerService;
+
+    @Autowired
+    private ConsumerMemberService memberService;
 
     @PostMapping("/group/list")
     public Object getGroupList(@RequestBody(required = false) QueryConsumerGroupDTO dto) {
@@ -55,6 +64,28 @@ public class ConsumerController {
     @GetMapping("/member")
     public Object getConsumerMembers(@RequestParam("groupId") String groupId) {
         return consumerService.getConsumerMembers(groupId);
+    }
+
+    @Permission("group:member:remove")
+    @ControllerLog("移除消费组成员")
+    @DeleteMapping("/members")
+    public ResponseData removeMembers(@RequestBody ConsumerMemberService.Removal request) {
+        try {
+            memberService.remove(request);
+            return ResponseData.create().success("Kafka 已确认移除请求");
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        } catch (KafkaException ex) {
+            // 整组移除时，Admin 将单个成员的错误包装在 KafkaException 中。
+            var cause = ex.getCause() instanceof KafkaException nested ? nested : ex;
+            if (cause instanceof GroupAuthorizationException) {
+                return ResponseData.create().failed("Kafka 拒绝授权，移除成员需要该消费组的 READ 权限");
+            }
+            String reason = cause instanceof UnknownMemberIdException || cause instanceof FencedInstanceIdException
+                    ? "成员已退出或被替换" : KafkaAdminResults.reason(cause);
+            String hint = "ALL".equals(request.scope()) ? "移除可能部分生效，" : "";
+            return ResponseData.create().failed(reason + "。" + hint + "请核对最新成员列表");
+        }
     }
 
     @Permission("group:consumer-detail")

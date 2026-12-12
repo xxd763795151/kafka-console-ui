@@ -163,6 +163,7 @@
           :type="selectDetail.resourceType"
           :group="selectDetail.resourceName"
           @closeConsumerMemberDialog="closeConsumerDialog"
+          @members-changed="getConsumerGroupList"
         ></Member>
         <ShareOffsetInitialize v-if="showInitialize" :source-group-ids="sourceGroupIds"
           @close="showInitialize = false" @submitted="getConsumerGroupList" />
