@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除。下一项建议按指定分区删除普通消费组的已提交位点。**
+**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除和按分区删除已提交位点。下一项建议支持客户端遥测订阅配置。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Classic 和 Consumer 组支持单独移除静态成员或移除全部成员。 |
+| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
 
 ### 阶段 1 的迁移入口
 
@@ -221,6 +221,14 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 使用内存 H2、上一批权限数据及既有测试账号和集群连接启动 ZIP 内的 JAR。只有成员查看权限的角色提交返回 403，Kafka 仅有组 `DESCRIBE` 的连接可以查看成员，提交时提示缺少 `READ`。切换连接、确认文字不匹配、成员身份变化、名单不全和重复提交均被拦截。
 - 在 Kafka 4.4.0 单节点上验证 Classic 和 Consumer 两种协议。Classic 组移除静态实例后动态成员仍在，再按整组移除。两个 Consumer 组分别验证单个静态成员移除、静态和动态成员一起移除。三个组的成员数最终均为 0，Kafka 直接回读三个组的已提交位点均保持为 3。浏览器另验证了取消、错误输入和提交后自动刷新，测试组从 2 人变为 1 人，再变为 0 人和 `Empty`。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/ConsumerMemberServiceTest.java)及[接口测试](../../src/test/java/com/xuxd/kafka/console/controller/ConsumerControllerTest.java)覆盖成员替换、Epoch 变化、请求超时参数和成员级错误提示。
 
+### 阶段 5 第十批 · 按分区删除普通消费组已提交位点
+
+- 在“消费组 → [消费详情](../../ui/src/views/group/ConsumerDetail.vue)”中跨 Topic、跨页勾选分区，点击“删除所选位点”。核对集群、组、分区和原位点，输入完整组 ID 后确认。页面逐分区显示结果，重新读取消费详情和组列表。删除位点保留 Topic 消息，下次消费可能根据客户端的 `auto.offset.reset` 配置重复消费、跳过消息或报错。
+- 查看沿用 `group:consumer-detail`，`DELETE /consumer/offsets` 另需 `group:consumer-detail:delete`。新库默认只给超级管理员分配删除权限。已有库可用 `auth.reload-permission=true` 加载定义，再到角色管理的“消费组 → 消费详情”分配。Kafka 连接需有组的 `DELETE` 和对应 Topic 的 `READ` 权限。
+- [位点服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ConsumerOffsetServiceImpl.java)核对连接 ID、确认文字和实际组类型。用同一 Admin 复查选中分区的稳定已提交位点，跳过缺失或已变化的分区。对其余分区调用 `deleteConsumerGroupOffsets`，逐个读取 `partitionResult`。Kafka 按 Topic 检查订阅，组仍在订阅某个 Topic 时，其他 Topic 的位点仍可删除。复核和删除是两次独立请求，期间新提交的位点也可能被删除。建议先停止相关消费端，遇到超时先核对实际位点。
+- 在独立 Kafka 4.4.0 单节点和内存 H2 中，用上一批权限数据、既有角色、账号与集群连接启动 ZIP 内的 JAR。未授权提交返回 403，分配权限后可操作。受限 Kafka 连接分别验证缺少组 `DELETE` 和 Topic `READ` 的提示。Classic 和 Consumer 活跃组同批删除时，正在订阅的 Topic 被拒绝，旧 Topic 的指定分区成功。Kafka Admin 独立回读确认未选分区保持原值。另验证了删除最后一个位点、位点 0、`9007199254740993`、重复提交和位点变化。
+- 浏览器验证了只读角色、跨页勾选、取消、组 ID 确认和特殊字符组名。使用模拟响应核对部分成功提示、清空选择与自动刷新，实际删除通过发行包 HTTP 接口验证。[接口测试](../../src/test/java/com/xuxd/kafka/console/controller/ConsumerControllerTest.java)和[服务测试](../../src/test/java/com/xuxd/kafka/console/service/ConsumerOffsetServiceTest.java)覆盖小数分区号误截断、重复分区、请求超时及逐分区错误。发行包复测中，小数、越界或缺失分区号均阻止整批提交。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -266,5 +274,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-12 | 5 · 第七批 | 完成分层存储上传延迟配置，验证实际上传时机、非零集群默认值继承、本地保留上限、角色权限和 Kafka ACL。JDK 17 与内存 H2 下 82 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 ACL 主机 CIDR 校验及版本提示，核对 `metadata.version` 从 `4.4-IV1` 起的支持范围和普通主机规则兼容性。 |
 | 2026-12-12 | 5 · 第八批 | 完成 ACL 主机 CIDR 校验及版本提示，两种元数据版本、管理台权限及 Kafka 实际授权范围验证通过。JDK 17 和内存 H2 下 91 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持普通消费组成员移除，区分动态与静态成员、独立授权并在提交前核对成员身份。 |
 | 2026-12-12 | 5 · 第九批 | 完成 Classic 和 Consumer 组成员移除，验证独立授权、成员复核、名单刷新和已提交位点保留。JDK 17 和内存 H2 下 99 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持按指定分区删除普通消费组已提交位点，验证活跃订阅保护、逐分区结果及未选分区的位点保留。 |
+| 2026-12-13 | 5 · 第十批 | 完成 Classic 和 Consumer 组按分区删除已提交位点，验证活跃订阅保护、部分成功、未选分区保留、存量角色和 Kafka ACL。JDK 17 和内存 H2 下 108 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持客户端遥测订阅配置，验证订阅列表、匹配条件、指标及上报间隔的修改与删除。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

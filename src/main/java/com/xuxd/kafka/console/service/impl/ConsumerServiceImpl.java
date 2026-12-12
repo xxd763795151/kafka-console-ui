@@ -6,6 +6,7 @@ import com.xuxd.kafka.console.beans.vo.ConsumerDetailVO;
 import com.xuxd.kafka.console.beans.vo.ConsumerGroupVO;
 import com.xuxd.kafka.console.beans.vo.ConsumerMemberVO;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import java.text.ParseException;
 import java.util.Collection;
 import java.util.Collections;
@@ -26,6 +27,7 @@ import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.internals.Topic;
 import org.apache.kafka.common.utils.Utils;
@@ -99,7 +101,12 @@ public class ConsumerServiceImpl implements ConsumerService {
     }
 
     @Override public ResponseData getConsumerDetail(String groupId) {
-        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail = consumerConsole.getConsumerDetail(Collections.singleton(groupId));
+        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail;
+        try {
+            consumerDetail = consumerConsole.getConsumerDetail(groupId);
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
+        }
 
         List<ConsumerDetailVO> collect = consumerDetail.stream().map(ConsumerDetailVO::from).collect(Collectors.toList());
         Map<String, List<ConsumerDetailVO>> map = collect.stream().collect(Collectors.groupingBy(ConsumerDetailVO::getTopic));

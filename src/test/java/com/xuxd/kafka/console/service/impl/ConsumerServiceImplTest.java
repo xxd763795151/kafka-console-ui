@@ -6,6 +6,7 @@ import kafka.console.ConsumerConsole;
 import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
+import org.apache.kafka.common.errors.GroupAuthorizationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -22,6 +23,14 @@ import static org.mockito.Mockito.*;
 class ConsumerServiceImplTest {
     @Mock private ConsumerConsole consumers;
     @InjectMocks private ConsumerServiceImpl service;
+
+    @Test void failedReadAfterDeletionIsNotAnEmptyGroup() {
+        when(consumers.getConsumerDetail("orders")).thenThrow(GroupAuthorizationException.forGroupId("orders"));
+        var result = service.getConsumerDetail("orders");
+        assertNotEquals(0, result.getCode());
+        assertTrue(result.getMsg().contains("授权"));
+        assertNull(result.getData());
+    }
 
     @Test void subscriptionForwardsOnlyTheSelectedProtocol() {
         for (GroupType type : new GroupType[]{null, GroupType.CLASSIC, GroupType.CONSUMER}) {

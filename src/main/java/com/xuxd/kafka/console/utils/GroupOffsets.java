@@ -36,7 +36,7 @@ public final class GroupOffsets {
 
     public static Map<TopicPartition, Long> parseOffsets(List<GroupOffsetInput> inputs) {
         if (inputs == null || inputs.isEmpty()) {
-            throw new IllegalArgumentException("请选择要重置的分区");
+            throw new IllegalArgumentException("请选择分区");
         }
         var targets = new LinkedHashMap<TopicPartition, Long>();
         for (var input : inputs) {

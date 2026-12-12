@@ -7,7 +7,9 @@ import com.xuxd.kafka.console.beans.dto.AddSubscriptionDTO;
 import com.xuxd.kafka.console.beans.dto.QueryConsumerGroupDTO;
 import com.xuxd.kafka.console.beans.dto.ResetOffsetDTO;
 import com.xuxd.kafka.console.service.ConsumerMemberService;
+import com.xuxd.kafka.console.service.ConsumerOffsetService;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.utils.GroupOffsets;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -38,6 +40,9 @@ public class ConsumerController {
 
     @Autowired
     private ConsumerMemberService memberService;
+
+    @Autowired
+    private ConsumerOffsetService offsetService;
 
     @PostMapping("/group/list")
     public Object getGroupList(@RequestBody(required = false) QueryConsumerGroupDTO dto) {
@@ -92,6 +97,19 @@ public class ConsumerController {
     @GetMapping("/detail")
     public Object getConsumerDetail(@RequestParam("groupId") String groupId) {
         return consumerService.getConsumerDetail(groupId);
+    }
+
+    @Permission("group:consumer-detail:delete")
+    @ControllerLog("删除消费组分区已提交位点")
+    @DeleteMapping("/offsets")
+    public ResponseData deleteOffsets(@RequestBody ConsumerOffsetService.Deletion request) {
+        try {
+            return ResponseData.create().data(offsetService.deleteOffsets(request)).success();
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(GroupOffsets.failure(ex));
+        }
     }
 
     @ControllerLog("新增消费组")

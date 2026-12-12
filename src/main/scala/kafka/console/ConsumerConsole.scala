@@ -1,6 +1,7 @@
 package kafka.console
 
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
+import com.xuxd.kafka.console.utils.KafkaAdminResults.await
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo
 import org.apache.kafka.clients.admin._
 import org.apache.kafka.clients.consumer.{ConsumerConfig, OffsetAndMetadata}
@@ -64,67 +65,57 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         }
     }
 
+    // 单组详情用于删除前确认及删除后回读，不能把 Kafka 读取失败显示为空组。
+    def getConsumerDetail(groupId: String): util.Collection[TopicPartitionConsumeInfo] = {
+        withAdminClient(admin => {
+            val group = await(admin.describeConsumerGroups(Collections.singleton(groupId),
+                withTimeoutMs(new DescribeConsumerGroupsOptions)).describedGroups().get(groupId))
+            val offsets = await(admin.listConsumerGroupOffsets(groupId, withTimeoutMs(new ListConsumerGroupOffsetsOptions))
+                .partitionsToOffsetAndMetadata())
+            partitionDetails(group, offsets.asScala).asJava
+        })
+    }
+
     def getConsumerDetail(groupIds: util.Set[String]): util.Collection[TopicPartitionConsumeInfo] = {
-        // (groupId -> consumerGroup)
-        val consumerGroups = describeConsumerGroups(groupIds)
+        describeConsumerGroups(groupIds).iterator.flatMap { case (id, group) =>
+            partitionDetails(group, getCommittedOffsets(id))
+        }.toList.asJava
+    }
 
-        val groupOffsets = for ((groupId, consumerGroup) <- consumerGroups) yield {
-            // consumer group commit offset
-            val commitOffsets = getCommittedOffsets(groupId)
+    private def partitionDetails(group: ConsumerGroupDescription,
+                                 offsets: Map[TopicPartition, OffsetAndMetadata]): List[TopicPartitionConsumeInfo] = {
+        val committed = offsets.filter(_._2 != null)
+        if (committed.isEmpty) return List.empty
 
-            // get topic offset
-            def getPartitionOffset(
-                tp: TopicPartition): Option[Long] = commitOffsets.get(tp).filter(_ != null).map(_.offset)
+        val endOffsets = withAdminClientAndCatchError(admin => {
+            val requests = committed.keysIterator.map(tp => tp -> OffsetSpec.latest()).toMap
+            admin.listOffsets(requests.asJava, withTimeoutMs(new ListOffsetsOptions)).all().get()
+        }, e => {
+            log.error("listOffsets error.", e)
+            Collections.emptyMap()
+        }).asInstanceOf[util.Map[TopicPartition, ListOffsetsResultInfo]].asScala
 
-            //            val topicOffsets = Map[TopicPartition, Option[Long]]() ++ (for ((t, o) <- commitOffsets) yield t -> o.offset())
-
-            val endOffsets = withAdminClientAndCatchError(admin => {
-                val endOffsets = commitOffsets.keySet.map { topicPartition =>
-                    topicPartition -> OffsetSpec.latest
-                }.toMap
-                val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-                admin.listOffsets(endOffsets.asJava).all().get(timeoutMs, TimeUnit.MILLISECONDS)
-            }, e => {
-                log.error("listOffsets error.", e)
-                Collections.emptyMap()
-            }).asInstanceOf[util.Map[TopicPartition, ListOffsetsResultInfo]].asScala
-
-            val topicPartitionConsumeInfoMap = commitOffsets.keySet.map(topicPartition => {
-                val t = new TopicPartitionConsumeInfo
-                t.topicPartition = topicPartition
-                t.groupId = consumerGroup.groupId()
-                t.consumerOffset = getPartitionOffset(t.topicPartition).get
-                endOffsets.get(t.topicPartition) match {
-                    case None => t.lag = -1
-                    case Some(v) => {
-                        t.logEndOffset = v.offset()
-                        t.lag = t.logEndOffset - t.consumerOffset
-                    }
-                }
-//                t.lag = t.logEndOffset - t.consumerOffset
-                (topicPartition, t)
-            }).toMap
-
-            consumerGroup.members().asScala.filter(!_.assignment().topicPartitions().isEmpty).foreach(m => {
-                m.assignment().topicPartitions().asScala.foreach(topicPartition => {
-                    topicPartitionConsumeInfoMap.get(topicPartition) match {
-                        case None =>
-                        case Some(t) => {
-                            t.clientId = m.clientId()
-                            t.consumerId = m.consumerId()
-                            t.host = m.host()
-                        }
-                    }
-
-                })
-            })
-
-            topicPartitionConsumeInfoMap.map(_._2).asInstanceOf[List[TopicPartitionConsumeInfo]]
-        }
-        val res = new util.ArrayList[TopicPartitionConsumeInfo]()
-        groupOffsets.flatMap(_.toList).foreach(res.add(_))
-
-        res
+        val assignments = group.members().asScala.iterator.flatMap { member =>
+            member.assignment().topicPartitions().asScala.iterator.map(tp => tp -> member)
+        }.toMap
+        committed.iterator.map { case (tp, offset) =>
+            val detail = new TopicPartitionConsumeInfo
+            detail.topicPartition = tp
+            detail.groupId = group.groupId()
+            detail.consumerOffset = offset.offset()
+            endOffsets.get(tp) match {
+                case None => detail.lag = -1
+                case Some(end) =>
+                    detail.logEndOffset = end.offset()
+                    detail.lag = detail.logEndOffset - detail.consumerOffset
+            }
+            assignments.get(tp).foreach { member =>
+                detail.clientId = member.clientId()
+                detail.consumerId = member.consumerId()
+                detail.host = member.host()
+            }
+            detail
+        }.toList
     }
 
     def addSubscription(groupId: String, topic: String, requestedType: GroupType): (Boolean, String) = {

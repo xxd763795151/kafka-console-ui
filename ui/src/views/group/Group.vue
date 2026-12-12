@@ -129,7 +129,7 @@
                 </a-button>
                 <a-button
                   size="small"
-                  @click="openConsumerDetailDialog(record.groupId)"
+                  @click="openConsumerDetailDialog(record)"
                   v-action:group:consumer-detail
                   >消费详情
                 </a-button>
@@ -171,9 +171,11 @@
         <ShareGroupConfig v-if="configGroup" :group="configGroup" @close="configGroup = ''" />
         <StreamsAssignor v-if="assignorGroup" :group="assignorGroup" @close="assignorGroup = ''" @changed="getConsumerGroupList" />
         <ConsumerDetail
-          :visible="showConsumerDetailDialog"
+          v-if="showConsumerDetailDialog"
+          :type="selectDetail.resourceType"
           :group="selectDetail.resourceName"
           @closeConsumerDetailDialog="closeConsumerDetailDialog"
+          @offsets-changed="getConsumerGroupList"
         >
         </ConsumerDetail>
         <AddSupscription
@@ -309,9 +311,10 @@ export default defineComponent({
     closeConsumerDialog() {
       this.showConsumerGroupDialog = false;
     },
-    openConsumerDetailDialog(groupId: string) {
+    openConsumerDetailDialog(record: { groupId: string; type: string }) {
+      this.selectDetail.resourceName = record.groupId;
+      this.selectDetail.resourceType = record.type;
       this.showConsumerDetailDialog = true;
-      this.selectDetail.resourceName = groupId;
     },
     closeConsumerDetailDialog() {
       this.showConsumerDetailDialog = false;
