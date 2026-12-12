@@ -1,13 +1,20 @@
 package com.xuxd.kafka.console.controller;
 
+import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
+import com.xuxd.kafka.console.service.TransactionService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.errors.ClusterAuthorizationException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
+import org.apache.kafka.common.errors.TransactionalIdAuthorizationException;
+import org.apache.kafka.common.errors.TransactionalIdNotFoundException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Set;
@@ -17,10 +24,13 @@ import java.util.Set;
 public class DiagnosticsController {
     private final DiagnosticsService diagnostics;
     private final ControllerApiVersionsService controllerApiVersions;
+    private final TransactionService transactions;
 
-    public DiagnosticsController(DiagnosticsService diagnostics, ControllerApiVersionsService controllerApiVersions) {
+    public DiagnosticsController(DiagnosticsService diagnostics, ControllerApiVersionsService controllerApiVersions,
+                                 TransactionService transactions) {
         this.diagnostics = diagnostics;
         this.controllerApiVersions = controllerApiVersions;
+        this.transactions = transactions;
     }
 
     @GetMapping("/features")
@@ -33,12 +43,89 @@ public class DiagnosticsController {
         return ResponseData.create().data(diagnostics.quorum()).success();
     }
 
+    @Permission("cluster:log-dirs")
+    @GetMapping("/broker-log-dirs")
+    public ResponseData brokerLogDirs(@RequestParam int brokerId) {
+        if (brokerId < 0) {
+            return ResponseData.create().failed("Broker ID 必须是非负整数");
+        }
+        try {
+            return ResponseData.create().data(diagnostics.brokerLogDirs(brokerId)).success();
+        } catch (ClusterAuthorizationException ex) {
+            return ResponseData.create().failed("查询 Broker 日志目录需要 Kafka 集群级 DESCRIBE 权限");
+        }
+    }
+
     @GetMapping("/controller-api-versions")
     public ResponseData controllerApiVersions() {
         try {
             return ResponseData.create().data(controllerApiVersions.list()).success();
         } catch (IllegalArgumentException ex) {
             return ResponseData.create().failed(ex.getMessage());
+        }
+    }
+
+    @Permission("cluster:transactions")
+    @GetMapping("/transactions")
+    public ResponseData transactions() {
+        return ResponseData.create().data(transactions.list()).success();
+    }
+
+    @Permission("cluster:transactions")
+    @GetMapping("/transactions/running")
+    public ResponseData runningTransactions() {
+        return ResponseData.create().data(transactions.running()).success();
+    }
+
+    @Permission("cluster:transactions:terminate")
+    @PostMapping("/transactions/preview")
+    public ResponseData previewTermination(@RequestBody TransactionService.Target target) {
+        return ResponseData.create().data(transactions.preview(target)).success();
+    }
+
+    @Permission("cluster:transactions:terminate")
+    @ControllerLog("终止长事务")
+    @PostMapping("/transactions/terminate")
+    public ResponseData terminateTransaction(@RequestBody TransactionService.TerminationRequest request) {
+        return ResponseData.create().data(transactions.terminate(request)).success();
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseData invalidInput(IllegalArgumentException ex) {
+        return ResponseData.create().failed(ex.getMessage());
+    }
+
+    @ExceptionHandler(TransactionalIdNotFoundException.class)
+    public ResponseData missingTransaction() {
+        return ResponseData.create().failed("事务 ID 不存在或已过期，请刷新事务列表");
+    }
+
+    @ExceptionHandler(TransactionalIdAuthorizationException.class)
+    public ResponseData transactionPermission() {
+        return ResponseData.create().failed("查询详情需要该事务 ID 的 DESCRIBE 权限");
+    }
+
+    @Permission("cluster:transactions")
+    @GetMapping("/transaction")
+    public ResponseData transaction(@RequestParam String transactionalId) {
+        if (transactionalId.isEmpty()) {
+            return ResponseData.create().failed("请填写事务 ID");
+        }
+        return ResponseData.create().data(transactions.describe(transactionalId)).success();
+    }
+
+    @Permission("topic:producers")
+    @GetMapping("/producers")
+    public ResponseData activeProducers(@RequestParam String topic, @RequestParam int partition) {
+        if (topic.isBlank() || partition < 0) {
+            return ResponseData.create().failed("请指定 Topic 和非负分区号");
+        }
+        try {
+            return ResponseData.create().data(transactions.activeProducers(topic, partition)).success();
+        } catch (TopicAuthorizationException ex) {
+            return ResponseData.create().failed("查询活跃生产者需要该 Topic 的 READ 权限");
+        } catch (UnknownTopicOrPartitionException ex) {
+            return ResponseData.create().failed("Topic 或分区不存在");
         }
     }
 

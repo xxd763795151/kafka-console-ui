@@ -15,6 +15,8 @@
           bordered
           :columns="columns"
           :data-source="data"
+          :scroll="{ x: 1120 }"
+          :pagination="{ hideOnSinglePage: true }"
           :rowKey="
             (record, index) => {
               return index;
@@ -36,8 +38,11 @@
                 </span>
               </div>
             </template>
-            <template v-else-if="column.key === 'operation' && !record.internal">
+            <template v-else-if="column.key === 'operation'">
+              <a-button size="small" class="producer-button" v-action:topic:producers
+                @click="producerPartition = record.partition">活跃生产者</a-button>
               <a-popconfirm
+                v-if="!record.internal"
                 :title="
                   'topic: ' +
                   topic +
@@ -73,6 +78,8 @@
       </a-spin>
     </div>
   </a-modal>
+  <ActiveProducers v-if="producerPartition != null" :topic="topic" :partition="producerPartition"
+    @close="producerPartition = null" />
 </template>
 
 <script lang="ts">
@@ -81,6 +88,7 @@ import { message, notification } from "ant-design-vue";
 import dayjs from "dayjs";
 import request from "@/utils/request";
 import { KafkaOpApi, KafkaTopicApi } from "@/utils/api";
+import ActiveProducers from "./ActiveProducers.vue";
 
 const columns = [
   {
@@ -126,6 +134,7 @@ const columns = [
 
 export default defineComponent({
   name: "PartitionInfo",
+  components: { ActiveProducers },
   props: {
     topic: {
       type: String,
@@ -141,6 +150,7 @@ export default defineComponent({
     const show = ref(props.open);
     const data = ref<any[]>([]);
     const loading = ref(false);
+    const producerPartition = ref<number | null>(null);
 
     watch(
       () => props.open,
@@ -171,6 +181,7 @@ export default defineComponent({
     }
 
     function handleCancel() {
+      producerPartition.value = null;
       data.value = [];
       emit("closePartitionInfoDialog", {});
     }
@@ -198,11 +209,12 @@ export default defineComponent({
     function formatTime(timestamp: number) {
       return timestamp != -1
         ? dayjs(timestamp).format("YYYY-MM-DD HH:mm:ss:SSS")
-        : timestamp;
+        : "—";
     }
 
     return {
       columns,
+      producerPartition,
       show,
       data,
       loading,
@@ -216,6 +228,9 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.producer-button {
+  margin-right: 8px;
+}
 .red-font {
   color: red;
 }

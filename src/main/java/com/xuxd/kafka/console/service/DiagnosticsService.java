@@ -12,6 +12,9 @@ public interface DiagnosticsService {
     record Features(String epoch, List<Feature> features) {}
     record Replica(int id, String role, String logEndOffset, Long lastFetch, Long lastCaughtUp) {}
     record Quorum(int leaderId, String leaderEpoch, String highWatermark, List<Replica> replicas) {}
+    record LogDirectory(String path, String totalBytes, String usableBytes, boolean cordoned,
+                        String error, List<LogReplica> replicas) {}
+    record LogReplica(String topic, int partition, String sizeBytes, String offsetLag, boolean future) {}
     record GroupRow(String groupId, String type, String state, Integer members, String coordinator,
                     String partitionAssignor, boolean consumer, String error) {}
     record Groups(List<GroupRow> list, List<String> warnings) {}
@@ -23,6 +26,8 @@ public interface DiagnosticsService {
     Features features();
 
     Quorum quorum();
+
+    List<LogDirectory> brokerLogDirs(int brokerId);
 
     Groups groups(String id, Set<GroupState> states, GroupType type);
 

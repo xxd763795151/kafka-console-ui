@@ -3,16 +3,22 @@
     <section class="cluster-panel" aria-labelledby="broker-nodes-heading">
       <header class="panel-heading">
         <h2 id="broker-nodes-heading"><DatabaseOutlined aria-hidden="true" />Broker 节点</h2>
-        <span v-if="clusterId" class="cluster-id">集群 ID <code>{{ clusterId }}</code></span>
+        <div class="cluster-actions">
+          <span v-if="clusterId" class="cluster-id">集群 ID <code>{{ clusterId }}</code></span>
+          <a-button size="small" @click="showTransactions = true" v-action:cluster:transactions>事务查询</a-button>
+        </div>
       </header>
       <a-table :loading="loading" :columns="columns" :data-source="data" row-key="id"
-        size="middle" :pagination="{ hideOnSinglePage: true }" :scroll="{ x: 550 }">
+        size="middle" :pagination="{ hideOnSinglePage: true }" :scroll="{ x: 650 }">
         <template #bodyCell="{ column, text, record }">
           <code v-if="column.key === 'addr'">{{ record.host }}:{{ record.port }}</code>
           <span v-else-if="column.key === 'controller'" :class="text ? 'controller-yes' : 'controller-no'">
             {{ text ? '是' : '否' }}
           </span>
           <div v-else-if="column.key === 'operation' && !record.internal" class="broker-actions">
+            <a-button size="small" @click="storageBrokerId = record.id" v-action:cluster:log-dirs>
+              磁盘与副本
+            </a-button>
             <a-button size="small" @click="openBrokerConfigDialog(record, false)" v-action:cluster:property-config>
               属性配置
             </a-button>
@@ -24,6 +30,9 @@
       </a-table>
     </section>
     <ClusterDiagnostics />
+    <Transactions v-if="showTransactions" @close="showTransactions = false" />
+    <BrokerLogDirs v-if="storageBrokerId != null" :key="storageBrokerId"
+      :broker-id="storageBrokerId" @close="storageBrokerId = null" />
     <BrokerConfig
       :open="showBrokerConfigDialog"
       :id="select.idString"
@@ -39,7 +48,9 @@ import { DatabaseOutlined } from "@ant-design/icons-vue";
 import request from "@/utils/request";
 import { KafkaClusterApi } from "@/utils/api";
 import BrokerConfig from "@/views/cluster/BrokerConfig.vue";
+import BrokerLogDirs from "./BrokerLogDirs.vue";
 import ClusterDiagnostics from "./ClusterDiagnostics.vue";
+import Transactions from "./Transactions.vue";
 import notification from "ant-design-vue/lib/notification";
 
 interface NodeRecord {
@@ -74,13 +85,15 @@ const columns = [
 
 export default defineComponent({
   name: "Cluster",
-  components: { BrokerConfig, ClusterDiagnostics, DatabaseOutlined },
+  components: { BrokerConfig, BrokerLogDirs, ClusterDiagnostics, DatabaseOutlined, Transactions },
   data() {
     return {
       data: [] as NodeRecord[],
       columns,
       loading: false,
       clusterId: "",
+      showTransactions: false,
+      storageBrokerId: null as number | null,
       showBrokerConfigDialog: false,
       select: {} as NodeRecord,
       isLoggerConfig: false,
@@ -182,8 +195,9 @@ main.cluster-page {
 .controller-no {
   color: #63717c;
 }
-.broker-actions {
+.broker-actions, .cluster-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px 8px;
 }

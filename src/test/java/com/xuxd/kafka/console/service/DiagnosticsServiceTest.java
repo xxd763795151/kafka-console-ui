@@ -11,6 +11,7 @@ import org.apache.kafka.common.GroupType;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.GroupAuthorizationException;
+import org.apache.kafka.common.errors.KafkaStorageException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,45 @@ class DiagnosticsServiceTest {
 
     @AfterEach void clearCluster() {
         ContextConfigHolder.CONTEXT_CONFIG.remove();
+    }
+
+    @Test void logDirectoriesRetainHealthyReplicasDuringMigrationAndDirectoryFailure() {
+        var result = mock(DescribeLogDirsResult.class);
+        ContextConfigHolder.CONTEXT_CONFIG.get().setRequestTimeoutMs(2400);
+        when(admin.describeLogDirs(eq(List.of(0)), argThat(options -> options.timeoutMs() == 2400)))
+                .thenReturn(result);
+        var partition = new TopicPartition("orders", 2);
+        var current = new LogDirDescription(null, Map.of(partition, new ReplicaInfo(Long.MAX_VALUE, 0, false)),
+                Long.MAX_VALUE, 0, true);
+        var target = new LogDirDescription(null, Map.of(partition, new ReplicaInfo(42, Long.MAX_VALUE, true)),
+                1024, 512);
+        var offline = new LogDirDescription(new KafkaStorageException("offline"), Map.of());
+        when(result.descriptions()).thenReturn(Map.of(0, KafkaFuture.completedFuture(
+                Map.of("/c", target, "/b", offline, "/a", current))));
+
+        var dirs = service.brokerLogDirs(0);
+        assertEquals(List.of("/a", "/b", "/c"), dirs.stream().map(DiagnosticsService.LogDirectory::path).toList());
+        var max = Long.toString(Long.MAX_VALUE);
+        assertEquals(max, dirs.get(0).totalBytes());
+        assertEquals("0", dirs.get(0).usableBytes());
+        assertTrue(dirs.get(0).cordoned());
+        assertEquals(List.of(new DiagnosticsService.LogReplica("orders", 2, max, "0", false)), dirs.get(0).replicas());
+        assertEquals("目录离线", dirs.get(1).error());
+        assertNull(dirs.get(1).usableBytes());
+        assertEquals(List.of(new DiagnosticsService.LogReplica("orders", 2, "42", max, true)), dirs.get(2).replicas());
+    }
+
+    @Test void olderBrokersCanReturnReplicasWithoutVolumeCapacityOrLag() {
+        var result = mock(DescribeLogDirsResult.class);
+        when(admin.describeLogDirs(eq(List.of(3)), any())).thenReturn(result);
+        var dir = new LogDirDescription(null, Map.of(new TopicPartition("t", 0), new ReplicaInfo(0, -1, false)));
+        when(result.descriptions()).thenReturn(Map.of(3, KafkaFuture.completedFuture(Map.of("/data", dir))));
+
+        var row = service.brokerLogDirs(3).get(0);
+        assertNull(row.totalBytes());
+        assertNull(row.usableBytes());
+        assertNull(row.error());
+        assertEquals(List.of(new DiagnosticsService.LogReplica("t", 0, "0", null, false)), row.replicas());
     }
 
     @Test void groupDeniedDuringDescribeDoesNotHideEmptyOrOtherGroups() {

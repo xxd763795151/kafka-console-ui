@@ -12,6 +12,7 @@ import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.KafkaStorageException;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -62,6 +63,38 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
         return new Replica(replica.replicaId(), role, Long.toString(replica.logEndOffset()),
                 replica.lastFetchTimestamp().stream().boxed().findFirst().orElse(null),
                 replica.lastCaughtUpTimestamp().stream().boxed().findFirst().orElse(null));
+    }
+
+    @Override
+    public List<LogDirectory> brokerLogDirs(int brokerId) {
+        return withAdminClient(admin -> {
+            var result = admin.describeLogDirs(List.of(brokerId), withTimeoutMs(new DescribeLogDirsOptions()));
+            var dirs = await(result.descriptions().get(brokerId));
+            return dirs.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .map(entry -> logDirectory(entry.getKey(), entry.getValue())).toList();
+        });
+    }
+
+    private static LogDirectory logDirectory(String path, LogDirDescription dir) {
+        if (dir.error() != null) {
+            String error = dir.error() instanceof KafkaStorageException ? "目录离线" : reason(dir.error());
+            return new LogDirectory(path, null, null, false, error, List.of());
+        }
+        var replicas = dir.replicaInfos().entrySet().stream()
+                .map(entry -> logReplica(entry.getKey(), entry.getValue()))
+                .sorted(Comparator.comparing(LogReplica::topic).thenComparingInt(LogReplica::partition))
+                .toList();
+        // Capacity describes the backing volume. Several paths may share it.
+        return new LogDirectory(path, bytes(dir.totalBytes()), bytes(dir.usableBytes()), dir.isCordoned(), null, replicas);
+    }
+
+    private static String bytes(OptionalLong value) {
+        return value.isPresent() ? Long.toString(value.getAsLong()) : null;
+    }
+
+    private static LogReplica logReplica(TopicPartition tp, ReplicaInfo info) {
+        return new LogReplica(tp.topic(), tp.partition(), Long.toString(info.size()),
+                info.offsetLag() == -1 ? null : Long.toString(info.offsetLag()), info.isFuture());
     }
 
     private record Summary(int members, Node coordinator, String assignor) {}

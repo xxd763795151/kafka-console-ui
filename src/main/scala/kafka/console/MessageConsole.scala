@@ -174,53 +174,32 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
         val res = new util.HashMap[TopicPartition, ConsumerRecord[Array[Byte], Array[Byte]]]()
         withConsumerAndCatchError(consumer => {
-            var tpSet = tp2o.keySet()
-            val tpSetCopy = new util.HashSet[TopicPartition](tpSet)
-            val endOffsets = consumer.endOffsets(tpSet)
-            val beginOffsets = consumer.beginningOffsets(tpSet)
-            for ((tp, off) <- tp2o.asScala) {
-                val endOff = endOffsets.get(tp)
-                //                if (endOff <= off) {
-                //                    consumer.seek(tp, endOff)
-                //                    tpSetCopy.remove(tp)
-                //                } else {
-                //                    consumer.seek(tp, off)
-                //                }
-                val beginOff = beginOffsets.get(tp)
-                if (off < beginOff || off >= endOff) {
-                    tpSetCopy.remove(tp)
-                }
-            }
+            val pending = new util.HashSet[TopicPartition](tp2o.keySet())
+            val endOffsets = consumer.endOffsets(pending)
+            val beginOffsets = consumer.beginningOffsets(pending)
+            pending.removeIf(tp => tp2o.get(tp) < beginOffsets.get(tp) || tp2o.get(tp) >= endOffsets.get(tp))
+            consumer.assign(pending)
+            pending.asScala.foreach(tp => consumer.seek(tp, tp2o.get(tp)))
 
-            tpSet = tpSetCopy
-            consumer.assign(tpSet)
-            tpSet.asScala.foreach(tp => {
-                consumer.seek(tp, tp2o.get(tp))
-            })
-
-            var terminate = tpSet.isEmpty
-            while (!terminate) {
-                val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-                val records = consumer.poll(Duration.ofMillis(timeoutMs))
-                val tps = new util.HashSet(tpSet).asScala
-                for (tp <- tps) {
-                    if (!res.containsKey(tp)) {
-                        val recordList = records.records(tp)
-                        if (!recordList.isEmpty) {
-                            val record = recordList.get(0)
-                            res.put(tp, record)
-                            tpSet.remove(tp)
-                        }
+            val timeout = Duration.ofMillis(ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs())
+            val deadline = System.nanoTime() + timeout.toNanos
+            var remaining = timeout.toNanos
+            while (!pending.isEmpty && remaining > 0) {
+                val records = consumer.poll(Duration.ofNanos(remaining))
+                pending.removeIf { tp =>
+                    val batch = records.records(tp)
+                    val requested = tp2o.get(tp)
+                    if (!batch.isEmpty && batch.get(0).offset() == requested) {
+                        res.put(tp, batch.get(0))
                     }
-                    if (tpSet.isEmpty) {
-                        terminate = true
-                    }
+                    // Transaction markers advance the position without returning a user record.
+                    !batch.isEmpty || Option(records.nextOffsets().get(tp)).exists(_.offset() > requested)
                 }
+                remaining = deadline - System.nanoTime()
             }
-
         }, e => {
             log.error("searchBy offset error.", e)
-        })
+        }, props)
         res
     }
 
