@@ -6,12 +6,18 @@ import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
 import com.xuxd.kafka.console.service.impl.DiagnosticsServiceImpl;
 import org.apache.kafka.clients.admin.*;
+import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
 import org.apache.kafka.common.KafkaFuture;
+import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.TopicPartitionInfo;
 import org.apache.kafka.common.errors.GroupAuthorizationException;
 import org.apache.kafka.common.errors.KafkaStorageException;
+import org.apache.kafka.common.errors.TimeoutException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
+import org.apache.kafka.common.errors.UnsupportedVersionException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,6 +85,87 @@ class DiagnosticsServiceTest {
         assertNull(row.usableBytes());
         assertNull(row.error());
         assertEquals(List.of(new DiagnosticsService.LogReplica("t", 0, "0", null, false)), row.replicas());
+    }
+
+    @Test void tieredOffsetsBatchEachSpecAndKeepUnknownZeroAndLongPrecisionDistinct() {
+        var leader = new Node(1, "broker", 9092);
+        var zero = new TopicPartition("orders", 0);
+        var two = new TopicPartition("orders", 2);
+        describePartitions(new TopicPartitionInfo(2, leader, List.of(leader), List.of(leader)),
+                new TopicPartitionInfo(1, null, List.of(leader), List.of()),
+                new TopicPartitionInfo(0, leader, List.of(leader), List.of(leader)));
+        when(admin.listOffsets(anyMap(), any())).thenAnswer(invocation -> {
+            Map<TopicPartition, OffsetSpec> requests = invocation.getArgument(0);
+            assertEquals(Set.of(zero, two), requests.keySet());
+            assertEquals(2400, invocation.getArgument(1, ListOffsetsOptions.class).timeoutMs());
+            if (requests.values().stream().allMatch(OffsetSpec.LatestTieredSpec.class::isInstance)) {
+                return new ListOffsetsResult(Map.of(zero, offset(-1), two, offset(0)));
+            }
+            assertTrue(requests.values().stream().allMatch(OffsetSpec.EarliestPendingUploadSpec.class::isInstance));
+            return new ListOffsetsResult(Map.of(zero, offset(0), two, offset(Long.MAX_VALUE)));
+        });
+
+        var rows = service.tieredOffsets("orders");
+        verify(admin, times(2)).listOffsets(anyMap(), any());
+        assertEquals(List.of(0, 1, 2), rows.stream().map(DiagnosticsService.TieredPartition::partition).toList());
+        assertEquals(new DiagnosticsService.TieredOffset(null, null), rows.get(0).latestTiered());
+        assertEquals("0", rows.get(0).earliestPendingUpload().offset());
+        assertEquals("分区无 Leader", rows.get(1).latestTiered().error());
+        assertEquals("分区无 Leader", rows.get(1).earliestPendingUpload().error());
+        assertEquals("0", rows.get(2).latestTiered().offset());
+        assertEquals(Long.toString(Long.MAX_VALUE), rows.get(2).earliestPendingUpload().offset());
+    }
+
+    @Test void tieredOffsetFailuresAreLocalToOnePartitionAndOneSpec() {
+        var leader = new Node(0, "broker", 9092);
+        var zero = new TopicPartition("orders", 0);
+        var one = new TopicPartition("orders", 1);
+        describePartitions(new TopicPartitionInfo(0, leader, List.of(leader), List.of(leader)),
+                new TopicPartitionInfo(1, leader, List.of(leader), List.of(leader)));
+        var timedOut = new KafkaFutureImpl<ListOffsetsResultInfo>();
+        timedOut.completeExceptionally(new TimeoutException("internal error"));
+        var denied = new KafkaFutureImpl<ListOffsetsResultInfo>();
+        denied.completeExceptionally(new TopicAuthorizationException(Set.of("orders")));
+        when(admin.listOffsets(anyMap(), any())).thenReturn(
+                new ListOffsetsResult(Map.of(zero, timedOut, one, offset(14))),
+                new ListOffsetsResult(Map.of(zero, offset(21), one, denied)));
+
+        var rows = service.tieredOffsets("orders");
+        assertEquals(new DiagnosticsService.TieredOffset(null, "Kafka 请求超时"), rows.get(0).latestTiered());
+        assertEquals("21", rows.get(0).earliestPendingUpload().offset());
+        assertEquals("14", rows.get(1).latestTiered().offset());
+        assertEquals("缺少 Topic 的 DESCRIBE 权限", rows.get(1).earliestPendingUpload().error());
+    }
+
+    @Test void unsupportedPendingUploadDoesNotHideUploadedOffset() {
+        var leader = new Node(0, "broker", 9092);
+        describePartitions(new TopicPartitionInfo(0, leader, List.of(leader), List.of(leader)));
+        when(admin.listOffsets(anyMap(), any()))
+                .thenReturn(new ListOffsetsResult(Map.of(new TopicPartition("orders", 0), offset(123))))
+                .thenThrow(new UnsupportedVersionException("unsupported"));
+
+        var row = service.tieredOffsets("orders").get(0);
+        assertEquals("123", row.latestTiered().offset());
+        assertEquals("Broker 不支持此位点查询", row.earliestPendingUpload().error());
+    }
+
+    @Test void allLeaderlessPartitionsNeedNoOffsetRequests() {
+        describePartitions(new TopicPartitionInfo(0, null, List.of(), List.of()));
+        assertEquals("分区无 Leader", service.tieredOffsets("orders").get(0).latestTiered().error());
+        verify(admin, never()).listOffsets(anyMap(), any());
+    }
+
+    private void describePartitions(TopicPartitionInfo... partitions) {
+        ContextConfigHolder.CONTEXT_CONFIG.get().setRequestTimeoutMs(2400);
+        var described = mock(DescribeTopicsResult.class);
+        when(admin.describeTopics(eq(List.of("orders")), argThat(options -> options.timeoutMs() == 2400)))
+                .thenReturn(described);
+        var topic = new TopicDescription("orders", false, List.of(partitions));
+        when(described.topicNameValues()).thenReturn(Map.of("orders", KafkaFuture.completedFuture(topic)));
+    }
+
+    private static KafkaFuture<ListOffsetsResultInfo> offset(long offset) {
+        return KafkaFuture.completedFuture(new ListOffsetsResultInfo(offset, -1L, Optional.empty()));
     }
 
     @Test void groupDeniedDuringDescribeDoesNotHideEmptyOrOtherGroups() {

@@ -12,10 +12,14 @@ import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.TopicPartitionInfo;
 import org.apache.kafka.common.errors.KafkaStorageException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
+import org.apache.kafka.common.errors.UnsupportedVersionException;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static com.xuxd.kafka.console.utils.KafkaAdminResults.await;
@@ -95,6 +99,66 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
     private static LogReplica logReplica(TopicPartition tp, ReplicaInfo info) {
         return new LogReplica(tp.topic(), tp.partition(), Long.toString(info.size()),
                 info.offsetLag() == -1 ? null : Long.toString(info.offsetLag()), info.isFuture());
+    }
+
+    @Override
+    public List<TieredPartition> tieredOffsets(String topic) {
+        return withAdminClient(admin -> {
+            var description = await(admin.describeTopics(List.of(topic), withTimeoutMs(new DescribeTopicsOptions()))
+                    .topicNameValues().get(topic));
+            var partitions = description.partitions().stream()
+                    .sorted(Comparator.comparingInt(TopicPartitionInfo::partition)).toList();
+            var online = partitions.stream().filter(p -> p.leader() != null && !p.leader().isEmpty())
+                    .map(p -> new TopicPartition(topic, p.partition())).toList();
+
+            // Submit both batches before waiting. A broker may support only one of the two offset specs.
+            var uploaded = requestOffsets(admin, online, OffsetSpec.latestTiered());
+            var pending = requestOffsets(admin, online, OffsetSpec.earliestPendingUpload());
+            return partitions.stream().map(p -> {
+                var tp = new TopicPartition(topic, p.partition());
+                return new TieredPartition(p.partition(), uploaded.apply(tp), pending.apply(tp));
+            }).toList();
+        });
+    }
+
+    private Function<TopicPartition, TieredOffset> requestOffsets(Admin admin, List<TopicPartition> online, OffsetSpec spec) {
+        var requests = new HashMap<TopicPartition, OffsetSpec>();
+        online.forEach(tp -> requests.put(tp, spec));
+        var noLeader = new TieredOffset(null, "分区无 Leader");
+        if (requests.isEmpty()) {
+            return tp -> noLeader;
+        }
+        ListOffsetsResult result;
+        try {
+            result = admin.listOffsets(requests, withTimeoutMs(new ListOffsetsOptions()));
+        } catch (KafkaException ex) {
+            var failed = offsetFailure(ex);
+            return tp -> requests.containsKey(tp) ? failed : noLeader;
+        }
+        return tp -> {
+            if (!requests.containsKey(tp)) {
+                return noLeader;
+            }
+            try {
+                long offset = await(result.partitionResult(tp)).offset();
+                return new TieredOffset(offset < 0 ? null : Long.toString(offset), null);
+            } catch (KafkaException ex) {
+                return offsetFailure(ex);
+            }
+        };
+    }
+
+    private static TieredOffset offsetFailure(KafkaException ex) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw ex;
+        }
+        if (ex instanceof UnsupportedVersionException) {
+            return new TieredOffset(null, "Broker 不支持此位点查询");
+        }
+        if (ex instanceof TopicAuthorizationException) {
+            return new TieredOffset(null, "缺少 Topic 的 DESCRIBE 权限");
+        }
+        return new TieredOffset(null, reason(ex));
     }
 
     private record Summary(int members, Node coordinator, String assignor) {}

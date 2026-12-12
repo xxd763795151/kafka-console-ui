@@ -114,6 +114,21 @@ public class DiagnosticsController {
         return ResponseData.create().data(transactions.describe(transactionalId)).success();
     }
 
+    @Permission("topic:partition-detail")
+    @GetMapping("/tiered-offsets")
+    public ResponseData tieredOffsets(@RequestParam String topic) {
+        if (topic.isBlank()) {
+            return ResponseData.create().failed("请指定 Topic");
+        }
+        try {
+            return ResponseData.create().data(diagnostics.tieredOffsets(topic.trim())).success();
+        } catch (TopicAuthorizationException ex) {
+            return ResponseData.create().failed("查询分层存储位点需要该 Topic 的 DESCRIBE 权限");
+        } catch (UnknownTopicOrPartitionException ex) {
+            return ResponseData.create().failed("Topic 不存在或已删除");
+        }
+    }
+
     @Permission("topic:producers")
     @GetMapping("/producers")
     public ResponseData activeProducers(@RequestParam String topic, @RequestParam int partition) {

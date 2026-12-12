@@ -15,6 +15,8 @@ public interface DiagnosticsService {
     record LogDirectory(String path, String totalBytes, String usableBytes, boolean cordoned,
                         String error, List<LogReplica> replicas) {}
     record LogReplica(String topic, int partition, String sizeBytes, String offsetLag, boolean future) {}
+    record TieredOffset(String offset, String error) {}
+    record TieredPartition(int partition, TieredOffset latestTiered, TieredOffset earliestPendingUpload) {}
     record GroupRow(String groupId, String type, String state, Integer members, String coordinator,
                     String partitionAssignor, boolean consumer, String error) {}
     record Groups(List<GroupRow> list, List<String> warnings) {}
@@ -28,6 +30,8 @@ public interface DiagnosticsService {
     Quorum quorum();
 
     List<LogDirectory> brokerLogDirs(int brokerId);
+
+    List<TieredPartition> tieredOffsets(String topic);
 
     Groups groups(String id, Set<GroupState> states, GroupType type);
 

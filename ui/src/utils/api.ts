@@ -162,6 +162,7 @@ export const DiagnosticsApi = {
   terminateTransaction: { url: '/diagnostics/transactions/terminate', method: 'post' },
   transaction: { url: '/diagnostics/transaction', method: 'get' },
   producers: { url: '/diagnostics/producers', method: 'get' },
+  tieredOffsets: { url: '/diagnostics/tiered-offsets', method: 'get' },
   controllerApiVersions: { url: '/diagnostics/controller-api-versions', method: 'get' },
   groups: { url: '/diagnostics/groups', method: 'post' },
   members: { url: '/diagnostics/members', method: 'get' },

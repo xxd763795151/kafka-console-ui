@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示。下一项建议按分区查询分层存储上传位点。**
+**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示和分层存储上传位点查询。下一项建议支持分层存储上传延迟配置。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR 和最近已知 ELR。 |
+| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点。 |
 
 ### 阶段 1 的迁移入口
 
@@ -188,6 +188,14 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 在独立的 Kafka 4.4.0 三 Broker 集群创建三个双副本分区，设置 `min.insync.replicas=2`，分别写入 1、2、3 条消息。依次正常停止 Broker 3 和 2 后，分区 1 无 Leader，ISR 为空，ELR 为 2、3，最近已知 ELR 为 2。其余两分区仍能读取位点和时间。各分区的副本状态与 Kafka `TopicCommand` 一致。恢复两节点后，从 ZIP 解出的 JAR 页面刷新，三个分区的 ISR 均恢复为两个副本，两列 ELR 均为空，末端位点依次为 1、2、3。
 - [Topic 服务测试](../../src/test/java/com/xuxd/kafka/console/service/impl/TopicServiceImplTest.java)覆盖旧版元数据未提供 ELR、部分和全部分区无 Leader、位点缺失与零位点。浏览器使用模拟响应验证缺失字段、`null`、空列表和 Broker ID 0，并在 320、390、768、1280 和 1440 像素宽度核对表格布局。
 
+### 阶段 5 第六批 · 分层存储上传位点
+
+- 在“Topic → 分区详情”点击“分层存储位点”才调用 `GET /diagnostics/tiered-offsets?topic=…`。刷新时重新读取分区列表和两种位点。精确查找分区号、分页和仅看查询失败的分区都在浏览器完成。
+- 复用当前集群的 Admin 和请求超时。通过 `Admin.listOffsets` 分两批查询 `OffsetSpec.latestTiered()` 和 `OffsetSpec.earliestPendingUpload()`，分别得到最高已上传位点和最早待上传位点。两次请求的读数可能来自不同时刻。每个分区的两项结果独立显示，位点用十进制字符串传输。Kafka 返回的未知值显示“未知”，位点 0 显示为 0。未启用分层存储、尚无上传记录或 Leader 暂时没有足够信息时都可能出现未知值。
+- 沿用管理台 `topic:partition-detail` 权限。内存 H2 中只有 Topic 列表权限的角色访问新接口返回 403，增加分区详情权限的角色可查询。受限 Kafka 连接最初收到授权提示，仅授予一个 Topic 的 `DESCRIBE` 后可查询该 Topic，其他 Topic 仍被拒绝。
+- 在两个 Kafka 4.4.0 Broker 上使用 Kafka 的 `LocalTieredStorage` 测试插件，以独立本地目录模拟远端存储。普通 Topic 的两列均为未知。分层存储 Topic 的 12 个分区与 Kafka `GetOffsetShell` 的 `latest-tiered` 和 `earliest-pending-upload` 结果一致。分区 0 的两列分别为 0、1，分区 2 最初为未知、0，追加消息并上传日志段后为 1、2。
+- 停止一个 Broker 后仅分区 1 和 11 提示无 Leader，其他分区仍可查询。恢复后刷新，失败提示消失。浏览器已验证按需加载、分页、两种筛选、切换 Topic 和 320 至 1440 像素宽度下的布局。[诊断服务测试](../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)另覆盖 64 位精度、超时、单列不支持、单分区授权失败和全部分区无 Leader。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -229,5 +237,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-12 | 5 · 第三批 | 完成事务与活跃生产者查询，修复事务控制记录导致分区详情持续等待的问题。通过存量角色、Kafka ACL、命令行工具和浏览器验证。59 项后端测试、前端生产构建和发行打包通过，已核对 ZIP、tar.gz 及 JAR 内的前端文件。 | 下一项建议做长事务排查与终止。为终止操作单独授权，执行前复核分区、生产者和事务起始位点。 |
 | 2026-12-12 | 5 · 第四批 | 完成长事务排查、终止预览、独立授权、执行前复核和状态回读。通过 Kafka 4.4.0 双分区终止及原生产者隔离验证。67 项后端测试、前端类型检查和生产构建通过，已核对 ZIP、tar.gz 中的 JAR 与前端文件。 | 下一项建议在 Topic 分区详情中展示 ELR 和最近已知的 ELR，区分空列表和集群未提供数据的情况。 |
 | 2026-12-12 | 5 · 第五批 | 完成 Topic 分区 ELR 和最近已知 ELR 展示，验证多 Broker 离线、恢复和页面刷新。JDK 17 与内存 H2 下 71 项测试通过，前端类型检查和生产构建通过。隔离增量构建残留的旧前端资源后重新打包，核对 ZIP、tar.gz 内的 JAR 及全部 26 个前端文件。 | 下一项建议按分区查询分层存储的最高已上传位点和最早待上传位点，区分未知值、位点 0 和单分区失败。 |
+| 2026-12-12 | 5 · 第六批 | 完成分层存储上传位点查询。双 Broker 联调验证日志段上传、部分分区离线和恢复、管理台权限及 Kafka ACL。JDK 17 与内存 H2 下 75 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议在 Topic 配置中支持 `remote.copy.lag.ms` 和 `remote.copy.lag.bytes`，核对默认值、恢复默认、与本地保留策略的约束和实际上传时机。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

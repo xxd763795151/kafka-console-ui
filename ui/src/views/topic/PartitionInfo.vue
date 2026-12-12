@@ -9,9 +9,14 @@
   >
     <div class="toolbar">
       <code>{{ topic }}</code>
-      <a-button size="small" :loading="loading" :disabled="electing" aria-label="刷新分区详情" @click="refresh">
-        <template #icon><ReloadOutlined /></template>刷新
-      </a-button>
+      <div class="actions">
+        <a-button size="small" v-action:topic:partition-detail @click="showTieredOffsets = true">
+          分层存储位点
+        </a-button>
+        <a-button size="small" :loading="loading" :disabled="electing" aria-label="刷新分区详情" @click="refresh">
+          <template #icon><ReloadOutlined /></template>刷新
+        </a-button>
+      </div>
     </div>
     <a-alert v-if="error" type="warning" show-icon :message="error" />
     <template v-else>
@@ -70,6 +75,7 @@
       <p class="hint">展开分区可查看有效消息的时间范围。</p>
     </template>
   </a-modal>
+  <TieredOffsets v-if="showTieredOffsets" :topic="topic" @close="showTieredOffsets = false" />
   <ActiveProducers v-if="producerPartition != null" :topic="topic" :partition="producerPartition"
     @close="producerPartition = null" />
 </template>
@@ -83,6 +89,7 @@ import request from "@/utils/request";
 import { KafkaOpApi, KafkaTopicApi } from "@/utils/api";
 import { useDiagnostic } from "@/utils/use-diagnostic";
 import ActiveProducers from "./ActiveProducers.vue";
+import TieredOffsets from "./TieredOffsets.vue";
 
 interface Partition {
   partition: number;
@@ -102,6 +109,7 @@ const props = defineProps<{ topic: string }>();
 defineEmits<{ closePartitionInfoDialog: [] }>();
 const { data, loading, error, refresh } = useDiagnostic<Partition[]>(KafkaTopicApi.getPartitionInfo, { topic: props.topic });
 const producerPartition = ref<number | null>(null);
+const showTieredOffsets = ref(false);
 const electing = ref(false);
 const columns = [
   { title: "分区", dataIndex: "partition", width: 52 },
@@ -140,9 +148,8 @@ function formatTime(timestamp: number) {
 </script>
 
 <style scoped>
-.toolbar, .actions { display: flex; align-items: center; gap: 8px; }
+.toolbar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .toolbar { justify-content: space-between; margin: 12px 0; }
-.actions { flex-wrap: wrap; }
 code, :deep(.ant-table-cell) { overflow-wrap: anywhere; }
 .hint, .muted { color: #526373; }
 .hint { font-size: 13px; margin: 10px 0; }
