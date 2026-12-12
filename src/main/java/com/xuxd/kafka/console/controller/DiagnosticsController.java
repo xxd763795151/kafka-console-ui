@@ -4,6 +4,7 @@ import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
 import org.apache.kafka.common.KafkaException;
@@ -68,6 +69,6 @@ public class DiagnosticsController {
 
     @ExceptionHandler(KafkaException.class)
     public ResponseData kafkaError(KafkaException ex) {
-        return ResponseData.create().failed(DiagnosticsService.reason(ex));
+        return ResponseData.create().failed(KafkaAdminResults.reason(ex));
     }
 }

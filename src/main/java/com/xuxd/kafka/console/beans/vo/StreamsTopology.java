@@ -1,4 +1,4 @@
-package com.xuxd.kafka.console.service;
+package com.xuxd.kafka.console.beans.vo;
 
 import org.apache.kafka.clients.admin.StreamsGroupDescription;
 import org.apache.kafka.clients.admin.StreamsGroupTopologyDescription;
@@ -14,7 +14,7 @@ public record StreamsTopology(StreamsGroupTopologyDescriptionStatus status, List
     public record Node(String name, String type, List<String> topics, List<String> stores,
                        List<String> predecessors, List<String> successors) {}
 
-    static StreamsTopology from(StreamsGroupDescription group) {
+    public static StreamsTopology from(StreamsGroupDescription group) {
         var status = group.topologyDescriptionStatus();
         return group.topologyDescription().map(topology -> new StreamsTopology(status,
                 topology.subtopologies().stream().map(s -> new Subtopology(s.id(),

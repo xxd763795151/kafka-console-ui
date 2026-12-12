@@ -1,8 +1,10 @@
 package com.xuxd.kafka.console.service;
 
+import com.xuxd.kafka.console.beans.vo.StreamsTopology;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.service.impl.DiagnosticsServiceImpl;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
@@ -25,7 +27,7 @@ import static org.mockito.Mockito.*;
 
 class DiagnosticsServiceTest {
     private final Admin admin = mock(Admin.class);
-    private final DiagnosticsService service = new DiagnosticsService(new KafkaConfig()) {
+    private final DiagnosticsService service = new DiagnosticsServiceImpl(new KafkaConfig()) {
         @Override public <T> T withAdminClient(Function1<Admin, T> query) {
             return query.apply(admin);
         }

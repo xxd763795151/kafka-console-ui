@@ -1,8 +1,11 @@
 package com.xuxd.kafka.console.service;
 
+import com.xuxd.kafka.console.beans.dto.GroupOffsetInput;
+import com.xuxd.kafka.console.beans.vo.GroupOffsetResult;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.service.impl.StreamsGroupServiceImpl;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.*;
@@ -22,12 +25,12 @@ import static org.mockito.Mockito.*;
 
 class StreamsGroupServiceTest {
     private final Admin admin = mock(Admin.class);
-    private final StreamsGroupService service = new StreamsGroupService(new KafkaConfig()) {
+    private final StreamsGroupService service = new StreamsGroupServiceImpl(new KafkaConfig()) {
         @Override public <T> T withAdminClient(Function1<Admin, T> operation) { return operation.apply(admin); }
     };
     private final TopicPartition first = new TopicPartition("input", 0);
     private final TopicPartition second = new TopicPartition("input", 1);
-    private final GroupOffsets.OffsetInput target = new GroupOffsets.OffsetInput("input", 0, "9223372036854775807");
+    private final GroupOffsetInput target = new GroupOffsetInput("input", 0, "9223372036854775807");
 
     @BeforeEach void selectCluster() { ContextConfigHolder.CONTEXT_CONFIG.set(new ContextConfig()); }
     @AfterEach void clearCluster() { ContextConfigHolder.CONTEXT_CONFIG.remove(); }
@@ -123,8 +126,8 @@ class StreamsGroupServiceTest {
         var missing = new KafkaFutureImpl<Void>();
         missing.completeExceptionally(new UnknownTopicOrPartitionException());
         when(result.partitionResult(second)).thenReturn(missing);
-        assertEquals(List.of(new GroupOffsets.OffsetResult("input", 0, target.offset(), true, null),
-                new GroupOffsets.OffsetResult("input", 1, "0", false, "Topic 或分区不存在")),
-                service.reset("g", List.of(target, new GroupOffsets.OffsetInput("input", 1, "0"))));
+        assertEquals(List.of(new GroupOffsetResult("input", 0, target.offset(), true, null),
+                new GroupOffsetResult("input", 1, "0", false, "Topic 或分区不存在")),
+                service.reset("g", List.of(target, new GroupOffsetInput("input", 1, "0"))));
     }
 }

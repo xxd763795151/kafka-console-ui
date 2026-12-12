@@ -11,6 +11,8 @@
 | 页面、路由、前端 API | `ui/src/views/`、`ui/src/router/index.ts`、`ui/src/utils/api.ts` |
 | 应用配置与 H2 初始化 | `src/main/resources/application.yml`、`src/main/resources/db/` |
 
+业务服务在 `service/` 定义接口，在 `service/impl/` 放置带 `@Service` 的实现类，Controller 按接口注入。共享数据对象和工具类按职责放入 `beans/` 和 `utils/`。
+
 ## 修改 Kafka 功能
 
 - 从页面操作沿已有调用路径查到 Kafka 请求。迁移时核对请求参数、返回字段和失败场景，尤其是批量操作中部分分区成功的情况。

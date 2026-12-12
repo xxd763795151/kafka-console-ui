@@ -188,5 +188,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-12 | 2 · 发行包补验 | 从发行 JAR 的 Topic 页面留空属性创建单分区单副本 Topic，再分别自动分配和手动指定 Broker 3 增加分区。页面依次显示 1、2、3 个分区。Kafka 回读确认每个分区均为单副本，原分区分配保持一致，分区 2 落在 Broker 3。首页逐一打开三个 Broker 的 API 明细并按编号查到 Produce，各节点的 API 范围与 Kafka 工具一致。 | Topic 和多 Broker 的待补回归已完成。Windows 删除 Topic 的已知环境限制见阶段 2。 |
 | 2026-12-12 | 5 · 第一批 | 完成集群页 Controller API 版本明细。发行 JAR 在动态及静态仲裁集群通过验证，覆盖节点离线、Kafka 权限不足及连接地址指向其他集群。51 项后端测试、前端构建和发行打包通过。 | 下一项建议在 Broker 页面展示磁盘容量与副本日志目录。 |
 | 2026-12-12 | 5 · 集群页布局 | Broker 节点置顶，宽屏并排展示特性版本与仲裁信息，窄屏按顺序阅读。Controller API 折叠入口补充兼容性排查用途。浏览器用模拟响应验证 320 至 1440 像素宽度、Broker 配置与分页、分区块刷新、按需加载及错误提示。 | 下一项仍为 Broker 磁盘容量与副本日志目录查询。 |
+| 2026-12-12 | 5 · 服务分层 | 集群诊断、Controller API 版本、Share 组和 Streams 组四个服务沿用已有分层，Controller 按接口注入。JDK 17 和内存 H2 下，Spring 应用上下文启动成功，51 项后端测试通过。 | 下一项仍为 Broker 磁盘容量与副本日志目录查询。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

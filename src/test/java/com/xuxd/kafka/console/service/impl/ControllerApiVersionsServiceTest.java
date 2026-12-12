@@ -1,8 +1,9 @@
-package com.xuxd.kafka.console.service;
+package com.xuxd.kafka.console.service.impl;
 
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import org.apache.kafka.clients.NodeApiVersions;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.admin.internals.InternalDescribeFeaturesResult;
@@ -24,14 +25,14 @@ import static org.mockito.Mockito.*;
 class ControllerApiVersionsServiceTest {
     @Test void discoversReportedEndpointsAndRequiresAChoiceForMultipleListeners() {
         var quorum = mock(QuorumInfo.class);
-        assertThrows(IllegalArgumentException.class, () -> ControllerApiVersionsService.bootstrapAddresses(quorum));
+        assertThrows(IllegalArgumentException.class, () -> ControllerApiVersionsServiceImpl.bootstrapAddresses(quorum));
         var voter = mock(QuorumInfo.Node.class);
         when(quorum.nodes()).thenReturn(Map.of(1, voter));
         var local = new RaftVoterEndpoint("INTERNAL", "::1", 9093);
         when(voter.endpoints()).thenReturn(List.of(local));
-        assertEquals("[::1]:9093", ControllerApiVersionsService.bootstrapAddresses(quorum));
+        assertEquals("[::1]:9093", ControllerApiVersionsServiceImpl.bootstrapAddresses(quorum));
         when(voter.endpoints()).thenReturn(List.of(local, new RaftVoterEndpoint("EXTERNAL", "example.org", 9094)));
-        assertThrows(IllegalArgumentException.class, () -> ControllerApiVersionsService.bootstrapAddresses(quorum));
+        assertThrows(IllegalArgumentException.class, () -> ControllerApiVersionsServiceImpl.bootstrapAddresses(quorum));
     }
 
     @Test void configuredControllerMustMatchBrokerClusterBeforeProbingAnyNode() {
@@ -39,7 +40,7 @@ class ControllerApiVersionsServiceTest {
         var controller = mock(Admin.class);
         var context = new ContextConfig();
         context.getProperties().setProperty("bootstrap.controllers", "localhost:9093");
-        var service = new ControllerApiVersionsService(new KafkaConfig()) {
+        var service = new ControllerApiVersionsServiceImpl(new KafkaConfig()) {
             @Override public <T> T withAdminClient(Function1<Admin, T> f) { return f.apply(broker); }
             @Override public <T> T withControllerAdmin(String addresses, Function1<Admin, T> f) {
                 assertEquals("localhost:9093", addresses);
@@ -77,7 +78,7 @@ class ControllerApiVersionsServiceTest {
             };
             return new InternalDescribeFeaturesResult(KafkaFuture.completedFuture(null), future);
         });
-        var rows = ControllerApiVersionsService.describeNodes(admin,
+        var rows = ControllerApiVersionsServiceImpl.describeNodes(admin,
                 List.of(new Node(2, "two", 9093), new Node(1, "one", 9093)), 4000);
         assertEquals(List.of(1, 2), rows.stream().map(ControllerApiVersionsService.ControllerApis::nodeId).toList());
         var healthy = rows.get(0);

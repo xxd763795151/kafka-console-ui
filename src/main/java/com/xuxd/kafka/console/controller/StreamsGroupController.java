@@ -3,8 +3,9 @@ package com.xuxd.kafka.console.controller;
 import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
-import com.xuxd.kafka.console.service.GroupOffsets;
+import com.xuxd.kafka.console.beans.dto.GroupOffsetInput;
 import com.xuxd.kafka.console.service.StreamsGroupService;
+import com.xuxd.kafka.console.utils.GroupOffsets;
 import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.common.KafkaException;
 import org.springframework.web.bind.annotation.*;
@@ -50,7 +51,7 @@ public class StreamsGroupController {
         return ResponseData.create().data(service.offsets(groupId)).success();
     }
 
-    public record ResetRequest(String groupId, List<GroupOffsets.OffsetInput> partitions) {}
+    public record ResetRequest(String groupId, List<GroupOffsetInput> partitions) {}
 
     @PutMapping("/offsets")
     @Permission("group:streams-offset:reset")

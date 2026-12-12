@@ -1,5 +1,7 @@
-package com.xuxd.kafka.console.service;
+package com.xuxd.kafka.console.utils;
 
+import com.xuxd.kafka.console.beans.dto.GroupOffsetInput;
+import com.xuxd.kafka.console.beans.vo.GroupOffsetResult;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
@@ -8,17 +10,14 @@ import org.apache.kafka.common.errors.*;
 import java.util.*;
 import java.util.function.Function;
 
-import static com.xuxd.kafka.console.service.DiagnosticsService.await;
+import static com.xuxd.kafka.console.utils.KafkaAdminResults.await;
 
 public final class GroupOffsets {
     private GroupOffsets() {}
 
-    public record OffsetInput(String topic, Integer partition, String offset) {}
-    public record OffsetResult(String topic, int partition, String offset, boolean success, String error) {}
-
-    static List<OffsetResult> partitionResults(Map<TopicPartition, Long> targets,
+    public static List<GroupOffsetResult> partitionResults(Map<TopicPartition, Long> targets,
                                                Function<TopicPartition, KafkaFuture<Void>> partitionResult) {
-        var rows = new ArrayList<OffsetResult>();
+        var rows = new ArrayList<GroupOffsetResult>();
         for (var target : targets.entrySet()) {
             var tp = target.getKey();
             String error = null;
@@ -30,12 +29,12 @@ public final class GroupOffsets {
                 }
                 error = failure(ex);
             }
-            rows.add(new OffsetResult(tp.topic(), tp.partition(), target.getValue().toString(), error == null, error));
+            rows.add(new GroupOffsetResult(tp.topic(), tp.partition(), target.getValue().toString(), error == null, error));
         }
         return rows;
     }
 
-    static Map<TopicPartition, Long> parseOffsets(List<OffsetInput> inputs) {
+    public static Map<TopicPartition, Long> parseOffsets(List<GroupOffsetInput> inputs) {
         if (inputs == null || inputs.isEmpty()) {
             throw new IllegalArgumentException("请选择要重置的分区");
         }
@@ -75,7 +74,7 @@ public final class GroupOffsets {
         }
         if (ex instanceof AuthorizationException || ex instanceof AuthenticationException ||
                 ex instanceof UnsupportedVersionException || ex instanceof GroupIdNotFoundException) {
-            return DiagnosticsService.reason(ex);
+            return KafkaAdminResults.reason(ex);
         }
         return "Kafka 操作失败（" + ex.getClass().getSimpleName() + "）";
     }
