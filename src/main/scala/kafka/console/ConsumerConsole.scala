@@ -4,16 +4,19 @@ import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo
 import org.apache.kafka.clients.admin._
 import org.apache.kafka.clients.consumer.{ConsumerConfig, OffsetAndMetadata}
+import org.apache.kafka.common.errors.GroupIdNotFoundException
 import org.apache.kafka.common.requests.ListOffsetsResponse
-import org.apache.kafka.common.{GroupState, TopicPartition}
+import org.apache.kafka.common.{GroupState, GroupType, TopicPartition}
 
 import java.time.Duration
 import java.util
-import java.util.concurrent.TimeUnit
-import java.util.{Collections, Properties, Set}
+import java.util.concurrent.{ExecutionException, TimeUnit}
+import java.util.{Collections, Locale, Properties, Set}
 import scala.beans.BeanProperty
 import scala.collection.{Map, Seq, mutable}
 import scala.jdk.CollectionConverters._
+import scala.concurrent.duration.DurationInt
+import scala.util.Using
 
 /**
  * kafka-console-ui. kafka consumer console.
@@ -124,41 +127,77 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         res
     }
 
-    def consumeMessageDoNothing(groupId: String, topic: String): (Boolean, String) = {
+    def addSubscription(groupId: String, topic: String, requestedType: GroupType): (Boolean, String) = {
+        withAdminClientAndCatchError(admin => {
+            val existing = try {
+                val description = admin.describeConsumerGroups(Collections.singleton(groupId), withTimeoutMs(new DescribeConsumerGroupsOptions))
+                    .describedGroups().get(groupId).get()
+                Option.when(description.groupState() != GroupState.DEAD)(description)
+            } catch {
+                case e: ExecutionException if e.getCause.isInstanceOf[GroupIdNotFoundException] => None
+            }
+            existing match {
+                case Some(group) if requestedType != null && group.`type`() != requestedType =>
+                    (false, s"消费组已存在，实际类型为 ${group.`type`()}，所选类型为 $requestedType")
+                case Some(_) =>
+                    val offsets = topicEndpointOffsets(admin, topic, OffsetSpec.earliest())
+                    val spec = new ListConsumerGroupOffsetsSpec().topicPartitions(offsets.keySet())
+                    val committed = admin.listConsumerGroupOffsets(Collections.singletonMap(groupId, spec),
+                        withTimeoutMs(new ListConsumerGroupOffsetsOptions)).partitionsToOffsetAndMetadata(groupId).get()
+                    val missing = offsets.asScala.filter { case (tp, _) => committed.get(tp) == null }
+                    if (missing.isEmpty) {
+                        (false, "该消费组已存在此 Topic 的订阅")
+                    } else {
+                        admin.alterConsumerGroupOffsets(groupId, missing.asJava, withTimeoutMs(new AlterConsumerGroupOffsetsOptions)).all().get()
+                        (true, "")
+                    }
+                case None =>
+                    initializeSubscription(groupId, topic, requestedType, topicEndpointOffsets(admin, topic, OffsetSpec.earliest()))
+                    (true, "")
+            }
+        }, e => {
+            log.error("addSubscription error.", e)
+            (false, e.getMessage)
+        }).asInstanceOf[(Boolean, String)]
+    }
+
+    private def initializeSubscription(groupId: String, topic: String, requestedType: GroupType,
+                                       offsets: util.Map[TopicPartition, OffsetAndMetadata]): Unit = {
         val props = new Properties()
         props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId)
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
-
-        withConsumerAndCatchError(consumer => {
+        Option(requestedType).foreach(t => props.put(ConsumerConfig.GROUP_PROTOCOL_CONFIG, t.name().toLowerCase(Locale.ROOT)))
+        // This member must leave the group once its initial offsets have been committed.
+        Using.resource(ClientCacheKey.current(props).createConsumer()) { consumer =>
             consumer.subscribe(Collections.singletonList(topic))
-            for (i <- 1 to 2) {
-                consumer.poll(Duration.ofSeconds(1))
+            val deadline = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs().millis.fromNow
+            while (!consumer.assignment().containsAll(offsets.keySet()) && deadline.hasTimeLeft()) {
+                consumer.poll(Duration.ofMillis(deadline.timeLeft.toMillis.max(0L).min(250L)))
             }
-            consumer.commitSync()
-            (true, "")
-        }, e => {
-            log.error("subscribe error", e)
-            (false, e.getMessage)
-        }, props).asInstanceOf[(Boolean, String)]
-    }
-
-    def resetOffsetToEarliest(groupId: String, topic: String): (Boolean, String) = {
-        resetOffsetToEndpoint(groupId, topic, OffsetSpec.earliest())
+            if (!consumer.assignment().containsAll(offsets.keySet())) {
+                throw new IllegalStateException("等待 Topic 分区分配超时，未提交初始位点")
+            }
+            consumer.commitSync(offsets)
+        }
     }
 
     def resetOffsetToEndpoint(groupId: String, topic: String, endpoint: OffsetSpec): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            val description = admin.describeTopics(Collections.singleton(topic), withTimeoutMs(new DescribeTopicsOptions))
-                .topicNameValues().get(topic).get()
-            val requests = description.partitions().asScala.map(p => new TopicPartition(topic, p.partition()) -> endpoint).toMap
-            val positions = admin.listOffsets(requests.asJava, withTimeoutMs(new ListOffsetsOptions)).all().get()
-            val offsets = positions.asScala.map { case (tp, result) => tp -> new OffsetAndMetadata(result.offset()) }
-            admin.alterConsumerGroupOffsets(groupId, offsets.asJava, withTimeoutMs(new AlterConsumerGroupOffsetsOptions)).all().get()
+            val offsets = topicEndpointOffsets(admin, topic, endpoint)
+            admin.alterConsumerGroupOffsets(groupId, offsets, withTimeoutMs(new AlterConsumerGroupOffsetsOptions)).all().get()
             (true, "")
         }, e => {
             log.error("resetOffsetToEndpoint error", e)
             (false, e.getMessage)
         }).asInstanceOf[(Boolean, String)]
+    }
+
+    private def topicEndpointOffsets(admin: Admin, topic: String, endpoint: OffsetSpec): util.Map[TopicPartition, OffsetAndMetadata] = {
+        val description = admin.describeTopics(Collections.singleton(topic), withTimeoutMs(new DescribeTopicsOptions))
+            .topicNameValues().get(topic).get()
+        val requests = description.partitions().asScala.map(p => new TopicPartition(topic, p.partition()) -> endpoint).toMap
+        val positions = admin.listOffsets(requests.asJava, withTimeoutMs(new ListOffsetsOptions)).all().get()
+        positions.asScala.iterator.map { case (tp, result) => tp -> new OffsetAndMetadata(result.offset()) }.toMap.asJava
     }
 
     def resetPartitionToTargetOffset(groupId: String, partition: TopicPartition, offset: Long): (Boolean, String) = {

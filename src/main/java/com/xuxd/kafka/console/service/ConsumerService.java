@@ -23,7 +23,7 @@ public interface ConsumerService {
 
     ResponseData getConsumerDetail(String groupId);
 
-    ResponseData addSubscription(String groupId, String topic);
+    ResponseData addSubscription(String groupId, String topic, String groupType);
 
     ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetSpec strategy);
 

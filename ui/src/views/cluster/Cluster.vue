@@ -1,55 +1,41 @@
 <template>
-  <div class="content">
-    <a-spin :spinning="loading">
-      <div class="body-c">
-        <div class="cluster-id">
-          <h3>集群ID：{{ clusterId }}</h3>
-        </div>
-
-        <a-table :columns="columns" :data-source="data" bordered row-key="id">
-          <template #bodyCell="{ column, text, record }">
-            <template v-if="column.key === 'addr'">
-              {{ record.host }}:{{ record.port }}
-            </template>
-            <template v-else-if="column.key === 'controller'">
-              <span v-if="text" style="color: red">是</span><span v-else>否</span>
-            </template>
-            <template v-else-if="column.key === 'operation'">
-              <div v-show="!record.internal">
-                <a-button
-                  size="small"
-                  href="javascript:;"
-                  class="operation-btn"
-                  @click="openBrokerConfigDialog(record, false)"
-                  v-action:cluster:property-config
-                  >属性配置
-                </a-button>
-                <a-button
-                  size="small"
-                  href="javascript:;"
-                  class="operation-btn"
-                  @click="openBrokerConfigDialog(record, true)"
-                  v-action:cluster:log-config
-                  >日志配置
-                </a-button>
-              </div>
-            </template>
-          </template>
-        </a-table>
-        <ClusterDiagnostics />
-      </div>
-      <BrokerConfig
-        :open="showBrokerConfigDialog"
-        :id="select.idString"
-        :is-logger-config="isLoggerConfig"
-        @closeBrokerConfigDialog="closeBrokerConfigDialog"
-      ></BrokerConfig>
-    </a-spin>
-  </div>
+  <main class="cluster-page">
+    <section class="cluster-panel" aria-labelledby="broker-nodes-heading">
+      <header class="panel-heading">
+        <h2 id="broker-nodes-heading"><DatabaseOutlined aria-hidden="true" />Broker 节点</h2>
+        <span v-if="clusterId" class="cluster-id">集群 ID <code>{{ clusterId }}</code></span>
+      </header>
+      <a-table :loading="loading" :columns="columns" :data-source="data" row-key="id"
+        size="middle" :pagination="{ hideOnSinglePage: true }" :scroll="{ x: 550 }">
+        <template #bodyCell="{ column, text, record }">
+          <code v-if="column.key === 'addr'">{{ record.host }}:{{ record.port }}</code>
+          <span v-else-if="column.key === 'controller'" :class="text ? 'controller-yes' : 'controller-no'">
+            {{ text ? '是' : '否' }}
+          </span>
+          <div v-else-if="column.key === 'operation' && !record.internal" class="broker-actions">
+            <a-button size="small" @click="openBrokerConfigDialog(record, false)" v-action:cluster:property-config>
+              属性配置
+            </a-button>
+            <a-button size="small" @click="openBrokerConfigDialog(record, true)" v-action:cluster:log-config>
+              日志配置
+            </a-button>
+          </div>
+        </template>
+      </a-table>
+    </section>
+    <ClusterDiagnostics />
+    <BrokerConfig
+      :open="showBrokerConfigDialog"
+      :id="select.idString"
+      :is-logger-config="isLoggerConfig"
+      @closeBrokerConfigDialog="closeBrokerConfigDialog"
+    />
+  </main>
 </template>
 
 <script lang="ts">
 import { defineComponent } from "vue";
+import { DatabaseOutlined } from "@ant-design/icons-vue";
 import request from "@/utils/request";
 import { KafkaClusterApi } from "@/utils/api";
 import BrokerConfig from "@/views/cluster/BrokerConfig.vue";
@@ -67,7 +53,7 @@ interface NodeRecord {
 
 const columns = [
   {
-    title: "id",
+    title: "Broker ID",
     dataIndex: "id",
     key: "id",
   },
@@ -88,7 +74,7 @@ const columns = [
 
 export default defineComponent({
   name: "Cluster",
-  components: { BrokerConfig, ClusterDiagnostics },
+  components: { BrokerConfig, ClusterDiagnostics, DatabaseOutlined },
   data() {
     return {
       data: [] as NodeRecord[],
@@ -134,22 +120,71 @@ export default defineComponent({
 });
 </script>
 
+<style>
+main.cluster-page {
+  --panel-gap: clamp(12px, 1.4vw, 20px);
+  --panel-padding: clamp(14px, 1.6vw, 22px);
+  display: grid;
+  gap: var(--panel-gap);
+  max-width: 1560px;
+  height: auto;
+  margin-inline: auto;
+  padding: 4px clamp(12px, 2vw, 32px) clamp(28px, 4vw, 56px);
+}
+.cluster-page .cluster-panel {
+  min-width: 0;
+  padding: var(--panel-padding);
+  border: 1px solid #dce3e7;
+  border-radius: 10px;
+  background: #fff;
+}
+.cluster-page .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+.cluster-page .panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: #182a38;
+  font-size: 17px;
+  font-weight: 600;
+}
+.cluster-page .panel-heading h2 .anticon {
+  color: #0f766e;
+}
+</style>
+
 <style scoped>
-.body-c {
-  width: 100%;
-  height: 100%;
-}
-
 .cluster-id {
-  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #526373;
+  font-size: 13px;
 }
-
-.operation-row-button {
-  height: 4%;
-  text-align: left;
+.cluster-id code {
+  overflow-wrap: anywhere;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #f1f4f5;
+  color: #263947;
 }
-
-.operation-btn {
-  margin-right: 3%;
+.controller-yes {
+  color: #0f766e;
+  font-weight: 600;
+}
+.controller-no {
+  color: #63717c;
+}
+.broker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 </style>

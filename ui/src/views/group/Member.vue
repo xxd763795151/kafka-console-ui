@@ -6,7 +6,7 @@
     @cancel="$emit('closeConsumerMemberDialog')"
   >
     <template #title>
-      <div class="member-title">{{ group }} · {{ type }} 成员</div>
+      <div class="member-title">{{ group }} · {{ type }} {{ type === 'Streams' ? '成员与拓扑' : '成员' }}</div>
     </template>
     <a-alert v-if="error" type="warning" :message="error" />
     <a-table
@@ -45,6 +45,11 @@
         <template v-else>{{ text ?? '—' }}</template>
       </template>
     </a-table>
+    <a-collapse v-if="type === 'Streams'" class="topology-panel">
+      <a-collapse-panel key="topology" header="可读拓扑">
+        <StreamsTopology :group="group" />
+      </a-collapse-panel>
+    </a-collapse>
   </a-modal>
 </template>
 
@@ -53,6 +58,7 @@ import { computed } from 'vue';
 import { DiagnosticsApi } from '@/utils/api';
 import { useDiagnostic } from '@/utils/use-diagnostic';
 import MemberAssignment from './MemberAssignment.vue';
+import StreamsTopology from './StreamsTopology.vue';
 
 const props = defineProps<{ group: string; type: string }>();
 defineEmits<{ closeConsumerMemberDialog: [] }>();
@@ -94,6 +100,10 @@ const tableWidth = computed(() => columns.value.reduce((sum, column) => sum + co
 </script>
 
 <style scoped>
+.topology-panel {
+  margin-top: 16px;
+}
+
 .member-title {
   padding-right: 28px;
   overflow-wrap: anywhere;

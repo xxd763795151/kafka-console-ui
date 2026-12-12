@@ -65,7 +65,10 @@
 
     <VersionInfo
       v-if="selectedBroker"
-      :broker="selectedBroker"
+      node-role="Broker"
+      :node-id="selectedBroker.brokerId"
+      :api-details="selectedBroker.apiDetails"
+      :version-info="selectedBroker.versionInfo"
       @close="selectedBroker = undefined"
     />
   </div>

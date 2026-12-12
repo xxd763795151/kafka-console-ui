@@ -155,8 +155,10 @@ export const KafkaTopicApi: Record<string, ApiConfig> = {
 export const DiagnosticsApi = {
   features: { url: '/diagnostics/features', method: 'get' },
   quorum: { url: '/diagnostics/quorum', method: 'get' },
+  controllerApiVersions: { url: '/diagnostics/controller-api-versions', method: 'get' },
   groups: { url: '/diagnostics/groups', method: 'post' },
   members: { url: '/diagnostics/members', method: 'get' },
+  streamsTopology: { url: '/diagnostics/streams-topology', method: 'get' },
   shareOffsets: { url: '/diagnostics/share-offsets', method: 'get' },
 } satisfies Record<string, ApiConfig>;
 

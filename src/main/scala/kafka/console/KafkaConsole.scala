@@ -27,12 +27,16 @@ class KafkaConsole(config: KafkaConfig) {
 
 //    protected val timeoutMs: Int = config.getRequestTimeoutMs
 
-    protected def withAdminClient[T](f: Admin => T): T = {
+    protected def withAdminClient[T](f: Admin => T): T = useAdmin(ClientCacheKey.current())(f)
 
+    protected def withControllerAdmin[T](bootstrapControllers: String)(f: Admin => T): T =
+        useAdmin(ClientCacheKey.current().forControllers(bootstrapControllers))(f)
+
+    private def useAdmin[T](key: ClientCacheKey)(f: Admin => T): T = {
         val admin = if (config.isCacheAdminConnection) {
-            AdminCache.cache.get(ClientCacheKey.current())
+            AdminCache.cache.get(key)
         } else {
-            createAdminClient()
+            Admin.create(key.settings.asJava)
         }
         try {
             f(admin)
@@ -109,15 +113,11 @@ class KafkaConsole(config: KafkaConfig) {
     }
 
     protected def createAdminClient(props: Properties): Admin = {
-        Admin.create(props)
+        Admin.create(KafkaConsole.brokerProperties(props))
     }
 
     protected def withTimeoutMs[T <: AbstractOptions[T]](options: T) = {
         options.timeoutMs(ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs())
-    }
-
-    private def createAdminClient(): Admin = {
-        KafkaConsole.createAdminClient()
     }
 
     private def getProps(): Properties = {
@@ -139,10 +139,17 @@ object KafkaConsole {
     }
 
     def getProps(): Properties = {
-        val props: Properties = new Properties();
-        props.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, ContextConfigHolder.CONTEXT_CONFIG.get().getBootstrapServer())
-        props.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs())
-        props.putAll(ContextConfigHolder.CONTEXT_CONFIG.get().getProperties())
+        val context = ContextConfigHolder.CONTEXT_CONFIG.get()
+        val props = brokerProperties(context.getProperties())
+        props.putIfAbsent(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, context.getBootstrapServer())
+        props.putIfAbsent(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, context.getRequestTimeoutMs())
+        props
+    }
+
+    private[console] def brokerProperties(source: Properties): Properties = {
+        val props = new Properties()
+        props.putAll(source)
+        props.remove(AdminClientConfig.BOOTSTRAP_CONTROLLERS_CONFIG)
         props
     }
 
@@ -199,6 +206,9 @@ object KafkaConsole {
 }
 
 private[console] final case class ClientCacheKey(clusterId: java.lang.Long, settings: scala.collection.immutable.Map[String, Object]) {
+    def forControllers(addresses: String): ClientCacheKey = copy(settings =
+        (settings - AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG).updated(AdminClientConfig.BOOTSTRAP_CONTROLLERS_CONFIG, addresses))
+
     def createConsumer(): KafkaConsumer[Array[Byte], Array[Byte]] = {
         val props = settings.updated(ConsumerConfig.CLIENT_ID_CONFIG, System.currentTimeMillis().toString)
         new KafkaConsumer(props.asJava, new ByteArrayDeserializer, new ByteArrayDeserializer)

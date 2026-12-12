@@ -39,6 +39,21 @@ class ClientCacheKeyTest {
     }
 
     @Test
+    void controllerAndBrokerUseSeparateEndpointsAndRetainClusterSettings() {
+        context.getProperties().setProperty("bootstrap.controllers", "localhost:9093");
+        context.getProperties().setProperty("security.protocol", "SSL");
+        var broker = ClientCacheKey.current(extra);
+        var controller = broker.forControllers("localhost:9093");
+        assertFalse(broker.settings().contains("bootstrap.controllers"));
+        assertFalse(controller.settings().contains("bootstrap.servers"));
+        assertEquals("localhost:9093", controller.settings().apply("bootstrap.controllers"));
+        assertEquals("SSL", controller.settings().apply("security.protocol"));
+        assertEquals(broker.clusterId(), controller.clusterId());
+        assertNotEquals(broker, controller);
+        assertEquals("localhost:9093", context.getProperties().getProperty("bootstrap.controllers"));
+    }
+
+    @Test
     void usesSnapshotOfEffectiveConsumerProperties() {
         context.getProperties().setProperty("group.id", "default-group");
         extra.setProperty("group.id", "first-group");

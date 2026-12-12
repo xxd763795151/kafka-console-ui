@@ -26,6 +26,14 @@
               placeholder="groupId"
             />
           </a-form-item>
+          <a-form-item label="组类型" name="groupType">
+            <a-select v-model:value="formState.groupType">
+              <a-select-option value="">沿用集群配置</a-select-option>
+              <a-select-option value="Classic">Classic</a-select-option>
+              <a-select-option value="Consumer">Consumer</a-select-option>
+              <a-select-option value="Streams" disabled>Streams（由应用拓扑定义）</a-select-option>
+            </a-select>
+          </a-form-item>
           <a-form-item
             label="topic"
             name="topic"
@@ -75,6 +83,7 @@ export default defineComponent({
   setup() {
     const formState = reactive({
       groupId: '',
+      groupType: '',
       topic: undefined as string | undefined,
     });
     return {
@@ -94,6 +103,7 @@ export default defineComponent({
       this.show = v;
       if (this.show) {
         this.formState.groupId = '';
+        this.formState.groupType = '';
         this.formState.topic = undefined;
         this.getTopicNameList();
       }
@@ -124,7 +134,7 @@ export default defineComponent({
       request({
         url: KafkaConsumerApi.addSubscription.url,
         method: KafkaConsumerApi.addSubscription.method,
-        data: values,
+        data: { ...values, groupType: values.groupType || undefined },
       })
         .then((res: any) => {
           if (res.code == 0) {

@@ -141,7 +141,7 @@
                 </a-button>
               </div>
               <div v-else-if="record.type === 'Share' || record.type === 'Streams'" class="operation-actions">
-                <a-button size="small" v-action:group:client @click="openConsumerMemberDialog(record)">成员详情</a-button>
+                <a-button size="small" v-action:group:client @click="openConsumerMemberDialog(record)">{{ record.type === 'Streams' ? '成员与拓扑' : '成员详情' }}</a-button>
                 <a-button size="small" v-action:group:consumer-detail
                   @click="offsetGroup = { id: record.groupId, state: record.state, type: record.type }">{{ record.type === 'Share' ? '分区起始位点' : '分区已提交位点' }}</a-button>
                 <a-button v-if="record.type === 'Share'" size="small" v-action:group:share-config

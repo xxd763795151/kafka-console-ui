@@ -67,7 +67,7 @@ public class ConsumerController {
     @Permission("group:add")
     @PostMapping("/subscription")
     public Object addSubscription(@RequestBody AddSubscriptionDTO subscriptionDTO) {
-        return consumerService.addSubscription(subscriptionDTO.getGroupId(), subscriptionDTO.getTopic());
+        return consumerService.addSubscription(subscriptionDTO.getGroupId(), subscriptionDTO.getTopic(), subscriptionDTO.getGroupType());
     }
 
     @ControllerLog("重置消费位点")

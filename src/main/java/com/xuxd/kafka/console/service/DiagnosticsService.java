@@ -164,6 +164,14 @@ public class DiagnosticsService extends KafkaConsole {
                          List<String> partitions, List<String> targetPartitions, Tasks tasks, Tasks targetTasks) {}
     public record Tasks(List<String> active, List<String> standby, List<String> warmup) {}
 
+    public StreamsTopology streamsTopology(String id) {
+        return withAdminClient(admin -> {
+            var options = new DescribeStreamsGroupsOptions().includeTopologyDescription(true);
+            return StreamsTopology.from(await(admin.describeStreamsGroups(List.of(id), withTimeoutMs(options))
+                    .describedGroups().get(id)));
+        });
+    }
+
     public List<Member> members(String id, GroupType type) {
         return withAdminClient(admin -> {
             Stream<Member> members = switch (type) {

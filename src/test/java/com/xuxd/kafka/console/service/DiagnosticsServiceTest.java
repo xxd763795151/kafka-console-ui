@@ -13,6 +13,8 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import scala.Function1;
 
 import java.util.*;
@@ -84,12 +86,51 @@ class DiagnosticsServiceTest {
         var group = mock(StreamsGroupDescription.class);
         when(group.members()).thenReturn(List.of(member));
         var result = mock(DescribeStreamsGroupsResult.class);
-        when(admin.describeStreamsGroups(eq(List.of("group")), any())).thenReturn(result);
+        when(admin.describeStreamsGroups(eq(List.of("group")), argThat(o -> !o.includeTopologyDescription()))).thenReturn(result);
         when(result.describedGroups()).thenReturn(Map.of("group", KafkaFuture.completedFuture(group)));
 
         var row = service.members("group", GroupType.STREAMS).get(0);
         assertEquals("streams-instance-1", row.instanceId());
         assertEquals(new DiagnosticsService.Tasks(List.of("a:0"), List.of("b:1"), List.of("c:2")), row.tasks());
         assertEquals(new DiagnosticsService.Tasks(List.of("c:2"), List.of("a:0"), List.of("b:1")), row.targetTasks());
+    }
+
+    @Test void streamsTopologyIncludesNodesEdgesAndGlobalStores() {
+        var source = new StreamsGroupTopologyDescription.Source("input", Set.of("b", "a"), Set.of("process"), Set.of());
+        var processor = new StreamsGroupTopologyDescription.Processor("process", Set.of("counts"), Set.of("output"), Set.of("input"));
+        var sink = new StreamsGroupTopologyDescription.Sink("output", Optional.empty(), Set.of(), Set.of("process"));
+        var sub = new StreamsGroupTopologyDescription.Subtopology("0", List.of(source, processor, sink));
+        var globalSource = new StreamsGroupTopologyDescription.Source("updates", Set.of("changes"), Set.of("update"), Set.of());
+        var globalProcessor = new StreamsGroupTopologyDescription.Processor("update", Set.of("lookup"), Set.of(), Set.of("updates"));
+        var store = new StreamsGroupTopologyDescription.GlobalStore(globalSource, globalProcessor);
+        var description = new StreamsGroupTopologyDescription(List.of(sub), List.of(store));
+        var topology = queryTopology(StreamsGroupTopologyDescriptionStatus.AVAILABLE, Optional.of(description));
+
+        assertEquals(StreamsGroupTopologyDescriptionStatus.AVAILABLE, topology.status());
+        assertEquals("0", topology.subtopologies().get(0).id());
+        assertEquals(List.of(
+                new StreamsTopology.Node("input", "Source", List.of("a", "b"), List.of(), List.of(), List.of("process")),
+                new StreamsTopology.Node("process", "Processor", List.of(), List.of("counts"), List.of("input"), List.of("output")),
+                new StreamsTopology.Node("output", "Sink", List.of(), List.of(), List.of("process"), List.of())),
+                topology.subtopologies().get(0).nodes());
+        assertEquals(List.of("changes"), topology.globalStores().get(0).source().topics());
+        assertEquals(List.of("lookup"), topology.globalStores().get(0).processor().stores());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StreamsGroupTopologyDescriptionStatus.class, names = {"NOT_STORED", "ERROR", "NOT_REQUESTED"})
+    void streamsTopologyPreservesStatusWhenDescriptionIsMissing(StreamsGroupTopologyDescriptionStatus status) {
+        assertEquals(new StreamsTopology(status, List.of(), List.of()), queryTopology(status, Optional.empty()));
+    }
+
+    private StreamsTopology queryTopology(StreamsGroupTopologyDescriptionStatus status, Optional<StreamsGroupTopologyDescription> topology) {
+        var group = mock(StreamsGroupDescription.class);
+        when(group.topologyDescriptionStatus()).thenReturn(status);
+        when(group.topologyDescription()).thenReturn(topology);
+        var result = mock(DescribeStreamsGroupsResult.class);
+        when(result.describedGroups()).thenReturn(Map.of("group", KafkaFuture.completedFuture(group)));
+        when(admin.describeStreamsGroups(eq(List.of("group")), argThat(DescribeStreamsGroupsOptions::includeTopologyDescription)))
+                .thenReturn(result);
+        return service.streamsTopology("group");
     }
 }

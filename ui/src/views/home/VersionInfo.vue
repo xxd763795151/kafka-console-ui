@@ -1,20 +1,20 @@
 <template>
   <a-modal
-    :title="`Broker ${broker.brokerId} · API 版本兼容性`"
+    :title="`${nodeRole} ${nodeId} · API 版本兼容性`"
     :open="true"
     width="min(880px, 96vw)"
     centered
     :footer="null"
     @cancel="$emit('close')"
   >
-    <template v-if="broker.apiDetails">
+    <template v-if="apiDetails">
       <div class="toolbar">
         <a-input v-model:value="query" allow-clear placeholder="搜索 API 名称或编号" aria-label="搜索 API 名称或编号">
           <template #prefix><SearchOutlined /></template>
         </a-input>
         <div class="filters" role="group" aria-label="兼容性筛选">
           <button type="button" :aria-pressed="!onlyUnavailable" @click="onlyUnavailable = false">
-            全部 ({{ broker.apiDetails.length }})
+            全部 ({{ apiDetails.length }})
           </button>
           <button type="button" :aria-pressed="onlyUnavailable" @click="onlyUnavailable = true">
             仅看不可用 ({{ unavailableCount }})
@@ -23,15 +23,15 @@
       </div>
 
       <div ref="scrollArea" class="results" tabindex="0" role="region" aria-label="API 版本明细">
-        <table v-if="rows.length" aria-label="Broker API 兼容性">
+        <table v-if="rows.length" :aria-label="`${nodeRole} API 兼容性`">
           <thead>
             <tr>
               <th scope="col">API 名称</th>
               <th scope="col">API Key</th>
-              <th scope="col">Broker 支持范围</th>
+              <th scope="col">{{ nodeRole }} 支持范围</th>
               <th scope="col">
                 客户端可用版本
-                <a-tooltip :trigger="['hover', 'focus', 'click']" title="当前客户端与该 Broker 共同支持的最高 API 版本。">
+                <a-tooltip :trigger="['hover', 'focus', 'click']" :title="`当前客户端与该 ${nodeRole} 共同支持的最高 API 版本。`">
                   <button type="button" class="version-hint" aria-label="客户端可用版本说明">
                     <InfoCircleOutlined />
                   </button>
@@ -44,7 +44,7 @@
             <tr v-for="api in rows" :key="api.apiKey">
               <th scope="row" class="api-name">{{ api.name }} <small>#{{ api.apiKey }}</small></th>
               <td class="api-key">{{ api.apiKey }}</td>
-              <td class="broker-range"><span class="mobile-label">Broker </span>{{ formatRange(api) }}</td>
+              <td class="broker-range"><span class="mobile-label">{{ nodeRole }} </span>{{ formatRange(api) }}</td>
               <td class="client-version"><span class="mobile-label">客户端可用 </span>{{ api.usableVersion ?? '—' }}</td>
               <td class="status">
                 <span :class="{ unavailable: api.status !== 'USABLE' }">{{ statusLabels[api.status] }}</span>
@@ -56,8 +56,8 @@
       </div>
     </template>
     <div v-else class="results legacy" tabindex="0" aria-label="API 版本明细">
-      <ul v-if="broker.versionInfo?.length">
-        <li v-for="line in broker.versionInfo" :key="line">{{ line.trim() }}</li>
+      <ul v-if="versionInfo?.length">
+        <li v-for="line in versionInfo" :key="line">{{ line.trim() }}</li>
       </ul>
       <a-empty v-else :image="Empty.PRESENTED_IMAGE_SIMPLE" description="暂无 API 版本信息" />
     </div>
@@ -68,26 +68,26 @@
 import { computed, ref, watch } from 'vue';
 import { Empty } from 'ant-design-vue';
 import { InfoCircleOutlined, SearchOutlined } from '@ant-design/icons-vue';
-import type { ApiDetail, BrokerApiVersion } from './broker-api';
+import type { ApiDetail } from './broker-api';
 
-const props = defineProps<{ broker: BrokerApiVersion }>();
+const props = defineProps<{ nodeRole: 'Broker' | 'Controller'; nodeId: number; apiDetails?: ApiDetail[]; versionInfo?: string[] }>();
 defineEmits<{ close: [] }>();
 const query = ref('');
 const onlyUnavailable = ref(false);
 const scrollArea = ref<HTMLElement>();
 const statusLabels: Record<ApiDetail['status'], string> = {
   USABLE: '可用',
-  NOT_ADVERTISED: 'Broker 未支持',
-  NODE_TOO_OLD: 'Broker 版本范围偏低',
-  NODE_TOO_NEW: 'Broker 版本范围偏高',
+  NOT_ADVERTISED: '节点未报告',
+  NODE_TOO_OLD: '节点版本范围偏低',
+  NODE_TOO_NEW: '节点版本范围偏高',
   UNKNOWN_API: '客户端未知',
 };
 
-const unavailableCount = computed(() => props.broker.apiDetails?.filter(api => api.status !== 'USABLE').length ?? 0);
+const unavailableCount = computed(() => props.apiDetails?.filter(api => api.status !== 'USABLE').length ?? 0);
 const rows = computed(() => {
   const term = query.value.trim().toLowerCase();
   const key = /^#?\d+$/.test(term) ? Number(term.replace('#', '')) : undefined;
-  return (props.broker.apiDetails ?? []).filter(api =>
+  return (props.apiDetails ?? []).filter(api =>
     (!onlyUnavailable.value || api.status !== 'USABLE') &&
     (key === undefined ? api.name.toLowerCase().includes(term) : api.apiKey === key)
   );

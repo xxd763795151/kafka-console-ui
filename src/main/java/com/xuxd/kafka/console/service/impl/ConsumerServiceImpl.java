@@ -25,6 +25,7 @@ import org.apache.kafka.clients.admin.MemberDescription;
 import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.GroupState;
+import org.apache.kafka.common.GroupType;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.internals.Topic;
 import org.apache.kafka.common.utils.Utils;
@@ -114,27 +115,16 @@ public class ConsumerServiceImpl implements ConsumerService {
         return ResponseData.create().data(res).success();
     }
 
-    @Override public ResponseData addSubscription(String groupId, String topic) {
-        // check whether exist subscription relationship.
-        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail = consumerConsole.getConsumerDetail(Collections.singleton(groupId));
-        if (CollectionUtils.isNotEmpty(consumerDetail)) {
-            List<ConsumerConsole.TopicPartitionConsumeInfo> collect = consumerDetail.stream()
-                .filter(t -> t.getTopicPartition().topic().equals(topic)).collect(Collectors.toList());
-            if (CollectionUtils.isNotEmpty(collect)) {
-                return ResponseData.create().failed("The subscription exist.");
-            }
+    @Override public ResponseData addSubscription(String groupId, String topic, String groupType) {
+        if (groupId == null || groupId.isBlank() || topic == null || topic.isBlank()) {
+            return ResponseData.create().failed("请填写消费组并选择 Topic");
         }
-
-        // consumer message and commit offset.
-        Tuple2<Object, String> tuple21 = consumerConsole.consumeMessageDoNothing(groupId, topic);
-        if (!(boolean) tuple21._1()) {
-            return ResponseData.create().failed(tuple21._2());
+        GroupType requested = groupType == null ? null : GroupType.parse(groupType);
+        if (requested != null && requested != GroupType.CLASSIC && requested != GroupType.CONSUMER) {
+            return ResponseData.create().failed("新增订阅仅支持 Classic 和 Consumer 类型");
         }
-
-        // reset consume offset to earliest.
-        Tuple2<Object, String> tuple2 = consumerConsole.resetOffsetToEarliest(groupId, topic);
-
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        var result = consumerConsole.addSubscription(groupId, topic, requested);
+        return (boolean) result._1() ? ResponseData.create().success() : ResponseData.create().failed(result._2());
     }
 
     @Override public ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetSpec strategy) {

@@ -8,6 +8,7 @@ const BACKEND_API_PREFIXES = [
   '/config',
   '/topic',
   '/consumer',
+  '/diagnostics',
   '/cluster',
   '/op',
   '/message',

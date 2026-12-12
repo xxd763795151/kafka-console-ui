@@ -2,6 +2,7 @@ package com.xuxd.kafka.console.controller;
 
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
+import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
 import org.apache.kafka.common.GroupState;
 import org.apache.kafka.common.GroupType;
@@ -14,9 +15,11 @@ import java.util.Set;
 @RequestMapping("/diagnostics")
 public class DiagnosticsController {
     private final DiagnosticsService diagnostics;
+    private final ControllerApiVersionsService controllerApiVersions;
 
-    public DiagnosticsController(DiagnosticsService diagnostics) {
+    public DiagnosticsController(DiagnosticsService diagnostics, ControllerApiVersionsService controllerApiVersions) {
         this.diagnostics = diagnostics;
+        this.controllerApiVersions = controllerApiVersions;
     }
 
     @GetMapping("/features")
@@ -27,6 +30,15 @@ public class DiagnosticsController {
     @GetMapping("/quorum")
     public ResponseData quorum() {
         return ResponseData.create().data(diagnostics.quorum()).success();
+    }
+
+    @GetMapping("/controller-api-versions")
+    public ResponseData controllerApiVersions() {
+        try {
+            return ResponseData.create().data(controllerApiVersions.list()).success();
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        }
     }
 
     public record GroupQuery(String groupId, Set<GroupState> states, GroupType type) {}
@@ -40,6 +52,12 @@ public class DiagnosticsController {
     @GetMapping("/members")
     public ResponseData members(@RequestParam String groupId, @RequestParam String type) {
         return ResponseData.create().data(diagnostics.members(groupId, GroupType.parse(type))).success();
+    }
+
+    @Permission("group:client")
+    @GetMapping("/streams-topology")
+    public ResponseData streamsTopology(@RequestParam String groupId) {
+        return ResponseData.create().data(diagnostics.streamsTopology(groupId)).success();
     }
 
     @Permission("group:consumer-detail")

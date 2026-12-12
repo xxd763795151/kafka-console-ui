@@ -5,11 +5,13 @@ import com.xuxd.kafka.console.beans.vo.ConsumerGroupVO;
 import kafka.console.ConsumerConsole;
 import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.common.GroupState;
+import org.apache.kafka.common.GroupType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import scala.Tuple2;
 
 import java.util.Set;
 
@@ -20,6 +22,22 @@ import static org.mockito.Mockito.*;
 class ConsumerServiceImplTest {
     @Mock private ConsumerConsole consumers;
     @InjectMocks private ConsumerServiceImpl service;
+
+    @Test void subscriptionForwardsOnlyTheSelectedProtocol() {
+        for (GroupType type : new GroupType[]{null, GroupType.CLASSIC, GroupType.CONSUMER}) {
+            when(consumers.addSubscription("orders", "input", type)).thenReturn(new Tuple2<>(true, ""));
+            var response = service.addSubscription("orders", "input", type == null ? null : type.toString());
+            assertEquals(0, response.getCode());
+            verify(consumers).addSubscription("orders", "input", type);
+        }
+    }
+
+    @Test void unsupportedSubscriptionTypeDoesNotAccessKafka() {
+        for (var type : Set.of("Streams", "Share", "invalid")) {
+            assertNotEquals(0, service.addSubscription("orders", "input", type).getCode());
+        }
+        verifyNoInteractions(consumers);
+    }
 
     @Test void getConsumerGroupList() {
         var group = mock(ConsumerGroupDescription.class);

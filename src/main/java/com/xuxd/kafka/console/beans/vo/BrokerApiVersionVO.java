@@ -70,26 +70,25 @@ public class BrokerApiVersionVO {
 
         String text = versions.toString(true);
         result.versionInfo = Arrays.asList(text.substring(1, text.length() - 2).split(","));
-        EnumSet<ApiKeys> keys = EnumSet.copyOf(ApiKeys.clientApis());
-        keys.addAll(versions.allSupportedApiVersions().keySet());
-        result.apiDetails = new ArrayList<>();
-        for (ApiKeys key : keys) {
-            ApiDetail detail = ApiDetail.from(key, versions);
-            result.apiDetails.add(detail);
-            if (detail.status() == Status.NOT_ADVERTISED) {
-                result.unSupportNums++;
-            }
-        }
-        for (String line : result.versionInfo) {
-            Matcher match = UNKNOWN_API.matcher(line.strip());
-            if (match.matches()) {
-                short min = Short.parseShort(match.group(2));
-                short max = match.group(3) == null ? min : Short.parseShort(match.group(3));
-                result.apiDetails.add(new ApiDetail(Short.parseShort(match.group(1)), "UNKNOWN", min, max,
-                        null, Status.UNKNOWN_API));
-            }
-        }
-        result.apiDetails.sort(Comparator.comparingInt(ApiDetail::apiKey));
+        result.apiDetails = apiDetails(versions, ApiKeys.clientApis());
+        result.unSupportNums = (int) result.apiDetails.stream().filter(d -> d.status() == Status.NOT_ADVERTISED).count();
         return result;
+    }
+
+    public static List<ApiDetail> apiDetails(NodeApiVersions versions, EnumSet<ApiKeys> expectedApis) {
+        EnumSet<ApiKeys> keys = expectedApis.clone();
+        keys.addAll(versions.allSupportedApiVersions().keySet());
+        var details = new ArrayList<ApiDetail>();
+        for (ApiKeys key : keys) {
+            details.add(ApiDetail.from(key, versions));
+        }
+        Matcher match = UNKNOWN_API.matcher(versions.toString());
+        while (match.find()) {
+            short min = Short.parseShort(match.group(2));
+            short max = match.group(3) == null ? min : Short.parseShort(match.group(3));
+            details.add(new ApiDetail(Short.parseShort(match.group(1)), "UNKNOWN", min, max, null, Status.UNKNOWN_API));
+        }
+        details.sort(Comparator.comparingInt(ApiDetail::apiKey));
+        return details;
     }
 }
