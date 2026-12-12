@@ -9,18 +9,20 @@ import com.xuxd.kafka.console.beans.vo.KafkaUserDetailVO;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.dao.KafkaUserMapper;
 import com.xuxd.kafka.console.service.AclService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import com.xuxd.kafka.console.utils.SaslUtil;
 import kafka.console.KafkaAclConsole;
 import kafka.console.KafkaConfigConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.admin.UserScramCredentialsDescription;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.acl.AclBinding;
 import org.apache.kafka.common.acl.AclOperation;
 import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.errors.SecurityDisabledException;
+import org.apache.kafka.server.authorizer.internals.CidrUtils;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import scala.Tuple2;
 
@@ -40,15 +42,14 @@ import static com.xuxd.kafka.console.utils.SaslUtil.isEnableScram;
 @Service
 public class AclServiceImpl implements AclService {
 
-    @Autowired
-    private KafkaConfigConsole configConsole;
-
-    @Autowired
-    private KafkaAclConsole aclConsole;
-
+    private final KafkaConfigConsole configConsole;
+    private final KafkaAclConsole aclConsole;
     private final KafkaUserMapper kafkaUserMapper;
 
-    public AclServiceImpl(ObjectProvider<KafkaUserMapper> kafkaUserMapper) {
+    public AclServiceImpl(KafkaConfigConsole configConsole, KafkaAclConsole aclConsole,
+                          ObjectProvider<KafkaUserMapper> kafkaUserMapper) {
+        this.configConsole = configConsole;
+        this.aclConsole = aclConsole;
         this.kafkaUserMapper = kafkaUserMapper.getIfAvailable();
     }
 
@@ -186,16 +187,61 @@ public class AclServiceImpl implements AclService {
         return aclConsole.deleteAcl(entry) ? ResponseData.create().success() : ResponseData.create().failed();
     }
 
+    private static void checkHostFormat(String host) {
+        if (StringUtils.isBlank(host)) {
+            throw new IllegalArgumentException("请输入主机，匹配所有主机请填写 *");
+        }
+        if (!host.contains("/")) {
+            return;
+        }
+        String invalid = "CIDR 格式无效，请填写 IPv4 地址/前缀长度（0–32）或 IPv6 地址/前缀长度（0–128）";
+        if (!host.matches("[0-9a-fA-F:.]+/[0-9]{1,3}")) {
+            throw new IllegalArgumentException(invalid);
+        }
+        // 与 Kafka 4.4 的 AclControlManager 使用相同的 IPv4 / IPv6 解析器。
+        try {
+            CidrUtils.validate(host);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(invalid, ex);
+        }
+    }
+
+    @Override public ResponseData validateHost(String host) {
+        try {
+            checkHostFormat(host);
+            return ResponseData.create().data(host.contains("/") ? aclConsole.checkCidrSupport() : null).success();
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed("无法确认 metadata.version，" + KafkaAdminResults.reason(ex));
+        }
+    }
+
     @Override public ResponseData addAcl(AclEntry entry) {
-        return aclConsole.addAcl(Collections.singletonList(entry.toAclBinding())) ? ResponseData.create().success() : ResponseData.create().failed();
+        return createAcls(() -> {
+            checkHostFormat(entry.getHost());
+            aclConsole.addAcl(Collections.singletonList(entry.toAclBinding()));
+        });
     }
 
     @Override public ResponseData addProducerAcl(AclEntry entry) {
-        return aclConsole.addProducerAcl(entry) ? ResponseData.create().success() : ResponseData.create().failed();
+        return createAcls(() -> aclConsole.addProducerAcl(entry));
     }
 
     @Override public ResponseData addConsumerAcl(AclEntry topic, AclEntry group) {
-        return aclConsole.addConsumerAcl(topic, group) ? ResponseData.create().success() : ResponseData.create().failed();
+        return createAcls(() -> aclConsole.addConsumerAcl(topic, group));
+    }
+
+    private ResponseData createAcls(Runnable create) {
+        try {
+            create.run();
+            return ResponseData.create().success();
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        } catch (KafkaException ex) {
+            log.error("create ACL failed", ex);
+            return ResponseData.create().failed("添加 ACL 失败，" + KafkaAdminResults.reason(ex));
+        }
     }
 
     @Override public ResponseData deleteProducerAcl(AclEntry entry) {

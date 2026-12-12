@@ -132,8 +132,8 @@
         @manageConsumerAuthDialog="closeManageConsumerAuthDialog"
       ></ManageConsumerAuth>
       <AddAuth
-        :visible="openAddAuthDialog"
-        :record="selectRow"
+        v-if="openAddAuthDialog"
+        :username="selectRow.username"
         @addAuthDialog="closeAddAuthDialog"
       ></AddAuth>
     </div>

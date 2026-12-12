@@ -26,6 +26,8 @@ public interface AclService {
 
     ResponseData deleteAcl(AclEntry entry);
 
+    ResponseData validateHost(String host);
+
     ResponseData addAcl(AclEntry entry);
 
     ResponseData addProducerAcl(AclEntry entry);

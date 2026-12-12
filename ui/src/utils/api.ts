@@ -4,6 +4,10 @@ export interface ApiConfig {
 }
 
 export const KafkaAclApi: Record<string, ApiConfig> = {
+  validateHost: {
+    url: '/acl/validate-host',
+    method: 'post',
+  },
   addKafkaUser: {
     url: '/user',
     method: 'post',

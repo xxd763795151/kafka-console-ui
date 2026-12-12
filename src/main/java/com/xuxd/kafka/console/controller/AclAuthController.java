@@ -47,6 +47,14 @@ public class AclAuthController {
         return aclService.getAclList(param.toEntry());
     }
 
+    public record HostRequest(String host) {}
+
+    @Permission({"acl:authority:add-principal", "acl:authority:add", "acl:sasl-scram:add-auth"})
+    @PostMapping("/validate-host")
+    public Object validateHost(@RequestBody HostRequest request) {
+        return aclService.validateHost(request.host());
+    }
+
     @ControllerLog("增加Acl")
     @Permission({"acl:authority:add-principal", "acl:authority:add", "acl:sasl-scram:add-auth"})
     @PostMapping

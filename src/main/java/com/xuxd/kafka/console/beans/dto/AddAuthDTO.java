@@ -18,7 +18,7 @@ public class AddAuthDTO {
 
     private String username = null;
 
-    private String host;
+    private String host = "*";
 
     private String operation;
 

@@ -5,10 +5,13 @@ import java.util.concurrent.TimeUnit
 import java.util.{Collections, List}
 import com.xuxd.kafka.console.beans.AclEntry
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
+import com.xuxd.kafka.console.utils.KafkaAdminResults
 import org.apache.commons.lang3.StringUtils
+import org.apache.kafka.clients.admin.{Admin, CreateAclsOptions, DescribeFeaturesOptions}
 import org.apache.kafka.common.acl._
 import org.apache.kafka.common.resource.{ResourcePattern, ResourcePatternFilter, ResourceType}
 import org.apache.kafka.common.security.auth.KafkaPrincipal
+import org.apache.kafka.server.common.MetadataVersion
 
 import scala.jdk.CollectionConverters.SetHasAsJava
 
@@ -58,21 +61,34 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         }
     }
 
-    def addAcl(acls: List[AclBinding]): Boolean = {
-        withAdminClient(adminClient => {
-            try {
-                val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-                adminClient.createAcls(acls).all().get(timeoutMs, TimeUnit.MILLISECONDS)
-                true
-            } catch {
-                case e: Exception => log.error("addAcl error", e)
-                    false
-            }
-        }).asInstanceOf[Boolean]
+    def checkCidrSupport(): String = withAdminClient(requireCidrSupport)
+
+    private def requireCidrSupport(admin: Admin): String = {
+        val metadata = KafkaAdminResults.await(admin.describeFeatures(withTimeoutMs(new DescribeFeaturesOptions())).featureMetadata())
+        val version = metadata.finalizedFeatures().get(MetadataVersion.FEATURE_NAME)
+        val minimum = MetadataVersion.IBP_4_4_IV1
+        val requirement = s"CIDR 主机需要 metadata.version ≥ ${minimum.version()}"
+        if (metadata.finalizedFeaturesEpoch().isEmpty || version == null) {
+            throw new IllegalArgumentException(s"$requirement，集群未报告生效级别")
+        }
+        val level = version.maxVersionLevel()
+        val current = MetadataVersion.values().find(_.featureLevel() == level)
+            .map(_.version()).getOrElse(s"级别 $level")
+        if (level < minimum.featureLevel()) {
+            throw new IllegalArgumentException(s"$requirement，当前为 $current")
+        }
+        current
+    }
+
+    def addAcl(acls: List[AclBinding]): Unit = withAdminClient { admin =>
+        if (acls.stream().anyMatch(_.entry().host().contains("/"))) {
+            requireCidrSupport(admin)
+        }
+        KafkaAdminResults.await(admin.createAcls(acls, withTimeoutMs(new CreateAclsOptions())).all())
     }
 
     // must param: entry.topic, entry.user
-    def addProducerAcl(entry: AclEntry): Boolean = {
+    def addProducerAcl(entry: AclEntry): Unit = {
         // topic
         // user
         val param = entry.toAclBinding
@@ -83,7 +99,7 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         addAcl(new util.ArrayList[AclBinding](getAclBindings(binding, Set(AclOperation.CREATE, AclOperation.DESCRIBE, AclOperation.WRITE)).asJava))
     }
 
-    def addConsumerAcl(topicEntry: AclEntry, groupEntry: AclEntry): Boolean = {
+    def addConsumerAcl(topicEntry: AclEntry, groupEntry: AclEntry): Unit = {
         // topic
         // group
         // user

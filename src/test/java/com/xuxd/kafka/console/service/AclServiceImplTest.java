@@ -1,0 +1,178 @@
+package com.xuxd.kafka.console.service;
+
+import com.xuxd.kafka.console.beans.AclEntry;
+import com.xuxd.kafka.console.beans.ResponseData;
+import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
+import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
+import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
+import com.xuxd.kafka.console.config.ContextConfig;
+import com.xuxd.kafka.console.config.ContextConfigHolder;
+import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.service.impl.AclServiceImpl;
+import kafka.console.KafkaAclConsole;
+import org.apache.kafka.clients.admin.*;
+import org.apache.kafka.common.KafkaFuture;
+import org.apache.kafka.common.acl.AclBinding;
+import org.apache.kafka.common.errors.ClusterAuthorizationException;
+import org.apache.kafka.common.errors.TimeoutException;
+import org.apache.kafka.common.internals.KafkaFutureImpl;
+import org.apache.kafka.server.common.MetadataVersion;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import scala.Function1;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class AclServiceImplTest {
+    private static final String CIDR = "2001:db8::/32";
+    private final Admin admin = mock(Admin.class);
+    private final KafkaAclConsole console = new KafkaAclConsole(new KafkaConfig()) {
+        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+            return operation.apply(admin);
+        }
+    };
+    private final AclService service = new AclServiceImpl(mock(), console, mock());
+
+    @BeforeEach void selectCluster() {
+        var context = new ContextConfig();
+        context.setRequestTimeoutMs(2300);
+        ContextConfigHolder.CONTEXT_CONFIG.set(context);
+    }
+
+    @AfterEach void clearCluster() {
+        ContextConfigHolder.CONTEXT_CONFIG.remove();
+    }
+
+    @Test void invalidHostNeverReachesKafkaOrFallsBackToWildcard() {
+        for (String host : Arrays.asList(null, "", "  ", "*/0", "example.com/24", "10.0.0/8", "256.0.0.0/8",
+                "192.0.2.0/33", "192.0.2.0/", "10.0.0.0/8/8", "::/129", "2001::db8::/32", "::/-1", "::/+1",
+                " /0", "2001:db8::/64 ")) {
+            assertEquals(ResponseData.FAILED_CODE, service.validateHost(host).getCode(), host);
+            assertEquals(ResponseData.FAILED_CODE, service.addAcl(entry(host)).getCode(), host);
+        }
+        verifyNoInteractions(admin);
+    }
+
+    @Test void ordinaryHostsPreserveLiteralValuesWithoutFeatureQueries() {
+        assertEquals("*", new AddAuthDTO().toAclEntry().getHost());
+        for (String host : List.of("*", "192.0.2.1", "2001:db8::1", "example.com")) {
+            var entry = entry(host);
+            expectCreate(entry.toAclBinding());
+            assertEquals(0, service.validateHost(host).getCode());
+            assertEquals(0, service.addAcl(entry).getCode());
+        }
+        verify(admin, never()).describeFeatures(any());
+    }
+
+    @Test void producerAndConsumerShortcutsKeepWildcardHosts() {
+        var result = mock(CreateAclsResult.class);
+        when(result.all()).thenReturn(KafkaFuture.completedFuture(null));
+        when(admin.createAcls(argThat(acls -> acls.stream().allMatch(a -> a.entry().host().equals("*"))),
+                argThat(options -> options.timeoutMs() == 2300))).thenReturn(result);
+        var producer = new ProducerAuthDTO();
+        producer.setTopic("orders");
+        producer.setUsername("reader");
+        var consumer = new ConsumerAuthDTO();
+        consumer.setTopic("orders");
+        consumer.setGroupId("group");
+        consumer.setUsername("reader");
+        assertEquals(0, service.addProducerAcl(producer.toEntry()).getCode());
+        assertEquals(0, service.addConsumerAcl(consumer.toTopicEntry(), consumer.toGroupEntry()).getCode());
+        verify(admin, never()).describeFeatures(any());
+    }
+
+    @Test void cidrAtMinimumVersionPreservesAddressPrefixAndDenyRule() {
+        reportVersion(MetadataVersion.IBP_4_4_IV1.featureLevel());
+        assertEquals("4.4-IV1", service.validateHost(CIDR).getData());
+        verify(admin, never()).createAcls(anyCollection(), any());
+        for (String host : List.of("0.0.0.0/0", "192.0.2.19/24", "192.0.2.1/32", "::/0", CIDR, "::1/128")) {
+            var entry = entry(host);
+            expectCreate(entry.toAclBinding());
+            assertEquals(0, service.addAcl(entry).getCode(), host);
+        }
+    }
+
+    @Test void submissionChecksFinalizedVersionAgainAndIgnoresBrokerMaximum() {
+        var metadata = reportVersion(MetadataVersion.IBP_4_4_IV2.featureLevel());
+        assertEquals("4.4-IV2", service.validateHost(CIDR).getData());
+        short old = MetadataVersion.IBP_4_4_IV0.featureLevel();
+        when(metadata.finalizedFeatures()).thenReturn(Map.of("metadata.version", new FinalizedVersionRange(old, old)));
+        when(metadata.supportedFeatures()).thenReturn(Map.of("metadata.version", new SupportedVersionRange(old, (short) 33)));
+        var rejected = service.addAcl(entry(CIDR));
+        assertEquals(ResponseData.FAILED_CODE, rejected.getCode());
+        assertTrue(rejected.getMsg().contains("4.4-IV1"));
+        assertTrue(rejected.getMsg().contains("4.4-IV0"));
+        verify(admin, never()).createAcls(anyCollection(), any());
+    }
+
+    @Test void missingEpochOrVersionCannotAuthorizeCidr() {
+        var metadata = reportVersion(MetadataVersion.IBP_4_4_IV1.featureLevel());
+        when(metadata.finalizedFeaturesEpoch()).thenReturn(Optional.empty());
+        assertTrue(service.addAcl(entry(CIDR)).getMsg().contains("未报告"));
+        when(metadata.finalizedFeaturesEpoch()).thenReturn(Optional.of(7L));
+        when(metadata.finalizedFeatures()).thenReturn(Map.of());
+        assertTrue(service.validateHost(CIDR).getMsg().contains("未报告"));
+        assertTrue(service.addAcl(entry(CIDR)).getMsg().contains("未报告"));
+        verify(admin, never()).createAcls(anyCollection(), any());
+    }
+
+    @Test void featureQueryFailureBlocksCidrWithReason() {
+        var result = mock(DescribeFeaturesResult.class);
+        when(admin.describeFeatures(any())).thenReturn(result);
+        var denied = new KafkaFutureImpl<FeatureMetadata>();
+        denied.completeExceptionally(new ClusterAuthorizationException("denied"));
+        var timeout = new KafkaFutureImpl<FeatureMetadata>();
+        timeout.completeExceptionally(new TimeoutException("timeout"));
+        when(result.featureMetadata()).thenReturn(denied, timeout);
+        assertTrue(service.validateHost(CIDR).getMsg().contains("拒绝授权"));
+        assertTrue(service.addAcl(entry(CIDR)).getMsg().contains("请求超时"));
+        verify(admin, never()).createAcls(anyCollection(), any());
+    }
+
+    @Test void higherUnknownLevelIsComparedNumerically() {
+        reportVersion((short) 99);
+        assertEquals("级别 99", service.validateHost(CIDR).getData());
+        expectCreate(entry(CIDR).toAclBinding());
+        assertEquals(0, service.addAcl(entry(CIDR)).getCode());
+    }
+
+    @Test void deletingCidrMatchesExactHostWithoutFeatureCheck() {
+        var binding = entry(CIDR).toAclBinding();
+        var deleted = mock(DeleteAclsResult.class);
+        when(admin.deleteAcls(Collections.singleton(binding.toFilter()))).thenReturn(deleted);
+        when(deleted.all()).thenReturn(KafkaFuture.completedFuture(List.of(binding)));
+        assertEquals(0, service.deleteAcl(AclEntry.valueOf(binding)).getCode());
+        verify(admin, never()).describeFeatures(any());
+    }
+
+    private FeatureMetadata reportVersion(short level) {
+        var metadata = mock(FeatureMetadata.class);
+        when(metadata.finalizedFeaturesEpoch()).thenReturn(Optional.of(6L));
+        when(metadata.finalizedFeatures()).thenReturn(Map.of("metadata.version", new FinalizedVersionRange(level, level)));
+        var result = mock(DescribeFeaturesResult.class);
+        when(result.featureMetadata()).thenReturn(KafkaFuture.completedFuture(metadata));
+        when(admin.describeFeatures(argThat(options -> options.timeoutMs() == 2300))).thenReturn(result);
+        return metadata;
+    }
+
+    private void expectCreate(AclBinding binding) {
+        var result = mock(CreateAclsResult.class);
+        when(result.all()).thenReturn(KafkaFuture.completedFuture(null));
+        when(admin.createAcls(eq(List.of(binding)), argThat(options -> options.timeoutMs() == 2300))).thenReturn(result);
+    }
+
+    private static AclEntry entry(String host) {
+        var request = new AddAuthDTO();
+        request.setResourceType("TOPIC");
+        request.setResourceName("orders");
+        request.setUsername("reader");
+        request.setOperation("READ");
+        request.setPermissionType("DENY");
+        request.setHost(host);
+        return request.toAclEntry();
+    }
+}

@@ -15,6 +15,7 @@
         <a-table
           :columns="columns"
           :data-source="data"
+          :scroll="{ x: 760 }"
           :row-key="
             (record, index) => {
               return index;
@@ -24,7 +25,7 @@
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'action'">
               <a-popconfirm
-                :title="'删除操作权限: ' + record.operation + '？'"
+                :title="`删除主机 ${record.host} 的 ${record.permissionType} ${record.operation} 权限？`"
                 ok-text="确认"
                 cancel-text="取消"
                 @confirm="onDelete(record)"
@@ -86,6 +87,8 @@ export default defineComponent({
         title: "主机",
         dataIndex: "host",
         key: "host",
+        width: '30%',
+        className: 'acl-host',
       },
       {
         title: "操作类型",
@@ -163,4 +166,8 @@ export default defineComponent({
 });
 </script>
 
-<style scoped></style>
+<style scoped>
+:deep(.acl-host) {
+  overflow-wrap: anywhere;
+}
+</style>
