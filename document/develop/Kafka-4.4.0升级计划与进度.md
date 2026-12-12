@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示和分层存储上传位点查询。下一项建议支持分层存储上传延迟配置。**
+**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询和上传延迟配置。下一项建议支持 ACL 主机 CIDR 校验及版本提示。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点。 |
+| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。 |
 
 ### 阶段 1 的迁移入口
 
@@ -196,6 +196,15 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 在两个 Kafka 4.4.0 Broker 上使用 Kafka 的 `LocalTieredStorage` 测试插件，以独立本地目录模拟远端存储。普通 Topic 的两列均为未知。分层存储 Topic 的 12 个分区与 Kafka `GetOffsetShell` 的 `latest-tiered` 和 `earliest-pending-upload` 结果一致。分区 0 的两列分别为 0、1，分区 2 最初为未知、0，追加消息并上传日志段后为 1、2。
 - 停止一个 Broker 后仅分区 1 和 11 提示无 Leader，其他分区仍可查询。恢复后刷新，失败提示消失。浏览器已验证按需加载、分页、两种筛选、切换 Topic 和 320 至 1440 像素宽度下的布局。[诊断服务测试](../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)另覆盖 64 位精度、超时、单列不支持、单分区授权失败和全部分区无 Leader。
 
+### 阶段 5 第七批 · 分层存储上传延迟
+
+- 在“Topic → 属性配置 → 分层存储上传延迟”查看和编辑 `remote.copy.lag.ms` 与 `remote.copy.lag.bytes`。点击任一属性的“编辑”也会打开[同一窗口](../../ui/src/views/topic/RemoteCopyLag.vue)。页面提示分层存储未启用、远端复制已暂停或集群未提供配置的情况。保存延迟不会改变复制开关。
+- Kafka 4.4.0 内置默认值分别为 `0` 和 `-1`。已关闭且满足提交条件的日志段，按段内最大消息时间戳计算的时长或该段之后的本地数据量任一达标即可上传。任一生效值为 `0` 就无需等待。配置为 `-1` 时采用对应本地保留上限，若上限为无限则停用该条件。`local.retention.ms/bytes` 为 `-2` 时继承 `retention.ms/bytes`。启用分层存储时，正数阈值不能超过对应的有限上限。
+- `GET /config/topic` 使用 Kafka 返回的配置来源和按优先级排列的同义配置。新接口 `POST /config/topic/remote-copy-lag` 只提交变更的字段，数值使用十进制字符串。两项同时修改时，[配置服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ConfigServiceImpl.java)通过一次 `Admin.incrementalAlterConfigs` 更新同一 Topic。恢复默认沿用 `DELETE /config/topic`，仅删除选中项的 Topic 覆盖值。读写使用当前集群的 Admin 和请求超时，变更后重新读取。
+- 复用 `topic:property-config` 及其 `:edit`、`:del` 权限。内存 H2 中只读角色提交修改、仅有编辑权限的角色恢复默认均返回 403。Kafka 连接缺少 `DESCRIBE_CONFIGS` 时页面显示拒绝授权并禁用编辑，授权后可直接重试。只有读取权限时保存失败，输入内容保留。
+- Kafka 4.4.0 单节点使用 `LocalTieredStorage` 测试插件和独立本地目录模拟远端存储。时间阈值设为 10 秒，约 10.8 秒后观察到首段上传。字节阈值设为 1000000，写入两条各 600000 字节的消息后首段仍待上传，追加第三条后首段上传。两项均继承无限保留时未观察到上传，时间改为 0 后最高已上传位点从未知变为 0，最早待上传位点从 0 变为 1。
+- 两个阈值分别越限时，Kafka 拒绝整批修改，原值均保留。将集群默认值改为 17000 毫秒和 1500000 字节后，逐项恢复并回读，来源均为 `DYNAMIC_DEFAULT_BROKER_CONFIG`。浏览器另验证了 320 像素窄屏、属性搜索、切换 Topic、上限等值、64 位整数精度和溢出提示。[配置服务测试](../../src/test/java/com/xuxd/kafka/console/service/ConfigServiceImplTest.java)覆盖请求参数、继承值、错误处理及普通属性回归。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -238,5 +247,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-12 | 5 · 第四批 | 完成长事务排查、终止预览、独立授权、执行前复核和状态回读。通过 Kafka 4.4.0 双分区终止及原生产者隔离验证。67 项后端测试、前端类型检查和生产构建通过，已核对 ZIP、tar.gz 中的 JAR 与前端文件。 | 下一项建议在 Topic 分区详情中展示 ELR 和最近已知的 ELR，区分空列表和集群未提供数据的情况。 |
 | 2026-12-12 | 5 · 第五批 | 完成 Topic 分区 ELR 和最近已知 ELR 展示，验证多 Broker 离线、恢复和页面刷新。JDK 17 与内存 H2 下 71 项测试通过，前端类型检查和生产构建通过。隔离增量构建残留的旧前端资源后重新打包，核对 ZIP、tar.gz 内的 JAR 及全部 26 个前端文件。 | 下一项建议按分区查询分层存储的最高已上传位点和最早待上传位点，区分未知值、位点 0 和单分区失败。 |
 | 2026-12-12 | 5 · 第六批 | 完成分层存储上传位点查询。双 Broker 联调验证日志段上传、部分分区离线和恢复、管理台权限及 Kafka ACL。JDK 17 与内存 H2 下 75 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议在 Topic 配置中支持 `remote.copy.lag.ms` 和 `remote.copy.lag.bytes`，核对默认值、恢复默认、与本地保留策略的约束和实际上传时机。 |
+| 2026-12-12 | 5 · 第七批 | 完成分层存储上传延迟配置，验证实际上传时机、非零集群默认值继承、本地保留上限、角色权限和 Kafka ACL。JDK 17 与内存 H2 下 82 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 ACL 主机 CIDR 校验及版本提示，核对 `metadata.version` 从 `4.4-IV1` 起的支持范围和普通主机规则兼容性。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

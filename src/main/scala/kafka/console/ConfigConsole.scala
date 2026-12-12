@@ -4,8 +4,9 @@ import java.util
 import java.util.Collections
 import java.util.concurrent.TimeUnit
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
+import com.xuxd.kafka.console.utils.KafkaAdminResults
 import org.apache.kafka.common.config.ConfigResource.Type
-import org.apache.kafka.clients.admin.{AlterConfigOp, Config, ConfigEntry, DescribeConfigsOptions}
+import org.apache.kafka.clients.admin.{AlterConfigOp, AlterConfigsOptions, Config, ConfigEntry, DescribeConfigsOptions}
 import org.apache.kafka.common.config.ConfigResource
 import org.apache.kafka.common.internals.Topic
 
@@ -21,8 +22,20 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
 
     import java.util.List
 
-    def getTopicConfig(topic: String): List[ConfigEntry] = {
-        getConfig(Type.TOPIC, topic)
+    def getTopicConfig(topic: String): List[ConfigEntry] = withAdminClient { admin =>
+        Topic.validate(topic)
+        val resource = new ConfigResource(Type.TOPIC, topic)
+        val options = withTimeoutMs(new DescribeConfigsOptions().includeSynonyms(true))
+        val result = admin.describeConfigs(Collections.singleton(resource), options)
+        new util.ArrayList(KafkaAdminResults.await(result.values().get(resource)).entries())
+    }
+
+    def alterTopicConfigs(topic: String, changes: util.Collection[AlterConfigOp]): Unit = withAdminClient { admin =>
+        Topic.validate(topic)
+        val resource = new ConfigResource(Type.TOPIC, topic)
+        val result = admin.incrementalAlterConfigs(Collections.singletonMap(resource, changes),
+            withTimeoutMs(new AlterConfigsOptions()))
+        KafkaAdminResults.await(result.all())
     }
 
     def getBrokerConfig(broker: String): List[ConfigEntry] = {
@@ -39,14 +52,6 @@ class ConfigConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfi
 
     def deleteBrokerConfig(broker: String, entry: ConfigEntry): (Boolean, String) = {
         alterConfig(Type.BROKER, broker, entry, AlterConfigOp.OpType.DELETE)
-    }
-
-    def setTopicConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(Type.TOPIC, topic, entry, AlterConfigOp.OpType.SET)
-    }
-
-    def deleteTopicConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {
-        alterConfig(Type.TOPIC, topic, entry, AlterConfigOp.OpType.DELETE)
     }
 
     def setBrokerLoggerConfig(topic: String, entry: ConfigEntry): (Boolean, String) = {

@@ -1,9 +1,12 @@
 package com.xuxd.kafka.console.beans.vo;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import lombok.Data;
 import org.apache.kafka.clients.admin.ConfigEntry;
+import org.apache.kafka.common.config.TopicConfig;
 
 /**
  * kafka-console-ui.
@@ -32,6 +35,9 @@ public class ConfigEntryVO implements Comparable {
 
     private String source;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String inheritedValue;
+
     private boolean sensitive;
 
     private boolean readOnly;
@@ -43,6 +49,14 @@ public class ConfigEntryVO implements Comparable {
         vo.source = entry.source().name();
         vo.sensitive = entry.isSensitive();
         vo.readOnly = entry.isReadOnly();
+        boolean copyLag = TopicConfig.REMOTE_COPY_LAG_MS_CONFIG.equals(vo.name)
+                || TopicConfig.REMOTE_COPY_LAG_BYTES_CONFIG.equals(vo.name);
+        if (copyLag && !vo.sensitive && entry.source() == ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG) {
+            // Kafka returns synonyms in precedence order, starting with the Topic override.
+            vo.inheritedValue = entry.synonyms().stream()
+                    .filter(s -> s.source() != ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG)
+                    .map(ConfigEntry.ConfigSynonym::value).filter(Objects::nonNull).findFirst().orElse(null);
+        }
         return vo;
     }
 

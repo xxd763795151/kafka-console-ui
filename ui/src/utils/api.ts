@@ -103,6 +103,10 @@ export const KafkaConfigApi: Record<string, ApiConfig> = {
     url: '/config/topic',
     method: 'post',
   },
+  setRemoteCopyLag: {
+    url: '/config/topic/remote-copy-lag',
+    method: 'post',
+  },
   deleteTopicConfig: {
     url: '/config/topic',
     method: 'delete',
