@@ -15,17 +15,10 @@ v1.0.6版本之前，如果kafka集群启用了ACL，但是控制台没看到Acl
 *不支持从v1.0.x平滑升级v1.1.x*
 
 ## 功能支持
-* 多集群支持
-* 集群信息
-* Topic管理
-* 消费组管理
-* 消息管理
-* ACL
-* 客户端限流
-* 运维
 
-功能明细看这个脑图：
-![功能特性](./document/img/功能特性.png)
+![Kafka 管理台功能一览，涵盖多集群与 KRaft 管理、Topic、消息、消费组、副本与事务、客户端限流与遥测、ACL 和控制台权限](./document/img/功能特性.png)
+
+[查看高清图](./document/img/功能特性.png) · [查看可编辑的 SVG 源图](./document/img/功能特性.svg)
 
 ## 安装包下载
 点击下载(v1.3.0版本)：[kafka-console-ui.zip](https://github.com/xxd763795151/kafka-console-ui/releases/download/v1.3.0/kafka-console-ui-1.3.0.zip)  

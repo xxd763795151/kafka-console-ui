@@ -1,0 +1,241 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1120" height="1580" viewBox="0 0 1120 1580" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">kafka-console-ui · Kafka 管理台功能一览</title>
+  <desc id="desc">按集群、主题与消息、消费组、运维与限流、权限管理分为五行，每行从左到右阅读。</desc>
+  <style>
+    text { font-family: "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .module text { font-size: 22px; fill: #31445c; }
+    .module .heading { font-size: 29px; font-weight: 700; fill: #102944; }
+    .icon { fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+    .cluster { color: #2563d7; }
+    .data { color: #00877f; }
+    .group { color: #744dc6; }
+    .ops { color: #c15c16; }
+    .access { color: #147698; }
+  </style>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".2">
+      <stop stop-color="#0c213c"/><stop offset=".62" stop-color="#10385f"/><stop offset="1" stop-color="#0a294a"/>
+    </linearGradient>
+    <linearGradient id="lid" x2="1" y2="1">
+      <stop stop-color="#98fff1"/><stop offset="1" stop-color="#18afbe"/>
+    </linearGradient>
+    <linearGradient id="face" x2="1" y2="1">
+      <stop stop-color="#2785d8"/><stop offset="1" stop-color="#1255a6"/>
+    </linearGradient>
+    <pattern id="mesh" width="76" height="38" patternUnits="userSpaceOnUse">
+      <path d="M0 0L76 38M0 38L76 0" stroke="#70d0ef" stroke-width=".9" opacity=".14"/>
+      <circle cx="38" cy="19" r="1.6" fill="#93defa" opacity=".34"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop stop-color="white" stop-opacity="0"/><stop offset=".42" stop-color="white"/>
+    </linearGradient>
+    <mask id="blend"><rect x="480" width="640" height="196" fill="url(#fade)"/></mask>
+    <clipPath id="banner"><rect width="1120" height="196"/></clipPath>
+    <g id="unit" stroke-linejoin="round" stroke-width="1.4">
+      <path d="M-48 0L0 24V41L-48 17Z" fill="url(#face)" stroke="#74caff"/>
+      <path d="M48 0L0 24V41L48 17Z" fill="#0d3c7b" stroke="#589fe5"/>
+      <path d="M0 -24L48 0L0 24L-48 0Z" fill="#479ceb" stroke="#a2ddff"/>
+      <path d="M-40 12l15 7.5" stroke="#aff9fc" stroke-linecap="round" stroke-width="3"/>
+      <path d="M24 21l2 -1m5 -2.5 2 -1m5 -2.5 2 -1" stroke="#67f7dd" stroke-linecap="round" stroke-width="3"/>
+    </g>
+    <g id="broker">
+      <path d="M-64 43L0 11L64 43L0 75Z" stroke="#53ede2" stroke-width="1.6" fill="#146484" fill-opacity=".62"/>
+      <use xlink:href="#unit" y="22"/>
+      <use xlink:href="#unit"/>
+      <path d="M0 -24L48 0L0 24L-48 0Z" fill="url(#lid)" stroke="#bcfff7" stroke-width="1.5"/>
+      <path d="M-18 0L0 -9L18 0L0 9Z" fill="#1289a3" stroke="#d4fffd" stroke-width="1.3"/>
+    </g>
+    <g id="packet">
+      <path d="M0 -12L10 -7V4L0 9L-10 4V-7Z" fill="#22bac2" stroke="#91fbf4"/>
+      <path d="M0 -12L10 -7L0 -2L-10 -7Z" fill="#d0fff5"/>
+      <path d="M0 -2L10 -7V4L0 9Z" fill="#008d9c"/>
+    </g>
+    <g id="points" fill="currentColor">
+      <circle cx="6" cy="80" r="3.7"/><circle cx="6" cy="117" r="3.7"/>
+      <circle cx="6" cy="154" r="3.7"/><circle cx="6" cy="191" r="3.7"/>
+    </g>
+  </defs>
+
+  <rect width="1120" height="1580" fill="white"/>
+  <g clip-path="url(#banner)">
+    <rect width="1120" height="196" fill="url(#sky)"/>
+    <rect x="480" width="640" height="196" fill="url(#mesh)" mask="url(#blend)"/>
+    <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M625 196L853 82L1081 196M591 145L859 11L1120 141.5M900 196L1120 86"
+            stroke="#479fe1" stroke-width="1.4" stroke-dasharray="5 7"/>
+      <path d="M582 63L860 202L1133 65.5M597 170L859 39L1120 169.5M745 121H973"
+            stroke="#4adcd6" stroke-width="2"/>
+      <path d="M739 122L859 182L979 122L859 62Z" stroke="#96f5fa" stroke-width="2.5"/>
+    </g>
+    <use xlink:href="#packet" x="646" y="145"/>
+    <use xlink:href="#packet" x="1070" y="103"/>
+    <use xlink:href="#packet" x="1031" y="61"/>
+    <use xlink:href="#packet" x="735" y="43"/>
+    <use xlink:href="#broker" transform="translate(857 39) scale(.88)"/>
+    <use xlink:href="#broker" transform="translate(724 81)"/>
+    <use xlink:href="#broker" transform="translate(994 81)"/>
+    <use xlink:href="#packet" x="859" y="178"/>
+    <g fill="none" stroke="#64f2dc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M53 47l10 9-10 9m16 0h12"/>
+    </g>
+    <text x="97" y="65" fill="#83f6df" style="font-family:Consolas,monospace" font-size="27" font-weight="bold">kafka-console-ui</text>
+    <text x="48" y="142" fill="white" font-size="53" font-weight="750">Kafka 管理台功能一览</text>
+  </g>
+
+  <g fill="none" stroke="#d9e3ed" stroke-width="1.6">
+    <path d="M48 446H1072M48 733H1072M48 1020H1072M48 1270H1072"/>
+    <path d="M560 228V414M560 478V701M560 765V988M560 1052V1238M560 1302V1488"/>
+  </g>
+
+  <g class="module cluster" transform="translate(48 222)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <rect x="3" y="4" width="26" height="9" rx="2.5"/><rect x="3" y="19" width="26" height="9" rx="2.5"/>
+        <path d="M8 8.5h.5M8 23.5h.5M20 8.5h4M20 23.5h4"/>
+    </g>
+    <text class="heading" x="64" y="35">多集群与 Broker</text>
+    <use xlink:href="#points"/>
+    <text x="23" y="88">配置和切换集群，查看 Broker 在线状态</text>
+    <text x="23" y="125">查看磁盘容量、日志目录和本地副本</text>
+    <text x="23" y="162">动态调整 Broker 属性和日志级别</text>
+    <text x="23" y="199">核查副本分布，注销退役 Broker</text>
+  </g>
+
+  <g class="module cluster" transform="translate(600 222)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <circle cx="16" cy="6" r="4"/><rect x="2" y="21" width="9" height="8" rx="2"/><rect x="21" y="21" width="9" height="8" rx="2"/>
+        <path d="M16 10v6M6.5 21v-5h19v5"/>
+    </g>
+    <text class="heading" x="64" y="35">KRaft 与集群版本</text>
+    <use xlink:href="#points"/>
+    <text x="23" y="88">查看元数据仲裁状态，在线增减 Voter</text>
+    <text x="23" y="125">查询 Controller 注册信息，注销退役节点</text>
+    <text x="23" y="162">核对 Broker 和 Controller 的 API 兼容性</text>
+    <text x="23" y="199">预检并升级集群特性，核对生效级别</text>
+  </g>
+
+  <g class="module data" transform="translate(48 472)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <path d="M2 9L16 2L30 9L16 16ZM2 16L16 23L30 16M2 23L16 30L30 23"/>
+    </g>
+    <text class="heading" x="64" y="35">Topic 与分区</text>
+    <use xlink:href="#points"/>
+    <circle cx="6" cy="228" r="3.7" fill="currentColor"/>
+    <text x="23" y="88">创建或批量删除 Topic，动态修改配置</text>
+    <text x="23" y="125">增加分区，调整副本数，查看 Leader</text>
+    <text x="23" y="162">查看同步副本（ISR）和候选副本（ELR）</text>
+    <text x="23" y="199">查看分层存储上传位点，设置上传延迟</text>
+    <text x="23" y="236">统计发送量，查看消费组和消息积压</text>
+  </g>
+
+  <g class="module data" transform="translate(600 472)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <path d="M12 24H9l-6 5V7a3 3 0 0 1 3-3h19a3 3 0 0 1 3 3v6M9 10h12M9 16h4"/>
+        <circle cx="21.5" cy="21.5" r="5.6"/><path d="M26 26l4 4"/>
+    </g>
+    <text class="heading" x="64" y="35">消息查询与收发</text>
+    <use xlink:href="#points"/>
+    <circle cx="6" cy="228" r="3.7" fill="currentColor"/>
+    <text x="23" y="88">按时间或分区偏移量检索消息</text>
+    <text x="23" y="125">按消息头或消息体过滤，选择反序列化器</text>
+    <text x="23" y="162">查看消息详情和各消费组的消费状态</text>
+    <text x="23" y="199">向指定分区发送消息，重发或跨集群转发</text>
+    <text x="23" y="236">删除分区中指定偏移量之前的消息</text>
+  </g>
+
+  <g class="module group" transform="translate(48 759)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <circle cx="12" cy="10" r="5.8"/><path d="M2 28v-2a8 7 0 0 1 8-7h4a8 7 0 0 1 8 7v2M22 4.5a5.8 5.8 0 0 1 0 11M25 19.5a7 7 0 0 1 5 6.5v2"/>
+    </g>
+    <text class="heading" x="64" y="35">Classic 与 Consumer 组</text>
+    <use xlink:href="#points"/>
+    <circle cx="6" cy="228" r="3.7" fill="currentColor"/>
+    <text x="23" y="88">新增订阅，按类型和状态筛选消费组</text>
+    <text x="23" y="125">查看成员、分区分配、消费位点和积压</text>
+    <text x="23" y="162">移除指定静态成员或全部成员</text>
+    <text x="23" y="199">按时间或指定偏移量重置消费位点</text>
+    <text x="23" y="236">按分区删除已提交位点，删除空组</text>
+  </g>
+
+  <g class="module group" transform="translate(600 759)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <circle cx="6" cy="16" r="3.8"/><circle cx="26" cy="6" r="3.8"/><circle cx="26" cy="26" r="3.8"/>
+        <path d="M10 16h2q4 0 4-5t4-5h2M10 16h2q4 0 4 5t4 5h2"/>
+    </g>
+    <text class="heading" x="64" y="35">Share 与 Streams 组</text>
+    <use xlink:href="#points"/>
+    <circle cx="6" cy="228" r="3.7" fill="currentColor"/>
+    <text x="23" y="88">从普通消费组或 CSV 初始化 Share 位点</text>
+    <text x="23" y="125">重置 Share 起始位点，按 Topic 删除位点</text>
+    <text x="23" y="162">配置 Share 死信队列，追溯死信来源</text>
+    <text x="23" y="199">查看 Streams 拓扑，配置组级分配器</text>
+    <text x="23" y="236">按分区查看和重置 Streams 已提交位点</text>
+  </g>
+
+  <g class="module ops" transform="translate(48 1046)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <path d="M4 14A12 12 0 0 1 25 8l3 4m0-8v8h-8M28 18A12 12 0 0 1 7 24l-3-4m0 8v-8h8"/>
+        <circle cx="16" cy="16" r="3.5"/>
+    </g>
+    <text class="heading" x="64" y="35">副本与事务运维</text>
+    <use xlink:href="#points"/>
+    <text x="23" y="88">将首选副本选为分区 Leader</text>
+    <text x="23" y="125">重分配副本，查看或取消正在执行的任务</text>
+    <text x="23" y="162">按 Broker 和 Topic 限制副本同步带宽</text>
+    <text x="23" y="199">查看活跃生产者，排查和终止长事务</text>
+  </g>
+
+  <g class="module ops" transform="translate(600 1046)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <path d="M4 26a14 14 0 1 1 24 0ZM16 7v3M6 17h3M23 17h3M17 19l5-7"/>
+        <circle cx="16" cy="21" r="2.5"/>
+    </g>
+    <text class="heading" x="64" y="35">客户端限流与遥测</text>
+    <use xlink:href="#points"/>
+    <text x="23" y="88">按用户、客户端 ID 或两者组合设置配额</text>
+    <text x="23" y="125">限制生产带宽、消费带宽和请求占比</text>
+    <text x="23" y="162">按客户端匹配条件管理遥测订阅</text>
+    <text x="23" y="199">指定采集指标和上报间隔</text>
+  </g>
+
+  <g class="module access" transform="translate(48 1296)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <path d="M16 2C20 5 25 6 28 6v9q0 9-12 15Q4 24 4 15V6q6 0 12-4Z"/>
+        <path d="M10.5 15.5l4 4 7.5-8"/>
+    </g>
+    <text class="heading" x="64" y="35">Kafka 认证与授权</text>
+    <use xlink:href="#points"/>
+    <text x="23" y="88">管理 SASL/SCRAM 用户和凭据</text>
+    <text x="23" y="125">配置资源 ACL，授予或收回生产和消费权限</text>
+    <text x="23" y="162">按 IPv4 或 IPv6 网段授权</text>
+    <text x="23" y="199">管理 Delegation Token 的申请、续期和失效</text>
+  </g>
+
+  <g class="module access" transform="translate(600 1296)">
+    <rect width="48" height="48" rx="13" fill="currentColor" opacity=".1"/>
+    <g class="icon" transform="translate(8 8)">
+      <rect x="2" y="4" width="28" height="20" rx="3"/><path d="M11 29h10m-5-5v5M8 10l4 4-4 4m8 0h7"/>
+    </g>
+    <text class="heading" x="64" y="35">控制台管理</text>
+    <use xlink:href="#points"/>
+    <text x="23" y="88">启用登录认证，管理用户和个人密码</text>
+    <text x="23" y="125">为角色分配菜单和操作权限</text>
+    <text x="23" y="162">按角色限制可访问的集群</text>
+    <text x="23" y="199">查看默认配置，导入或导出控制台数据</text>
+  </g>
+
+  <rect y="1520" width="1120" height="60" fill="#eff5fa"/>
+  <g fill="none" stroke="#49627b" stroke-width="2">
+    <circle cx="60" cy="1550" r="10"/><path d="M60 1549v7M60 1544v2"/>
+  </g>
+  <text x="84" y="1557" font-size="19" fill="#405970">部分功能取决于 Kafka 版本、集群配置和当前账号权限。</text>
+</svg>
