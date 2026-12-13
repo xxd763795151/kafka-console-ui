@@ -8,6 +8,9 @@
       <a-button v-action:acl:delegation-token :loading="loading" @click="refresh">
         <template #icon><ReloadOutlined /></template>刷新
       </a-button>
+      <a-button v-action:acl:delegation-token:create type="primary" :disabled="!data" @click="creating = true">
+        申请令牌
+      </a-button>
     </div>
     <a-alert v-if="error" type="warning" :message="error" show-icon />
     <template v-else>
@@ -32,6 +35,8 @@
         </template>
       </a-table>
     </template>
+    <CreateDelegationToken v-if="creating" :connection-id="connectionId" :cluster-name="clusterName"
+      @created="refresh" @close="creating = false" />
   </section>
 </template>
 
@@ -40,18 +45,14 @@ import { computed, ref } from 'vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import dayjs from 'dayjs';
 import { KafkaAclApi } from '@/utils/api';
+import { getClusterInfo } from '@/utils/local-cache';
 import { useDiagnostic } from '@/utils/use-diagnostic';
+import CreateDelegationToken from './CreateDelegationToken.vue';
+import type { TokenRow } from './delegationToken';
 
-interface TokenRow {
-  tokenId: string;
-  owner: string;
-  requester: string | null;
-  renewers: string[];
-  issueTimestamp: number;
-  expiryTimestamp: number;
-  maxTimestamp: number;
-}
-
+const { id, clusterName } = getClusterInfo() ?? {};
+const connectionId = String(id ?? '');
+const creating = ref(false);
 const { data, loading, error, refresh } = useDiagnostic<TokenRow[]>(KafkaAclApi.delegationTokens);
 const search = ref('');
 const rows = computed(() => {

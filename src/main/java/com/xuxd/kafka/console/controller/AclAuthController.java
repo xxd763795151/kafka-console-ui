@@ -6,9 +6,11 @@ import com.xuxd.kafka.console.beans.AclEntry;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
+import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.DeleteAclDTO;
 import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
 import com.xuxd.kafka.console.beans.dto.QueryAclDTO;
+import com.xuxd.kafka.console.beans.vo.CreatedDelegationTokenVO;
 import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.service.AclService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +42,14 @@ public class AclAuthController {
     @GetMapping("/delegation-tokens")
     public ResponseEntity<ResponseData<List<DelegationTokenVO>>> getDelegationTokens() {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.getDelegationTokens());
+    }
+
+    // 响应含一次性展示的 HMAC，不使用会记录响应内容的 @ControllerLog。
+    @Permission("acl:delegation-token:create")
+    @PostMapping("/delegation-tokens")
+    public ResponseEntity<ResponseData<CreatedDelegationTokenVO>> createDelegationToken(
+            @RequestBody CreateDelegationTokenDTO request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.createDelegationToken(request));
     }
 
     @Permission({"acl:authority:detail", "acl:sasl-scram:detail"})

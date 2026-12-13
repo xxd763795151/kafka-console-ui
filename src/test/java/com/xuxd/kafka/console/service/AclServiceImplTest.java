@@ -4,6 +4,7 @@ import com.xuxd.kafka.console.beans.AclEntry;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
+import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
 import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.config.ContextConfig;
@@ -62,7 +63,85 @@ class AclServiceImplTest {
     @Test void tokenQueryChecksTheSelectedClusterBeforeOpeningAdmin() {
         doThrow(new UnAuthorizedException("denied")).when(clusterRoles).requireClusterAccess(31L);
         assertThrows(UnAuthorizedException.class, service::getDelegationTokens);
+        assertThrows(UnAuthorizedException.class, () -> service.createDelegationToken(
+                new CreateDelegationTokenDTO("31", "", List.of(), "")));
         verifyNoInteractions(admin);
+    }
+
+    @Test void createsTokenForCurrentPrincipalUsingBrokerDefaults() {
+        var user = new KafkaPrincipal("User", "current");
+        var info = new TokenInformation("id", user, user, List.of(), 1, 200, 100);
+        var result = mock(CreateDelegationTokenResult.class);
+        when(admin.createDelegationToken(any())).thenReturn(result);
+        when(result.delegationToken()).thenReturn(KafkaFuture.completedFuture(
+                new DelegationToken(info, new byte[]{1, 2, 3, 4})));
+
+        var response = service.createDelegationToken(new CreateDelegationTokenDTO("31", "", List.of(), ""));
+        assertEquals(ResponseData.SUCCESS_CODE, response.getCode());
+        assertEquals(DelegationTokenVO.from(info), response.getData().token());
+        assertEquals("AQIDBA==", response.getData().hmac());
+        assertFalse(response.toString().contains("AQIDBA=="));
+        var json = JsonMapper.builder().build().writeValueAsString(response);
+        assertTrue(json.contains("\"hmac\":\"AQIDBA==\""));
+        verify(admin).createDelegationToken(argThat(o -> o.owner().isEmpty() && o.renewers().isEmpty()
+                && o.maxLifetimeMs() == -1 && o.timeoutMs() == 2300));
+        verifyNoMoreInteractions(admin);
+    }
+
+    @Test void forwardsOwnerRenewersAndExactLifetimeAndReturnsBrokerTimes() {
+        var owner = new KafkaPrincipal("User", "orders:west");
+        var renewers = List.of(new KafkaPrincipal("User", "ops"), new KafkaPrincipal("User", "CN=backup,O=org"));
+        var info = new TokenInformation("id", owner, new KafkaPrincipal("User", "admin"), renewers, 10, 500, 310);
+        var result = mock(CreateDelegationTokenResult.class);
+        when(admin.createDelegationToken(any())).thenReturn(result);
+        when(result.delegationToken()).thenReturn(KafkaFuture.completedFuture(new DelegationToken(info, new byte[]{1})));
+        var response = service.createDelegationToken(new CreateDelegationTokenDTO("31", "User:orders:west",
+                List.of("User:ops", "User:CN=backup,O=org"), "9007199254740993"));
+        assertEquals(DelegationTokenVO.from(info), response.getData().token());
+        verify(admin).createDelegationToken(argThat(o -> o.owner().orElseThrow().equals(owner)
+                && o.renewers().equals(renewers) && o.maxLifetimeMs() == 9007199254740993L));
+    }
+
+    @Test void refusesWrongClusterIncompleteRequestInvalidPrincipalsAndInvalidLifetimesBeforeCreation() {
+        var invalid = new ArrayList<>(List.of(
+                new CreateDelegationTokenDTO("30", "", List.of(), ""),
+                new CreateDelegationTokenDTO("31", null, List.of(), ""),
+                new CreateDelegationTokenDTO("31", "", null, ""),
+                new CreateDelegationTokenDTO("31", "", List.of("Group:ops"), ""),
+                new CreateDelegationTokenDTO("31", "", Arrays.asList("User:ops", null), ""),
+                new CreateDelegationTokenDTO("31", "", List.of("User:ops", "User:ops"), "")));
+        for (String owner : List.of(" ", ":alice", "alice", "User:", "User: alice", "User:a\nb")) {
+            invalid.add(new CreateDelegationTokenDTO("31", owner, List.of(), ""));
+        }
+        for (String lifetime : Arrays.asList(null, "0", "-1", "1.5", "12e3", "9223372036854775808")) {
+            invalid.add(new CreateDelegationTokenDTO("31", "", List.of(), lifetime));
+        }
+        invalid.forEach(request -> assertEquals(ResponseData.FAILED_CODE, service.createDelegationToken(request).getCode()));
+        verifyNoInteractions(admin);
+    }
+
+    @Test void createFailuresNeverReturnSensitiveDetailsAndTimeoutWarnsAgainstRetry() {
+        var result = mock(CreateDelegationTokenResult.class);
+        when(admin.createDelegationToken(any())).thenReturn(result);
+        var request = new CreateDelegationTokenDTO("31", "User:other", List.of(), "");
+        String sensitive = "private-error-details";
+        Map<Exception, String> failures = Map.of(
+                new DelegationTokenDisabledException(sensitive), "未启用",
+                new UnsupportedByAuthenticationException(sensitive), "当前连接不允许",
+                new DelegationTokenAuthorizationException(sensitive), "CREATE_TOKENS",
+                new UnsupportedVersionException(sensitive), "不支持",
+                new TimeoutException(sensitive), "避免重复申请");
+        failures.forEach((cause, expected) -> {
+            var future = new KafkaFutureImpl<DelegationToken>();
+            future.completeExceptionally(cause);
+            when(result.delegationToken()).thenReturn(future);
+            var response = service.createDelegationToken(request);
+            assertEquals(ResponseData.FAILED_CODE, response.getCode());
+            assertNull(response.getData());
+            assertTrue(response.getMsg().contains(expected));
+            assertFalse(response.getMsg().contains(sensitive));
+        });
+        verify(admin, times(failures.size())).createDelegationToken(any());
     }
 
     @Test void visibleTokensUseConnectionTimeoutAndNoOwnerRestriction() {

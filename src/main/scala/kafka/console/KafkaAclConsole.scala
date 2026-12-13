@@ -7,11 +7,11 @@ import com.xuxd.kafka.console.beans.AclEntry
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import com.xuxd.kafka.console.utils.KafkaAdminResults
 import org.apache.commons.lang3.StringUtils
-import org.apache.kafka.clients.admin.{Admin, CreateAclsOptions, DescribeDelegationTokenOptions, DescribeFeaturesOptions}
+import org.apache.kafka.clients.admin.{Admin, CreateAclsOptions, CreateDelegationTokenOptions, DescribeDelegationTokenOptions, DescribeFeaturesOptions}
 import org.apache.kafka.common.acl._
 import org.apache.kafka.common.resource.{ResourcePattern, ResourcePatternFilter, ResourceType}
 import org.apache.kafka.common.security.auth.KafkaPrincipal
-import org.apache.kafka.common.security.token.delegation.TokenInformation
+import org.apache.kafka.common.security.token.delegation.{DelegationToken, TokenInformation}
 import org.apache.kafka.server.common.MetadataVersion
 
 import scala.jdk.CollectionConverters.SetHasAsJava
@@ -28,8 +28,12 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         // owners 不指定时查询当前主体可见的令牌，空列表则不会匹配任何令牌。
         val options = withTimeoutMs(new DescribeDelegationTokenOptions())
         val tokens = KafkaAdminResults.await(admin.describeDelegationToken(options).delegationTokens())
-        // 仅传递元数据，包含 HMAC 的 DelegationToken 不离开 Kafka 调用层。
+        // 查询只返回元数据，HMAC 仅在申请成功时提供。
         tokens.stream().map[TokenInformation](_.tokenInfo()).toList
+    }
+
+    def createDelegationToken(options: CreateDelegationTokenOptions): DelegationToken = withAdminClient { admin =>
+        KafkaAdminResults.await(admin.createDelegationToken(withTimeoutMs(options)).delegationToken())
     }
 
     def getAclList(entry: AclEntry): List[AclBinding] = {

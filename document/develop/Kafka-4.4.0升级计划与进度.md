@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置和 Delegation Token 只读查询。下一项建议支持申请 Delegation Token。**
+**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置和 Delegation Token 查询与申请。下一项建议支持 Delegation Token 续期。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页可查询当前 Kafka 连接账号可见的 Delegation Token。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
+| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页可查询当前 Kafka 连接账号可见的 Delegation Token，也可为自己或指定所有者申请令牌。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
 
 ### 阶段 1 的迁移入口
 
@@ -245,6 +245,15 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - Kafka 调用层只传递令牌元数据，接口禁用缓存。用两个隔离的 Kafka 4.4.0 节点验证启用、未启用和明文未认证连接。受限账号起初可见 0 条，分别成为所有者和续期人后可见 2 条，获得指定所有者的 `DESCRIBE_TOKENS` 权限后可见 3 条。对照测试令牌核查响应与管理台日志，均未发现 HMAC 密钥。
 - 用 ZIP 内的 JAR 分别验证新建 H2 库和上一批的账号、角色及集群配置。未登录返回 401，未分配查询权限或无权访问所选集群返回 403。浏览器验证了多名续期人、三个时间字段、搜索、无匹配提示和刷新。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖旧版响应缺少申请人、字段序列化、超时和异常信息脱敏。
 
+### 阶段 5 第十三批 · 申请 Delegation Token
+
+- 在“Acl → Delegation Token → [申请令牌](../../ui/src/views/acl/CreateDelegationToken.vue)”填写所有者、续期人和最大有效期，核对目标集群与申请内容后确认。所有者留空使用当前 Kafka 连接账号。代其他主体申请需要对指定所有者的 `CREATE_TOKENS` 权限。续期人每行一个 `User:名称`，不能重复。续期人可通过 Kafka API 获取密钥，请只指定可信主体。
+- 查询沿用 `acl:delegation-token`，`POST /acl/delegation-tokens` 单独需要 `acl:delegation-token:create`。新库默认仅超级管理员可申请。已有库使用 `auth.reload-permission=true` 加载定义，再到角色管理的“Acl → Delegation Token 查询 → 申请 Delegation Token”分配权限。请限制申请权限，启用管理台认证并通过 HTTPS 访问。
+- [服务层](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)核对集群访问权限和连接 ID，校验主体和有效期后，使用当前连接及超时调用 `createDelegationToken`。最大有效期按十进制正整数毫秒传递，留空使用集群默认值。Kafka 取申请值和集群上限的较小值，首次到期时间还受续期间隔限制。超时后先刷新列表核对，避免重复签发。
+- 签发成功时，[专用响应](../../src/main/java/com/xuxd/kafka/console/beans/vo/CreatedDelegationTokenVO.java)返回令牌元数据和 Base64 格式的 HMAC，禁用 HTTP 缓存。密钥默认遮罩，只能在本次成功弹窗中查看或复制，关闭后清除。管理台不把密钥写入数据库、浏览器存储或应用日志，查询接口只返回元数据。
+- 从 ZIP 内的 JAR 连接隔离 Kafka 4.4.0 节点，验证新建 H2 库、上一批账号和角色、跨集群拒绝、功能未启用和明文未认证连接。受限账号可为自己申请，获得指定所有者的授权后可代其申请并指定两名续期人。集群上限设为 1 小时，默认首次到期为 30 分钟。申请 10 分钟时两个期限均为 10 分钟，超出上限时分别为 30 分钟和 1 小时。三次 HTTP 申请的 ID 和密钥均与 Kafka 直接回读一致。
+- 浏览器验证重复续期人、无效期限、返回修改、取消、实际签发、列表刷新、密钥遮罩和关闭后重开。对照 7 条测试令牌检查查询响应和管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖连接变化、缺失字段、长整数精度、错误脱敏和超时提示。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -293,5 +302,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-13 | 5 · 第十批 | 完成 Classic 和 Consumer 组按分区删除已提交位点，验证活跃订阅保护、部分成功、未选分区保留、存量角色和 Kafka ACL。JDK 17 和内存 H2 下 108 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持客户端遥测订阅配置，验证订阅列表、匹配条件、指标及上报间隔的修改与删除。 |
 | 2026-12-13 | 5 · 第十一批 | 完成客户端遥测订阅配置，验证匹配条件、指标前缀、上报间隔、删除、存量角色和 Kafka ACL。JDK 17 和内存 H2 下 118 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 Delegation Token 只读查询，区分可见范围、未启用与权限不足，避免展示或记录令牌密钥。 |
 | 2026-12-13 | 5 · 第十二批 | 完成 Delegation Token 只读查询，验证 Kafka 可见范围、管理台权限、集群隔离及密钥未进入响应和日志。JDK 17 和内存 H2 下 122 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持申请 Delegation Token，独立授权并核对所有者、续期人和最大有效期。密钥仅在申请成功时显示一次，不落库、不写日志。 |
+| 2026-12-13 | 5 · 第十三批 | 完成 Delegation Token 申请，验证独立授权、代申请、有效期上限和密钥仅在成功弹窗展示。JDK 17 和内存 H2 下 126 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 Delegation Token 续期，独立授权，核对目标令牌、续期时长和最晚到期时间，回读实际到期时间。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

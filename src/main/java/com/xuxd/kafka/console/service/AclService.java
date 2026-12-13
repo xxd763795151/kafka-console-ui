@@ -2,6 +2,8 @@ package com.xuxd.kafka.console.service;
 
 import com.xuxd.kafka.console.beans.AclEntry;
 import com.xuxd.kafka.console.beans.ResponseData;
+import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
+import com.xuxd.kafka.console.beans.vo.CreatedDelegationTokenVO;
 import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import java.util.List;
 import java.util.Set;
@@ -15,6 +17,8 @@ import java.util.Set;
 public interface AclService {
 
     ResponseData<List<DelegationTokenVO>> getDelegationTokens();
+
+    ResponseData<CreatedDelegationTokenVO> createDelegationToken(CreateDelegationTokenDTO request);
 
     ResponseData<Set<String>> getUserList();
 
