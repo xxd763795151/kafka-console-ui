@@ -3,8 +3,14 @@
 为了开发的省事，没有国际化支持，页面只支持中文展示。  
 用过rocketmq-console(rocketmq-dashboard)吧，对，前端展示风格跟那个有点类似。
 
+## 版本说明
+
+当前管理台版本为 **1.3.0**，Kafka 内核已升级至 **4.4.0**。如果你的集群使用 Kafka 3.5 或更早版本，可以从 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载管理台 **1.2.0**。
+
 ## 页面预览
-如果github能查看图片的话，可以点击[查看菜单页面](./document/overview/概览.md)，查看每个页面的样子
+
+点击[查看菜单页面](./document/overview/概览.md)，预览各个页面。
+
 ## 集群迁移支持说明
 当前主分支及日后版本不再提供消息同步、集群迁移的解决方案，如有需要，查看：[集群迁移说明](./document/datasync/集群迁移.md)
 ## ACL说明
@@ -21,11 +27,8 @@ v1.0.6版本之前，如果kafka集群启用了ACL，但是控制台没看到Acl
 [查看高清图](./document/img/功能特性.png) · [查看可编辑的 SVG 源图](./document/img/功能特性.svg)
 
 ## 安装包下载
-点击下载(v1.3.0版本)：[kafka-console-ui.zip](https://github.com/xxd763795151/kafka-console-ui/releases/download/v1.3.0/kafka-console-ui-1.3.0.zip)  
 
-如果安装包下载的比较慢，可以查看下面的源码打包说明，把代码下载下来，本地快速打包.  
-
-github下载慢也可以试试从gitee下载，点击下载[gitee来源kafka-console-ui.zip](https://gitee.com/xiaodong_xu/kafka-console-ui/releases/download/v1.3.0/kafka-console-ui-1.3.0.zip)
+请前往 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载对应版本的安装包。
 
 ## 快速使用
 > **使用 Windows 原生 Kafka Broker 时，请避免在重要集群上删除 Topic。** 在 Windows 11 的 Kafka 4.4.0 单节点测试中，管理台和 Kafka 命令行均收到删除成功的答复，随后 Broker 重命名分区目录失败并退出。该风险与 Broker 的运行环境有关。详见[发行包回归记录](./document/develop/Kafka-4.4.0升级计划与进度.md#130-发布前回归)。
@@ -47,6 +50,17 @@ sh bin/start.sh
 # 停止
 sh bin/shutdown.sh
 ```
+
+### Docker
+
+从 [Docker Hub](https://hub.docker.com/repository/docker/xiaodonggg/kafka-console-ui) 拉取镜像并启动管理台。
+
+```shell
+docker pull xiaodonggg/kafka-console-ui:1.3.0
+docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.3.0
+```
+
+上述命令仅开放本机访问，并使用 Docker 命名卷保存管理台数据和日志。添加 Kafka 集群时，请填写容器内可访问的 Broker 地址。更多配置见 [Docker Compose 部署说明](./document/deploy/docker部署.md)。
 
 ### 访问地址
 启动完成，访问：http://127.0.0.1:7766
@@ -87,7 +101,7 @@ sh bin/shutdown.sh
 如果有需要使用管理台登录认证的，可以切换到这个分支上进行打包，打包方式看 源码打包 说明。  
 该旧分支的默认登录账户为 `admin/kafka-console-ui521`。
 
-1.3.0 发行包默认开启登录认证。`config/application.yml` 中的默认配置如下。
+1.3.0 默认关闭登录认证。如需开启，请在 `config/application.yml` 中按以下示例配置。使用 Docker 时，可在 `docker run` 的镜像名前添加 `-e AUTH_ENABLE=true`。
 ```yaml
 # 权限认证设置，设置为true，需要先登录才能访问
 auth:
