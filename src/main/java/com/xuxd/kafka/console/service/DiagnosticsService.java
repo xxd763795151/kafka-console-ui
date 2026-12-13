@@ -10,6 +10,13 @@ import java.util.Set;
 public interface DiagnosticsService {
     record Feature(String name, Short finalizedMin, Short finalizedMax, Short supportedMin, Short supportedMax) {}
     record Features(String epoch, List<Feature> features) {}
+    record FeatureTarget(String name, Short finalizedMax, String targetLevel) {}
+    record FeatureValidationRequest(String connectionId, List<FeatureTarget> targets) {}
+    record FeatureResult(String name, short targetLevel, String error) {}
+    record FeatureUpgradePlan(String id, String clusterId, String error) {}
+    record FeatureUpgradeRequest(String connectionId, String planId, String confirmation) {}
+    record FeatureReport(List<FeatureResult> results, Features readback, List<String> changed, String readbackError,
+                         FeatureUpgradePlan upgrade, boolean submitted) {}
     record Replica(int id, String role, String logEndOffset, Long lastFetch, Long lastCaughtUp) {}
     record Quorum(int leaderId, String leaderEpoch, String highWatermark, List<Replica> replicas) {}
     record LogDirectory(String path, String totalBytes, String usableBytes, boolean cordoned,
@@ -26,6 +33,12 @@ public interface DiagnosticsService {
     record ShareOffset(String topic, int partition, String startOffset) {}
 
     Features features();
+
+    FeatureReport validateFeatures(FeatureValidationRequest request);
+
+    FeatureReport upgradeFeatures(FeatureUpgradeRequest request);
+
+    Features verifyFeatureUpgrade(String connectionId, String clusterId);
 
     Quorum quorum();
 

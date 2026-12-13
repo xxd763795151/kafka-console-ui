@@ -3,7 +3,11 @@
     <section class="cluster-panel" aria-labelledby="features-heading">
       <header class="panel-heading">
         <h2 id="features-heading"><SlidersOutlined aria-hidden="true" />集群特性版本</h2>
-        <a-button size="small" aria-label="刷新集群特性版本" :loading="loadingFeatures" @click="reloadFeatures">刷新</a-button>
+        <a-space>
+          <a-button v-action:cluster:features:validate size="small" :disabled="!features?.features.length"
+            @click="validating = true">更新预检</a-button>
+          <a-button size="small" aria-label="刷新集群特性版本" :loading="loadingFeatures" @click="reloadFeatures">刷新</a-button>
+        </a-space>
       </header>
       <a-alert v-if="featureError" type="warning" :message="featureError" />
       <a-spin v-else :spinning="loadingFeatures">
@@ -23,6 +27,8 @@
           </template>
         </a-table>
       </a-spin>
+      <FeatureValidation v-if="validating && features" :snapshot="features" :connection-id="connectionId"
+        :cluster-name="clusterName" @close="validating = false" @readback="features = $event" />
     </section>
 
     <div class="controller-panels">
@@ -60,19 +66,22 @@
   </div>
 </template>
 <script setup lang="ts">
+import { ref } from 'vue';
 import { DiagnosticsApi } from '@/utils/api';
 import { ApartmentOutlined, ApiOutlined, SlidersOutlined } from '@ant-design/icons-vue';
 import { useDiagnostic } from '@/utils/use-diagnostic';
+import { getClusterInfo } from '@/utils/local-cache';
 import ControllerApiVersions from './ControllerApiVersions.vue';
+import FeatureValidation from './FeatureValidation.vue';
+import { range, type Features } from './features';
 
-interface Feature { name: string; finalizedMin: number | null; finalizedMax: number | null; supportedMin: number | null; supportedMax: number | null }
 interface Quorum { leaderId: number; leaderEpoch: string; highWatermark: string; replicas: { id: number; role: string; logEndOffset: string; lastFetch: number | null; lastCaughtUp: number | null }[] }
+const { id, clusterName } = getClusterInfo() ?? {};
+const connectionId = String(id ?? '');
+const validating = ref(false);
 const { data: features, loading: loadingFeatures, error: featureError, refresh: reloadFeatures } =
-  useDiagnostic<{ epoch: string | null; features: Feature[] }>(DiagnosticsApi.features);
+  useDiagnostic<Features>(DiagnosticsApi.features);
 const { data: quorum, loading: loadingQuorum, error: quorumError, refresh: reloadQuorum } = useDiagnostic<Quorum>(DiagnosticsApi.quorum);
-function range(min: number | null, max: number | null) {
-  return min == null || max == null ? '未报告' : min === max ? String(max) : `${min} – ${max}`;
-}
 const featureColumns = [
   { title: '特性', dataIndex: 'name', width: '51%' },
   { title: '集群生效级别', key: 'finalized', width: '21%' },

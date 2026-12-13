@@ -1,7 +1,12 @@
 package com.xuxd.kafka.console.service.impl;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.xuxd.kafka.console.beans.vo.StreamsTopology;
+import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.filter.CredentialsContext;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.KafkaConsole;
@@ -13,12 +18,16 @@ import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.TopicPartitionInfo;
+import org.apache.kafka.common.errors.ClusterAuthorizationException;
+import org.apache.kafka.common.errors.InvalidUpdateVersionException;
 import org.apache.kafka.common.errors.KafkaStorageException;
 import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.apache.kafka.common.errors.UnsupportedVersionException;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -27,30 +36,253 @@ import static com.xuxd.kafka.console.utils.KafkaAdminResults.reason;
 
 @Service
 public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsService {
-    public DiagnosticsServiceImpl(KafkaConfig config) {
+    private final ClusterRoleRelationService clusterRoles;
+    private enum FeatureStep { VALIDATE, UPGRADE }
+    private record PlanKey(String id, String username, String connectionId, String clusterId) {}
+    private record PreparedUpgrade(List<FeatureTarget> targets, FeatureMetadata snapshot) {}
+    private final Cache<PlanKey, PreparedUpgrade> upgradePlans = CacheBuilder.newBuilder()
+            .maximumSize(512).expireAfterWrite(10, TimeUnit.MINUTES).build();
+    private final Set<String> upgrading = ConcurrentHashMap.newKeySet();
+
+    public DiagnosticsServiceImpl(KafkaConfig config, ClusterRoleRelationService clusterRoles) {
         super(config);
+        this.clusterRoles = clusterRoles;
     }
 
     @Override
     public Features features() {
-        return withAdminClient(admin -> {
-            var metadata = featureMetadata(admin);
-            var finalized = metadata.finalizedFeatures();
-            var supported = metadata.supportedFeatures();
-            var names = new TreeSet<>(supported.keySet());
-            names.addAll(finalized.keySet());
-            var features = names.stream().map(name -> {
-                var f = finalized.get(name);
-                var s = supported.get(name);
-                return new Feature(name, f == null ? null : f.minVersionLevel(), f == null ? null : f.maxVersionLevel(),
-                        s == null ? null : s.minVersion(), s == null ? null : s.maxVersion());
-            }).toList();
-            return new Features(metadata.finalizedFeaturesEpoch().map(Object::toString).orElse(null), features);
-        });
+        return withAdminClient(admin -> features(featureMetadata(admin)));
+    }
+
+    private static Features features(FeatureMetadata metadata) {
+        var finalized = metadata.finalizedFeatures();
+        var supported = metadata.supportedFeatures();
+        var names = new TreeSet<>(supported.keySet());
+        names.addAll(finalized.keySet());
+        var features = names.stream().map(name -> {
+            var f = finalized.get(name);
+            var s = supported.get(name);
+            return new Feature(name, f == null ? null : f.minVersionLevel(), f == null ? null : f.maxVersionLevel(),
+                    s == null ? null : s.minVersion(), s == null ? null : s.maxVersion());
+        }).toList();
+        return new Features(metadata.finalizedFeaturesEpoch().map(Object::toString).orElse(null), features);
     }
 
     private FeatureMetadata featureMetadata(Admin admin) {
         return await(admin.describeFeatures(withTimeoutMs(new DescribeFeaturesOptions())).featureMetadata());
+    }
+
+    private void requireConnection(String connectionId) {
+        var connection = ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId();
+        clusterRoles.requireClusterAccess(connection);
+        if (connection == null || !connection.toString().equals(connectionId)) {
+            throw new IllegalArgumentException("集群连接已变化，请刷新页面后重新核对");
+        }
+    }
+
+    @Override
+    public FeatureReport validateFeatures(FeatureValidationRequest request) {
+        requireConnection(request.connectionId());
+        if (request.targets() == null || request.targets().isEmpty()) {
+            throw new IllegalArgumentException("请填写至少一项特性的目标级别");
+        }
+        return withAdminClient(admin -> {
+            var before = featureMetadata(admin);
+            var updates = featureUpdates(request.targets(), before);
+            // Controller 根据同一批请求的目标级别校验依赖，不能拆成逐项请求。
+            var results = updateBatch(admin, updates, FeatureStep.VALIDATE);
+            var candidate = !hasErrors(results) && onlyUpgrades(updates) ? request : null;
+            return readBackFeatures(admin, before, results, false, candidate);
+        });
+    }
+
+    private static PlanKey planKey(String id, String connectionId, String clusterId) {
+        var credentials = CredentialsContext.get();
+        return new PlanKey(id, credentials == null ? null : credentials.getUsername(), connectionId, clusterId);
+    }
+
+    private String clusterId(Admin admin) {
+        return await(admin.describeCluster(withTimeoutMs(new DescribeClusterOptions())).clusterId());
+    }
+
+    private FeatureUpgradePlan prepareUpgrade(Admin admin, FeatureValidationRequest request, FeatureMetadata snapshot) {
+        String clusterId;
+        try {
+            clusterId = clusterId(admin);
+        } catch (KafkaException ex) {
+            if (Thread.currentThread().isInterrupted()) throw ex;
+            return new FeatureUpgradePlan(null, null, "无法核对 Kafka 集群 ID，仅可预检（" + reason(ex) + "）");
+        }
+        if (clusterId == null || clusterId.isBlank()) {
+            return new FeatureUpgradePlan(null, null, "Kafka 未返回集群 ID，仅可预检");
+        }
+        String id = UUID.randomUUID().toString();
+        upgradePlans.put(planKey(id, request.connectionId(), clusterId),
+                new PreparedUpgrade(List.copyOf(request.targets()), snapshot));
+        return new FeatureUpgradePlan(id, clusterId, null);
+    }
+
+    @Override
+    public FeatureReport upgradeFeatures(FeatureUpgradeRequest request) {
+        requireConnection(request.connectionId());
+        var key = planKey(request.planId(), request.connectionId(), request.confirmation());
+        // 只消费当前账号在此连接上预检通过的一次性方案，升级接口不接受新的目标级别。
+        var plan = upgradePlans.asMap().remove(key);
+        if (plan == null) {
+            throw new IllegalArgumentException("集群 ID 确认不符或预检结果已失效，请重新预检");
+        }
+        if (!upgrading.add(key.clusterId())) {
+            throw new IllegalArgumentException("此集群正在升级特性级别，请稍后刷新核对");
+        }
+        try {
+            return withAdminClient(admin -> {
+                requireClusterId(admin, key.clusterId());
+                var before = featureMetadata(admin);
+                requireSameLevels(plan.snapshot(), before);
+                var updates = featureUpdates(plan.targets(), before);
+                if (!onlyUpgrades(updates)) {
+                    throw new IllegalArgumentException("升级请求不能包含降级或停用");
+                }
+                var checked = updateBatch(admin, updates, FeatureStep.VALIDATE);
+                if (hasErrors(checked)) {
+                    return readBackFeatures(admin, before, checked, false, null);
+                }
+                // Kafka 没有按 Epoch 条件写入的参数，尽量缩短复核和提交之间的窗口。
+                var latest = featureMetadata(admin);
+                requireSameLevels(before, latest);
+                var results = updateBatch(admin, updates, FeatureStep.UPGRADE);
+                return readBackFeatures(admin, latest, results, true, null);
+            });
+        } finally {
+            upgrading.remove(key.clusterId());
+        }
+    }
+
+    private void requireClusterId(Admin admin, String expected) {
+        if (expected == null || expected.isBlank() || !expected.equals(clusterId(admin))) {
+            throw new IllegalArgumentException("Kafka 集群 ID 已变化，请返回原集群核对");
+        }
+    }
+
+    @Override
+    public Features verifyFeatureUpgrade(String connectionId, String clusterId) {
+        requireConnection(connectionId);
+        return withAdminClient(admin -> {
+            requireClusterId(admin, clusterId);
+            return features(featureMetadata(admin));
+        });
+    }
+
+    private static void requireSameLevels(FeatureMetadata expected, FeatureMetadata actual) {
+        if (actual.finalizedFeaturesEpoch().orElse(-1L) < expected.finalizedFeaturesEpoch().orElseThrow()
+                || !expected.finalizedFeatures().equals(actual.finalizedFeatures())) {
+            throw new IllegalArgumentException("特性生效级别已变化或快照过旧，已阻止升级，请刷新后重新预检");
+        }
+    }
+
+    private static boolean onlyUpgrades(Map<String, FeatureUpdate> updates) {
+        return updates.values().stream().allMatch(u -> u.upgradeType() == FeatureUpdate.UpgradeType.UPGRADE);
+    }
+
+    private static boolean hasErrors(List<FeatureResult> results) {
+        return results.stream().anyMatch(r -> r.error() != null);
+    }
+
+    private FeatureReport readBackFeatures(Admin admin, FeatureMetadata before, List<FeatureResult> results,
+                                           boolean submitted, FeatureValidationRequest candidate) {
+        FeatureMetadata after;
+        try {
+            after = featureMetadata(admin);
+        } catch (KafkaException ex) {
+            if (Thread.currentThread().isInterrupted()) throw ex;
+            return new FeatureReport(results, null, null, reason(ex), null, submitted);
+        }
+        if (after.finalizedFeaturesEpoch().isEmpty()) {
+            return new FeatureReport(results, null, null, "回读时 Kafka 未报告特性 Epoch", null, submitted);
+        }
+        // 两次 describeFeatures 可能由不同 Broker 响应。Epoch 可随其他元数据推进，但不能用旧快照确认结果。
+        if (after.finalizedFeaturesEpoch().get() < before.finalizedFeaturesEpoch().orElseThrow()) {
+            return new FeatureReport(results, null, null, "回读的特性 Epoch 早于操作前，请等待元数据同步", null, submitted);
+        }
+        var original = before.finalizedFeatures();
+        var current = after.finalizedFeatures();
+        var changed = new TreeSet<>(original.keySet());
+        changed.addAll(current.keySet());
+        changed.removeIf(name -> Objects.equals(original.get(name), current.get(name)));
+        var plan = candidate != null && changed.isEmpty() ? prepareUpgrade(admin, candidate, after) : null;
+        return new FeatureReport(results, features(after), List.copyOf(changed), null, plan, submitted);
+    }
+
+    private static Map<String, FeatureUpdate> featureUpdates(List<FeatureTarget> targets, FeatureMetadata metadata) {
+        if (metadata.finalizedFeaturesEpoch().isEmpty()) {
+            throw new IllegalArgumentException("Kafka 未报告生效级别，无法判断升级或降级");
+        }
+        var supported = metadata.supportedFeatures();
+        var finalized = metadata.finalizedFeatures();
+        var updates = new LinkedHashMap<String, FeatureUpdate>();
+        for (var target : targets) {
+            if (target == null || target.name() == null || target.name().isBlank() || !supported.containsKey(target.name())) {
+                throw new IllegalArgumentException("特性不存在或响应节点未报告支持范围，请刷新后重新选择");
+            }
+            var name = target.name();
+            if (updates.containsKey(name)) {
+                throw new IllegalArgumentException(name + " 不能重复提交");
+            }
+            var range = supported.get(name);
+            var level = target.targetLevel();
+            int to = level != null && level.matches("[0-9]{1,5}") ? Integer.parseInt(level) : -1;
+            if (to < range.minVersion() || to > range.maxVersion()) {
+                throw new IllegalArgumentException(name + " 目标级别须为 " + range.minVersion() + " 至 " + range.maxVersion() + " 之间的整数");
+            }
+            var current = finalized.get(name);
+            if (!Objects.equals(target.finalizedMax(), current == null ? null : current.maxVersionLevel())) {
+                throw new IllegalArgumentException(name + " 生效级别已变化，请刷新后重新核对");
+            }
+            // 有生效快照但未列出的特性在 Controller 中按 0 处理。
+            short from = current == null ? 0 : current.maxVersionLevel();
+            if (from == to) {
+                throw new IllegalArgumentException(name + " 目标级别与当前相同");
+            }
+            updates.put(name, new FeatureUpdate((short) to, to > from
+                    ? FeatureUpdate.UpgradeType.UPGRADE : FeatureUpdate.UpgradeType.SAFE_DOWNGRADE));
+        }
+        return updates;
+    }
+
+    private List<FeatureResult> updateBatch(Admin admin, Map<String, FeatureUpdate> updates, FeatureStep step) {
+        boolean validateOnly = step != FeatureStep.UPGRADE;
+        var options = withTimeoutMs(new UpdateFeaturesOptions().validateOnly(validateOnly));
+        Map<String, KafkaFuture<Void>> futures;
+        try {
+            futures = admin.updateFeatures(updates, options).values();
+        } catch (KafkaException ex) {
+            if (Thread.currentThread().isInterrupted()) throw ex;
+            return updates.entrySet().stream().map(entry -> new FeatureResult(entry.getKey(),
+                    entry.getValue().maxVersionLevel(), featureError(ex, validateOnly))).toList();
+        }
+        return updates.entrySet().stream().map(entry -> {
+            var name = entry.getKey();
+            var future = futures.get(name);
+            String error = null;
+            try {
+                if (future == null) error = "Kafka 未返回操作结果";
+                else await(future);
+            } catch (KafkaException ex) {
+                if (Thread.currentThread().isInterrupted()) throw ex;
+                error = featureError(ex, validateOnly);
+            }
+            return new FeatureResult(name, entry.getValue().maxVersionLevel(), error);
+        }).toList();
+    }
+
+    private static String featureError(KafkaException ex, boolean validateOnly) {
+        if (ex instanceof InvalidUpdateVersionException) {
+            return ex.getMessage() == null || ex.getMessage().isBlank() ? "Kafka 拒绝目标级别" : ex.getMessage();
+        }
+        if (ex instanceof ClusterAuthorizationException) {
+            return (validateOnly ? "预检" : "升级") + "需要 Kafka 集群级 ALTER 权限";
+        }
+        return validateOnly ? reason(ex) : "升级结果未确认（" + reason(ex) + "），请先核对生效级别，勿重复提交";
     }
 
     @Override

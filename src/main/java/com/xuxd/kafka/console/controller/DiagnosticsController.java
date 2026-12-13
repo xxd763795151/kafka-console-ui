@@ -38,6 +38,29 @@ public class DiagnosticsController {
         return ResponseData.create().data(diagnostics.features()).success();
     }
 
+    @Permission("cluster:features:validate")
+    @PostMapping("/features/validate")
+    public ResponseData<DiagnosticsService.FeatureReport> validateFeatures(
+            @RequestBody DiagnosticsService.FeatureValidationRequest request) {
+        return ResponseData.create(DiagnosticsService.FeatureReport.class).data(diagnostics.validateFeatures(request)).success();
+    }
+
+    @Permission("cluster:features:upgrade")
+    @ControllerLog("升级集群特性级别")
+    @PostMapping("/features/upgrade")
+    public ResponseData<DiagnosticsService.FeatureReport> upgradeFeatures(
+            @RequestBody DiagnosticsService.FeatureUpgradeRequest request) {
+        return ResponseData.create(DiagnosticsService.FeatureReport.class).data(diagnostics.upgradeFeatures(request)).success();
+    }
+
+    @Permission("cluster:features:upgrade")
+    @GetMapping("/features/upgrade")
+    public ResponseData<DiagnosticsService.Features> verifyFeatureUpgrade(@RequestParam String connectionId,
+                                                                         @RequestParam String clusterId) {
+        return ResponseData.create(DiagnosticsService.Features.class)
+                .data(diagnostics.verifyFeatureUpgrade(connectionId, clusterId)).success();
+    }
+
     @GetMapping("/quorum")
     public ResponseData quorum() {
         return ResponseData.create().data(diagnostics.quorum()).success();

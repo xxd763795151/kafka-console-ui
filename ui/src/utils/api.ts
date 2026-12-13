@@ -169,6 +169,9 @@ export const KafkaTopicApi: Record<string, ApiConfig> = {
 
 export const DiagnosticsApi = {
   features: { url: '/diagnostics/features', method: 'get' },
+  validateFeatures: { url: '/diagnostics/features/validate', method: 'post' },
+  upgradeFeatures: { url: '/diagnostics/features/upgrade', method: 'post' },
+  verifyFeatureUpgrade: { url: '/diagnostics/features/upgrade', method: 'get' },
   quorum: { url: '/diagnostics/quorum', method: 'get' },
   brokerLogDirs: { url: '/diagnostics/broker-log-dirs', method: 'get' },
   transactions: { url: '/diagnostics/transactions', method: 'get' },

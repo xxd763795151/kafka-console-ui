@@ -34,7 +34,7 @@ import static org.mockito.Mockito.*;
 
 class DiagnosticsServiceTest {
     private final Admin admin = mock(Admin.class);
-    private final DiagnosticsService service = new DiagnosticsServiceImpl(new KafkaConfig()) {
+    private final DiagnosticsService service = new DiagnosticsServiceImpl(new KafkaConfig(), mock()) {
         @Override public <T> T withAdminClient(Function1<Admin, T> query) {
             return query.apply(admin);
         }
