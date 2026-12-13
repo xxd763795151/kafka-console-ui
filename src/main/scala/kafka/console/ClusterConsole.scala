@@ -3,11 +3,12 @@ package kafka.console
 import com.xuxd.kafka.console.beans.{BrokerNode, ClusterInfo}
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import org.apache.kafka.clients.NodeApiVersions
-import org.apache.kafka.clients.admin.DescribeClusterResult
+import org.apache.kafka.clients.admin.{Admin, DescribeClusterOptions, DescribeClusterResult}
 import org.apache.kafka.common.Node
+import org.apache.kafka.common.errors.UnsupportedVersionException
 
 import java.util.Collections
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.{ExecutionException, TimeUnit}
 import scala.jdk.CollectionConverters.{CollectionHasAsScala, SetHasAsJava, SetHasAsScala}
 
 /**
@@ -18,30 +19,58 @@ import scala.jdk.CollectionConverters.{CollectionHasAsScala, SetHasAsJava, SetHa
  * */
 class ClusterConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig) with Logging {
 
-    def clusterInfo(): ClusterInfo = {
+    def clusterInfo(): ClusterInfo = clusterInfo(includeFenced = false)
+
+    def clusterInfo(includeFenced: Boolean): ClusterInfo = {
         withAdminClientAndCatchError(admin => {
             val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-            val clusterResult: DescribeClusterResult = admin.describeCluster()
-            val clusterInfo = new ClusterInfo
-            clusterInfo.setClusterId(clusterResult.clusterId().get(timeoutMs, TimeUnit.MILLISECONDS))
-            val acls = clusterResult.authorizedOperations().get(timeoutMs, TimeUnit.MILLISECONDS)
-            if (acls != null) {
-                clusterInfo.setAuthorizedOperations(acls.asScala.map(_.toString).toSet[String].asJava)
+            if (includeFenced) {
+                try {
+                    fetchClusterInfo(admin, includeFenced = true, timeoutMs)
+                } catch {
+                    case ex: ExecutionException if ex.getCause.isInstanceOf[UnsupportedVersionException] =>
+                        log.info("DescribeCluster includeFencedBrokers is not supported by target cluster, falling back to online brokers.")
+                        fetchClusterInfo(admin, includeFenced = false, timeoutMs)
+                    case _: UnsupportedVersionException =>
+                        log.info("DescribeCluster includeFencedBrokers is not supported by target cluster, falling back to online brokers.")
+                        fetchClusterInfo(admin, includeFenced = false, timeoutMs)
+                }
             } else {
-                clusterInfo.setAuthorizedOperations(Collections.emptySet())
+                fetchClusterInfo(admin, includeFenced = false, timeoutMs)
             }
-            clusterInfo.setNodes(clusterResult.nodes().get(timeoutMs, TimeUnit.MILLISECONDS).asScala.map(BrokerNode.fromNode(_)).toSet[BrokerNode].asJava)
-            val id = clusterResult.controller().get(timeoutMs, TimeUnit.MILLISECONDS).id()
+        }, eh => {
+            log.error("get clusterInfo error.", eh)
+            new ClusterInfo
+        }).asInstanceOf[ClusterInfo]
+    }
+
+    private def fetchClusterInfo(admin: Admin, includeFenced: Boolean, timeoutMs: Int): ClusterInfo = {
+        val options = new DescribeClusterOptions().timeoutMs(timeoutMs)
+        if (includeFenced) {
+            options.includeFencedBrokers(true)
+        }
+        val clusterResult: DescribeClusterResult = admin.describeCluster(options)
+        val nodes = clusterResult.nodes().get(timeoutMs, TimeUnit.MILLISECONDS)
+        val clusterInfo = new ClusterInfo
+        clusterInfo.setClusterId(clusterResult.clusterId().get(timeoutMs, TimeUnit.MILLISECONDS))
+        clusterInfo.setFencedBrokersSupported(includeFenced)
+        val acls = clusterResult.authorizedOperations().get(timeoutMs, TimeUnit.MILLISECONDS)
+        if (acls != null) {
+            clusterInfo.setAuthorizedOperations(acls.asScala.map(_.toString).toSet[String].asJava)
+        } else {
+            clusterInfo.setAuthorizedOperations(Collections.emptySet())
+        }
+        clusterInfo.setNodes(nodes.asScala.map(BrokerNode.fromNode(_)).toSet[BrokerNode].asJava)
+        val controller = clusterResult.controller().get(timeoutMs, TimeUnit.MILLISECONDS)
+        if (controller != null) {
+            val id = controller.id()
             clusterInfo.getNodes.asScala.foreach(n => {
                 if (n.getId == id) {
                     n.setController(true)
                 }
             })
-            clusterInfo
-        }, eh => {
-            log.error("get clusterInfo error.", eh)
-            new ClusterInfo
-        }).asInstanceOf[ClusterInfo]
+        }
+        clusterInfo
     }
 
     def listBrokerVersionInfo(): java.util.HashMap[Node, NodeApiVersions] = {

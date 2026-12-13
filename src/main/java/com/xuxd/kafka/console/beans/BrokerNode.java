@@ -22,6 +22,8 @@ public class BrokerNode implements Comparable{
 
     private boolean isController;
 
+    private boolean fenced;
+
     public static BrokerNode fromNode(Node node) {
         BrokerNode brokerNode = new BrokerNode();
         brokerNode.setId(node.id());
@@ -29,6 +31,7 @@ public class BrokerNode implements Comparable{
         brokerNode.setHost(node.host());
         brokerNode.setPort(node.port());
         brokerNode.setRack(node.rack());
+        brokerNode.setFenced(node.isFenced());
 
         return brokerNode;
     }
@@ -81,7 +84,15 @@ public class BrokerNode implements Comparable{
         isController = controller;
     }
 
+    public boolean isFenced() {
+        return fenced;
+    }
+
+    public void setFenced(boolean fenced) {
+        this.fenced = fenced;
+    }
+
     @Override public int compareTo(Object o) {
-        return this.id - ((BrokerNode)o).id;
+        return Integer.compare(this.id, ((BrokerNode)o).id);
     }
 }

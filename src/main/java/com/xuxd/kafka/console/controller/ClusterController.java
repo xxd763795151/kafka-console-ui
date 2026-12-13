@@ -21,8 +21,8 @@ public class ClusterController {
     private ClusterService clusterService;
 
     @GetMapping
-    public Object getClusterInfo() {
-        return clusterService.getClusterInfo();
+    public Object getClusterInfo(@RequestParam(defaultValue = "false") boolean includeFenced) {
+        return clusterService.getClusterInfo(includeFenced);
     }
 
     @Permission({"op:cluster-switch", "user-manage:cluster-role:add"})

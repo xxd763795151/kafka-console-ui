@@ -56,7 +56,12 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData getClusterInfo() {
-        ClusterInfo clusterInfo = clusterConsole.clusterInfo();
+        return getClusterInfo(false);
+    }
+
+    @Override
+    public ResponseData getClusterInfo(boolean includeFenced) {
+        ClusterInfo clusterInfo = clusterConsole.clusterInfo(includeFenced);
         Set<BrokerNode> nodes = clusterInfo.getNodes();
         if (nodes == null) {
             log.error("集群节点信息为空，集群地址可能不正确或集群内没有活跃节点");

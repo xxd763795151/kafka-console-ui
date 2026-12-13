@@ -3,6 +3,7 @@ package com.xuxd.kafka.console.controller;
 import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
+import com.xuxd.kafka.console.service.BrokerAdminService;
 import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
 import com.xuxd.kafka.console.service.QuorumVoterService;
@@ -27,13 +28,16 @@ public class DiagnosticsController {
     private final ControllerApiVersionsService controllerApiVersions;
     private final TransactionService transactions;
     private final QuorumVoterService quorumVoters;
+    private final BrokerAdminService brokerAdmin;
 
     public DiagnosticsController(DiagnosticsService diagnostics, ControllerApiVersionsService controllerApiVersions,
-                                 TransactionService transactions, QuorumVoterService quorumVoters) {
+                                 TransactionService transactions, QuorumVoterService quorumVoters,
+                                 BrokerAdminService brokerAdmin) {
         this.diagnostics = diagnostics;
         this.controllerApiVersions = controllerApiVersions;
         this.transactions = transactions;
         this.quorumVoters = quorumVoters;
+        this.brokerAdmin = brokerAdmin;
     }
 
     @GetMapping("/features")
@@ -109,6 +113,31 @@ public class DiagnosticsController {
                                                                 @RequestParam String clusterId) {
         return ResponseData.create(DiagnosticsService.Quorum.class)
                 .data(quorumVoters.verifyQuorum(connectionId, clusterId)).success();
+    }
+
+    @Permission("cluster:broker:unregister")
+    @PostMapping("/brokers/unregister/preview")
+    public ResponseData<BrokerAdminService.UnregisterBrokerPlan> previewUnregisterBroker(
+            @RequestBody BrokerAdminService.UnregisterBrokerPreviewRequest request) {
+        return ResponseData.create(BrokerAdminService.UnregisterBrokerPlan.class)
+                .data(brokerAdmin.previewUnregisterBroker(request)).success();
+    }
+
+    @Permission("cluster:broker:unregister")
+    @ControllerLog("注销退役 Broker")
+    @PostMapping("/brokers/unregister")
+    public ResponseData<BrokerAdminService.UnregisterBrokerReport> unregisterBroker(
+            @RequestBody BrokerAdminService.UnregisterBrokerRequest request) {
+        return ResponseData.create(BrokerAdminService.UnregisterBrokerReport.class)
+                .data(brokerAdmin.unregisterBroker(request)).success();
+    }
+
+    @Permission("cluster:broker:unregister")
+    @GetMapping("/brokers/verify")
+    public ResponseData<BrokerAdminService.BrokerSnapshot> verifyBrokers(@RequestParam String connectionId,
+                                                                         @RequestParam String clusterId) {
+        return ResponseData.create(BrokerAdminService.BrokerSnapshot.class)
+                .data(brokerAdmin.verifyBrokers(connectionId, clusterId)).success();
     }
 
     @Permission("cluster:log-dirs")
