@@ -35,7 +35,11 @@
       <section class="cluster-panel" aria-labelledby="quorum-heading">
         <header class="panel-heading">
           <h2 id="quorum-heading"><ApartmentOutlined aria-hidden="true" />KRaft 元数据仲裁</h2>
-          <a-button size="small" aria-label="刷新元数据仲裁" :loading="loadingQuorum" @click="reloadQuorum">刷新</a-button>
+          <a-space>
+            <a-button v-action:cluster:quorum:add-voter size="small" :disabled="!quorum"
+              @click="addingVoter = true">增加 Voter</a-button>
+            <a-button size="small" aria-label="刷新元数据仲裁" :loading="loadingQuorum" @click="reloadQuorum">刷新</a-button>
+          </a-space>
         </header>
         <a-alert v-if="quorumError" type="warning" :message="quorumError" />
         <a-spin v-else :spinning="loadingQuorum">
@@ -44,13 +48,21 @@
             <div><dt>Leader Epoch</dt><dd>{{ quorum.leaderEpoch }}</dd></div>
             <div><dt>高水位</dt><dd>{{ quorum.highWatermark }}</dd></div>
           </dl>
-          <a-table size="small" row-key="id" :pagination="false" :scroll="{ x: 550 }"
+          <a-table size="small" :row-key="replicaRowKey" :pagination="false" :scroll="{ x: 1060 }"
             :data-source="quorum?.replicas ?? []" :columns="replicaColumns">
-            <template #bodyCell="{ column, text }">
-              <template v-if="column.key === 'lastFetch' || column.key === 'lastCaughtUp'">{{ text == null ? '—' : new Date(text).toLocaleString() }}</template>
+            <template #bodyCell="{ column, text, record }">
+              <code v-if="column.key === 'directoryId' && text" class="mono-cell">{{ text }}</code>
+              <template v-else-if="column.key === 'directoryId'">—</template>
+              <div v-else-if="column.key === 'endpoints' && record.endpoints?.length" class="endpoint-cells">
+                <code v-for="ep in record.endpoints" :key="ep" class="mono-cell">{{ ep }}</code>
+              </div>
+              <template v-else-if="column.key === 'endpoints'">—</template>
+              <template v-else-if="column.key === 'lastFetch' || column.key === 'lastCaughtUp'">{{ text == null ? '—' : new Date(text).toLocaleString() }}</template>
             </template>
           </a-table>
         </a-spin>
+        <AddRaftVoter v-if="addingVoter && quorum" :quorum="quorum" :features="features" :connection-id="connectionId"
+          :cluster-name="clusterName" @close="addingVoter = false" @readback="quorum = $event" />
       </section>
 
       <a-collapse class="api-panel" expand-icon-position="end">
@@ -71,25 +83,33 @@ import { DiagnosticsApi } from '@/utils/api';
 import { ApartmentOutlined, ApiOutlined, SlidersOutlined } from '@ant-design/icons-vue';
 import { useDiagnostic } from '@/utils/use-diagnostic';
 import { getClusterInfo } from '@/utils/local-cache';
+import AddRaftVoter from './AddRaftVoter.vue';
 import ControllerApiVersions from './ControllerApiVersions.vue';
 import FeatureValidation from './FeatureValidation.vue';
 import { range, type Features } from './features';
+import type { Quorum, QuorumReplica } from './quorum';
 
-interface Quorum { leaderId: number; leaderEpoch: string; highWatermark: string; replicas: { id: number; role: string; logEndOffset: string; lastFetch: number | null; lastCaughtUp: number | null }[] }
 const { id, clusterName } = getClusterInfo() ?? {};
 const connectionId = String(id ?? '');
 const validating = ref(false);
+const addingVoter = ref(false);
 const { data: features, loading: loadingFeatures, error: featureError, refresh: reloadFeatures } =
   useDiagnostic<Features>(DiagnosticsApi.features);
 const { data: quorum, loading: loadingQuorum, error: quorumError, refresh: reloadQuorum } = useDiagnostic<Quorum>(DiagnosticsApi.quorum);
+const replicaRowKey = (record: QuorumReplica) => `${record.role}-${record.id}-${record.directoryId ?? ''}`;
 const featureColumns = [
   { title: '特性', dataIndex: 'name', width: '51%' },
   { title: '集群生效级别', key: 'finalized', width: '21%' },
   { title: '响应节点支持级别', key: 'supported' },
 ];
 const replicaColumns = [
-  { title: '节点 ID', dataIndex: 'id' }, { title: '角色', dataIndex: 'role' }, { title: '日志末端位点', dataIndex: 'logEndOffset' },
-  { title: '最近拉取', key: 'lastFetch', dataIndex: 'lastFetch' }, { title: '最近追平', key: 'lastCaughtUp', dataIndex: 'lastCaughtUp' },
+  { title: '节点 ID', dataIndex: 'id', width: 74 },
+  { title: '角色', dataIndex: 'role', width: 84 },
+  { title: '目录 ID', key: 'directoryId', dataIndex: 'directoryId', width: 216 },
+  { title: '监听地址', key: 'endpoints', dataIndex: 'endpoints', width: 256 },
+  { title: '日志末端位点', dataIndex: 'logEndOffset', width: 112 },
+  { title: '最近拉取', key: 'lastFetch', dataIndex: 'lastFetch', width: 160 },
+  { title: '最近追平', key: 'lastCaughtUp', dataIndex: 'lastCaughtUp', width: 160 },
 ];
 </script>
 <style scoped>
@@ -108,6 +128,15 @@ const replicaColumns = [
 .feature-name {
   font: 13px ui-monospace, Consolas, monospace;
   overflow-wrap: anywhere;
+}
+.mono-cell {
+  font: 13px ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+}
+.endpoint-cells {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .metrics {
   display: flex;

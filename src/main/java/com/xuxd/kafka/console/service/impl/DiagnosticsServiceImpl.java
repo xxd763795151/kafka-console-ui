@@ -287,18 +287,8 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
 
     @Override
     public Quorum quorum() {
-        return withAdminClient(admin -> {
-            var q = await(admin.describeMetadataQuorum(withTimeoutMs(new DescribeMetadataQuorumOptions())).quorumInfo());
-            var replicas = Stream.concat(q.voters().stream().map(r -> replica(r, "Voter")),
-                    q.observers().stream().map(r -> replica(r, "Observer"))).toList();
-            return new Quorum(q.leaderId(), Long.toString(q.leaderEpoch()), Long.toString(q.highWatermark()), replicas);
-        });
-    }
-
-    private static Replica replica(QuorumInfo.ReplicaState replica, String role) {
-        return new Replica(replica.replicaId(), role, Long.toString(replica.logEndOffset()),
-                replica.lastFetchTimestamp().stream().boxed().findFirst().orElse(null),
-                replica.lastCaughtUpTimestamp().stream().boxed().findFirst().orElse(null));
+        return withAdminClient(admin -> Quorum.from(
+                await(admin.describeMetadataQuorum(withTimeoutMs(new DescribeMetadataQuorumOptions())).quorumInfo())));
     }
 
     @Override

@@ -5,6 +5,7 @@ import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
+import com.xuxd.kafka.console.service.QuorumVoterService;
 import com.xuxd.kafka.console.service.TransactionService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.kafka.common.GroupState;
@@ -25,12 +26,14 @@ public class DiagnosticsController {
     private final DiagnosticsService diagnostics;
     private final ControllerApiVersionsService controllerApiVersions;
     private final TransactionService transactions;
+    private final QuorumVoterService quorumVoters;
 
     public DiagnosticsController(DiagnosticsService diagnostics, ControllerApiVersionsService controllerApiVersions,
-                                 TransactionService transactions) {
+                                 TransactionService transactions, QuorumVoterService quorumVoters) {
         this.diagnostics = diagnostics;
         this.controllerApiVersions = controllerApiVersions;
         this.transactions = transactions;
+        this.quorumVoters = quorumVoters;
     }
 
     @GetMapping("/features")
@@ -64,6 +67,31 @@ public class DiagnosticsController {
     @GetMapping("/quorum")
     public ResponseData quorum() {
         return ResponseData.create().data(diagnostics.quorum()).success();
+    }
+
+    @Permission("cluster:quorum:add-voter")
+    @PostMapping("/quorum/voters/preview")
+    public ResponseData<QuorumVoterService.AddVoterPlan> previewAddVoter(
+            @RequestBody QuorumVoterService.AddVoterPreviewRequest request) {
+        return ResponseData.create(QuorumVoterService.AddVoterPlan.class)
+                .data(quorumVoters.previewAddVoter(request)).success();
+    }
+
+    @Permission("cluster:quorum:add-voter")
+    @ControllerLog("动态仲裁增加 Voter")
+    @PostMapping("/quorum/voters")
+    public ResponseData<QuorumVoterService.AddVoterReport> addVoter(
+            @RequestBody QuorumVoterService.AddVoterRequest request) {
+        return ResponseData.create(QuorumVoterService.AddVoterReport.class)
+                .data(quorumVoters.addVoter(request)).success();
+    }
+
+    @Permission("cluster:quorum:add-voter")
+    @GetMapping("/quorum/verify")
+    public ResponseData<DiagnosticsService.Quorum> verifyQuorum(@RequestParam String connectionId,
+                                                                @RequestParam String clusterId) {
+        return ResponseData.create(DiagnosticsService.Quorum.class)
+                .data(quorumVoters.verifyQuorum(connectionId, clusterId)).success();
     }
 
     @Permission("cluster:log-dirs")
