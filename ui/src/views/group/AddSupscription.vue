@@ -2,8 +2,7 @@
   <a-modal
     title="新增订阅关系"
     v-model:open="show"
-    :width="800"
-    :mask="false"
+    width="min(720px, 92vw)"
     :destroyOnClose="true"
     :footer="null"
     :maskClosable="false"
@@ -26,6 +25,14 @@
               v-model:value="formState.groupId"
               placeholder="groupId"
             />
+          </a-form-item>
+          <a-form-item label="组类型" name="groupType">
+            <a-select v-model:value="formState.groupType">
+              <a-select-option value="">沿用集群配置</a-select-option>
+              <a-select-option value="Classic">Classic</a-select-option>
+              <a-select-option value="Consumer">Consumer</a-select-option>
+              <a-select-option value="Streams" disabled>Streams（由应用拓扑定义）</a-select-option>
+            </a-select>
           </a-form-item>
           <a-form-item
             label="topic"
@@ -76,6 +83,7 @@ export default defineComponent({
   setup() {
     const formState = reactive({
       groupId: '',
+      groupType: '',
       topic: undefined as string | undefined,
     });
     return {
@@ -94,6 +102,9 @@ export default defineComponent({
     visible(v: boolean) {
       this.show = v;
       if (this.show) {
+        this.formState.groupId = '';
+        this.formState.groupType = '';
+        this.formState.topic = undefined;
         this.getTopicNameList();
       }
     },
@@ -103,38 +114,52 @@ export default defineComponent({
       request({
         url: KafkaTopicApi.getTopicNameList.url,
         method: KafkaTopicApi.getTopicNameList.method,
-      }).then((res: any) => {
-        if (res.code == 0) {
-          this.topicList = res.data;
-        } else {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        }
-      });
+      })
+        .then((res: any) => {
+          if (res.code == 0) {
+            this.topicList = res.data;
+          } else {
+            notification.error({
+              message: 'error',
+              description: res.msg,
+            });
+          }
+        })
+        .catch(() => {
+          // The request interceptor reports HTTP and network errors.
+        });
     },
     async handleSubmit(values: Record<string, any>) {
       this.loading = true;
       request({
         url: KafkaConsumerApi.addSubscription.url,
         method: KafkaConsumerApi.addSubscription.method,
-        data: values,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code == 0) {
-          this.$message.success(res.msg);
-          this.$emit('closeAddSubscriptionDialog', { refresh: true });
-        } else {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        }
-      });
+        data: { ...values, groupType: values.groupType || undefined },
+      })
+        .then((res: any) => {
+          if (res.code == 0) {
+            this.$message.success(res.msg);
+            this.formState.groupId = '';
+            this.formState.topic = undefined;
+            this.$emit('closeAddSubscriptionDialog', { refresh: true });
+          } else {
+            notification.error({
+              message: 'error',
+              description: res.msg,
+            });
+          }
+        })
+        .catch(() => {
+          // The request interceptor reports HTTP and network errors.
+        })
+        .finally(() => {
+          this.loading = false;
+        });
     },
     handleCancel() {
       this.data = [];
+      this.formState.groupId = '';
+      this.formState.topic = undefined;
       this.$emit('update:visible', false);
       this.$emit('closeAddSubscriptionDialog', { refresh: false });
     },

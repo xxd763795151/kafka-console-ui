@@ -7,7 +7,7 @@
           key="1"
           tab="根据时间查询消息"
         >
-          <SearchByTime :topic-list="topicList"></SearchByTime>
+          <SearchByTime :key="$route.fullPath" :topic-list="topicList"></SearchByTime>
         </a-tab-pane>
         <a-tab-pane
           key="2"

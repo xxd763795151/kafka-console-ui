@@ -1,6 +1,5 @@
 package com.xuxd.kafka.console.service.impl;
 
-import com.google.gson.Gson;
 import com.xuxd.kafka.console.beans.ReplicaAssignment;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.enums.TopicThrottleSwitch;
@@ -8,7 +7,6 @@ import com.xuxd.kafka.console.beans.enums.TopicType;
 import com.xuxd.kafka.console.beans.vo.TopicDescriptionVO;
 import com.xuxd.kafka.console.beans.vo.TopicPartitionVO;
 import com.xuxd.kafka.console.service.TopicService;
-import com.xuxd.kafka.console.utils.GsonUtil;
 import kafka.console.MessageConsole;
 import kafka.console.TopicConsole;
 import lombok.extern.slf4j.Slf4j;
@@ -16,9 +14,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.admin.NewPartitions;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.admin.TopicDescription;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.TopicPartitionInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import scala.Tuple2;
@@ -42,8 +38,6 @@ public class TopicServiceImpl implements TopicService {
 
     @Autowired
     private MessageConsole messageConsole;
-
-    private Gson gson = GsonUtil.INSTANCE.get();
 
     @Override public ResponseData getTopicNameList(boolean internal) {
         return ResponseData.create().data(topicConsole.getTopicNameList(internal)).success();
@@ -91,55 +85,44 @@ public class TopicServiceImpl implements TopicService {
         if (list.isEmpty()) {
             return ResponseData.create().success();
         }
-        TopicDescription topicDescription = list.get(0);
-        List<TopicPartitionInfo> topicPartitionInfos = topicDescription.partitions();
-        List<TopicPartitionVO> voList = topicPartitionInfos.stream().map(TopicPartitionVO::from).collect(Collectors.toList());
-        List<TopicPartition> partitions = topicPartitionInfos.stream().map(p -> new TopicPartition(topic, p.partition())).collect(Collectors.toList());
+        List<TopicPartitionVO> rows = list.get(0).partitions().stream().map(TopicPartitionVO::from).toList();
+        loadPartitionOffsets(topic, rows);
+        return ResponseData.create().data(rows).success();
+    }
 
-        Tuple2<Map<TopicPartition, Object>, Map<TopicPartition, Object>> mapTuple2 = topicConsole.getTopicOffset(topic, partitions);
-        Map<Integer, Long> beginTable = new HashMap<>(), endTable = new HashMap<>();
-
-        mapTuple2._1().forEach((k, v) -> {
-            beginTable.put(k.partition(), (Long) v);
-        });
-        mapTuple2._2().forEach((k, v) -> {
-            endTable.put(k.partition(), (Long) v);
-        });
-        // computer the valid time range.
-        Map<TopicPartition, Object> beginOffsetTable = new HashMap<>();
-        Map<TopicPartition, Object> endOffsetTable = new HashMap<>();
-        Map<Integer, TopicPartition> partitionCache = new HashMap<>();
-
-        for (TopicPartitionVO partitionVO : voList) {
-            long begin = beginTable.get(partitionVO.getPartition());
-            long end = endTable.get(partitionVO.getPartition());
-            partitionVO.setBeginOffset(begin);
-            partitionVO.setEndOffset(end);
-            partitionVO.setDiff(end - begin);
-
-            if (begin != end) {
-                TopicPartition partition = new TopicPartition(topic, partitionVO.getPartition());
-                partitionCache.put(partitionVO.getPartition(), partition);
-                beginOffsetTable.put(partition, begin);
-                endOffsetTable.put(partition, end - 1); // end must < endOff
-            } else {
-                partitionVO.setBeginTime(-1L);
-                partitionVO.setEndTime(-1L);
+    private void loadPartitionOffsets(String topic, List<TopicPartitionVO> rows) {
+        // A leaderless partition still has useful replica metadata, but cannot serve offset requests.
+        Map<TopicPartition, TopicPartitionVO> online = new LinkedHashMap<>();
+        for (var row : rows) {
+            if (row.getLeader() != null) {
+                online.put(new TopicPartition(topic, row.getPartition()), row);
             }
         }
-
-        Map<TopicPartition, ConsumerRecord<byte[], byte[]>> beginRecordMap = messageConsole.searchBy(beginOffsetTable);
-        Map<TopicPartition, ConsumerRecord<byte[], byte[]>> endRecordMap = messageConsole.searchBy(endOffsetTable);
-
-        for (TopicPartitionVO partitionVO : voList) {
-            if (partitionVO.getBeginTime() != -1L) {
-                TopicPartition partition = partitionCache.get(partitionVO.getPartition());
-                partitionVO.setBeginTime(beginRecordMap.containsKey(partition) ? beginRecordMap.get(partition).timestamp() : -1L);
-                partitionVO.setEndTime(endRecordMap.containsKey(partition) ? endRecordMap.get(partition).timestamp() : -1L);
-            }
+        if (online.isEmpty()) {
+            return;
         }
 
-        return ResponseData.create().data(voList).success();
+        var offsets = topicConsole.getTopicOffset(topic, new ArrayList<>(online.keySet()));
+        Map<TopicPartition, Object> first = new HashMap<>();
+        Map<TopicPartition, Object> last = new HashMap<>();
+        online.forEach((partition, row) -> {
+            Long begin = (Long) offsets._1().get(partition);
+            Long end = (Long) offsets._2().get(partition);
+            row.setBeginOffset(begin);
+            row.setEndOffset(end);
+            if (begin != null && end != null) {
+                row.setDiff(end - begin);
+                if (end > begin) {
+                    first.put(partition, begin);
+                    last.put(partition, end - 1);
+                }
+            }
+        });
+
+        if (!first.isEmpty()) {
+            messageConsole.searchBy(first).forEach((partition, record) -> online.get(partition).setBeginTime(record.timestamp()));
+            messageConsole.searchBy(last).forEach((partition, record) -> online.get(partition).setEndTime(record.timestamp()));
+        }
     }
 
     @Override public ResponseData createTopic(NewTopic topic) {
@@ -165,14 +148,16 @@ public class TopicServiceImpl implements TopicService {
     }
 
     @Override public ResponseData getCurrentReplicaAssignment(String topic) {
-        Tuple2<Object, String> tuple2 = topicConsole.getCurrentReplicaAssignmentJson(topic);
-        boolean success = (boolean) tuple2._1();
-
-        return success ? ResponseData.create().data(gson.fromJson(tuple2._2(), ReplicaAssignment.class)).success() : ResponseData.create().failed(tuple2._2());
+        try {
+            return ResponseData.create().data(topicConsole.currentReplicaAssignment(topic)).success();
+        } catch (Exception e) {
+            log.error("Failed to read replica assignment for {}", topic, e);
+            return ResponseData.create().failed(e.getMessage());
+        }
     }
 
     @Override public ResponseData updateReplicaAssignment(ReplicaAssignment assignment) {
-        Tuple2<Object, String> tuple2 = topicConsole.updateReplicas(gson.toJson(assignment), assignment.getInterBrokerThrottle());
+        Tuple2<Object, String> tuple2 = topicConsole.updateReplicas(assignment);
         boolean success = (boolean) tuple2._1();
         return success ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
     }

@@ -28,16 +28,18 @@ v1.0.6版本之前，如果kafka集群启用了ACL，但是控制台没看到Acl
 ![功能特性](./document/img/功能特性.png)
 
 ## 安装包下载
-点击下载(v1.2.0版本)：[kafka-console-ui.zip](https://github.com/xxd763795151/kafka-console-ui/releases/download/v1.2.0/kafka-console-ui-1.2.0.zip)  
+点击下载(v1.3.0版本)：[kafka-console-ui.zip](https://github.com/xxd763795151/kafka-console-ui/releases/download/v1.3.0/kafka-console-ui-1.3.0.zip)  
 
 如果安装包下载的比较慢，可以查看下面的源码打包说明，把代码下载下来，本地快速打包.  
 
-github下载慢也可以试试从gitee下载，点击下载[gitee来源kafka-console-ui.zip](https://gitee.com/xiaodong_xu/kafka-console-ui/releases/download/v1.2.0/kafka-console-ui-1.2.0.zip)
+github下载慢也可以试试从gitee下载，点击下载[gitee来源kafka-console-ui.zip](https://gitee.com/xiaodong_xu/kafka-console-ui/releases/download/v1.3.0/kafka-console-ui-1.3.0.zip)
 
 ## 快速使用
+> **使用 Windows 原生 Kafka Broker 时，请避免在重要集群上删除 Topic。** 在 Windows 11 的 Kafka 4.4.0 单节点测试中，管理台和 Kafka 命令行均收到删除成功的答复，随后 Broker 重命名分区目录失败并退出。该风险与 Broker 的运行环境有关。详见[发行包回归记录](./document/develop/Kafka-4.4.0升级计划与进度.md#130-发布前回归)。
+
 ### Windows
 1. 解压缩zip安装包  
-2. 确保已安装JDK 17或更高版本  
+2. 安装 JDK 17 或更高版本，将 `JAVA_HOME` 指向 JDK 安装目录。
 3. 进入bin目录, 双击执行`start.bat`启动; 如果使用PowerShell, 也可以选择运行`start.ps1`启动
 4. 停止：直接关闭启动的命令行窗口即可
 
@@ -75,7 +77,7 @@ sh bin/shutdown.sh
 * JDK版本：最低要求 JDK 17
 * Node版本：最低要求 Node v24.13.0
 * Spring Boot版本：4.1.0
-* Kafka版本：当前使用的kafka 3.5.0
+* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。已测功能和 Windows 联调限制见[升级计划与回归记录](./document/develop/Kafka-4.4.0升级计划与进度.md)。
 * 前端技术栈：Vue 3 + TypeScript + Vite + Ant Design Vue 4.x
 ## 监控
 仅提供运维管理功能，监控、告警需要配合其它组件，如有需要，建议请查看：https://blog.csdn.net/x763795151/article/details/119705372
@@ -90,9 +92,9 @@ sh bin/shutdown.sh
 1.0.7版本及之前，主分支不支持登录认证，感谢@dongyinuo 同学开发了一版支持登录认证，及相关的按钮权限（主要有两个角色：管理员和普通开发人员）。  
 在分支：feature/dongyinuo/20220501/devops 上。  
 如果有需要使用管理台登录认证的，可以切换到这个分支上进行打包，打包方式看 源码打包 说明。  
-默认登录账户：admin/kafka-console-ui521
+该旧分支的默认登录账户为 `admin/kafka-console-ui521`。
 
-目前最新版本主分支已增加登录认证、用户、角色等权限配置，如需开启登录认证，修改配置文件config/application.yml: auth.enable=true(默认 false)，如下：
+1.3.0 发行包默认开启登录认证。`config/application.yml` 中的默认配置如下。
 ```yaml
 # 权限认证设置，设置为true，需要先登录才能访问
 auth:
@@ -100,7 +102,8 @@ auth:
   # 登录用户token的过期时间，单位：小时
   expire-hours: 24
 ```
-默认有两个登录用户：super-admin/123456，admin/123456，登录成功后在个人设置修改密码。super-admin和admin的唯一区别是super-admin可以增加删除用户，admin不能。如果觉得不合适，请在用户菜单下删除相关用户或角色自行创建合适的角色或用户。
+新建数据库的两个初始账号为 `super-admin` 和 `admin`，初始密码均为 `123456`。首次使用请分别登录并在个人设置中修改密码。普通管理员默认无权增删用户、升级集群特性、增减 Voter、注销 Broker 或 Controller。升级已有数据库时，`auth.reload-permission=true` 会重新加载权限定义，已有角色需在角色管理中按需分配新权限。
+
 注意：不开启登录认证，页面不显示用户菜单，正常现象。
 
 

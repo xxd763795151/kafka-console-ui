@@ -3,19 +3,29 @@ package com.xuxd.kafka.console.controller;
 import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.AclEntry;
+import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
+import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.DeleteAclDTO;
+import com.xuxd.kafka.console.beans.dto.ExpireDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
 import com.xuxd.kafka.console.beans.dto.QueryAclDTO;
+import com.xuxd.kafka.console.beans.dto.RenewDelegationTokenDTO;
+import com.xuxd.kafka.console.beans.vo.CreatedDelegationTokenVO;
+import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.service.AclService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * kafka-console-ui.
@@ -29,6 +39,32 @@ public class AclAuthController {
 
     @Autowired
     private AclService aclService;
+
+    @Permission("acl:delegation-token")
+    @GetMapping("/delegation-tokens")
+    public ResponseEntity<ResponseData<List<DelegationTokenVO>>> getDelegationTokens() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.getDelegationTokens());
+    }
+
+    // 响应含一次性展示的 HMAC，不使用会记录响应内容的 @ControllerLog。
+    @Permission("acl:delegation-token:create")
+    @PostMapping("/delegation-tokens")
+    public ResponseEntity<ResponseData<CreatedDelegationTokenVO>> createDelegationToken(
+            @RequestBody CreateDelegationTokenDTO request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.createDelegationToken(request));
+    }
+
+    @Permission("acl:delegation-token:renew")
+    @PostMapping("/delegation-tokens/renew")
+    public ResponseEntity<ResponseData<Long>> renewDelegationToken(@RequestBody RenewDelegationTokenDTO request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.renewDelegationToken(request));
+    }
+
+    @Permission("acl:delegation-token:expire")
+    @PostMapping("/delegation-tokens/expire")
+    public ResponseEntity<ResponseData<Long>> expireDelegationToken(@RequestBody ExpireDelegationTokenDTO request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.expireDelegationToken(request));
+    }
 
     @Permission({"acl:authority:detail", "acl:sasl-scram:detail"})
     @PostMapping("/detail")
@@ -45,6 +81,14 @@ public class AclAuthController {
     @PostMapping("/list")
     public Object getAclList(@RequestBody QueryAclDTO param) {
         return aclService.getAclList(param.toEntry());
+    }
+
+    public record HostRequest(String host) {}
+
+    @Permission({"acl:authority:add-principal", "acl:authority:add", "acl:sasl-scram:add-auth"})
+    @PostMapping("/validate-host")
+    public Object validateHost(@RequestBody HostRequest request) {
+        return aclService.validateHost(request.host());
     }
 
     @ControllerLog("增加Acl")

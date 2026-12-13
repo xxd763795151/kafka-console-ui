@@ -69,7 +69,7 @@ public class QueryMessageDTO {
             queryMessage.setHeaderKey(headerKey.trim());
         }
         if (StringUtils.isNotBlank(headerValue)) {
-            queryMessage.setHeaderValue(headerValue.trim());
+            queryMessage.setHeaderValue("__dlq.errors.group".equals(queryMessage.getHeaderKey()) ? headerValue : headerValue.trim());
         }
         queryMessage.setFilterNumber(filterNumber);
 

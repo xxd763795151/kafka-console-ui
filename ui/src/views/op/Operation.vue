@@ -328,7 +328,9 @@ export default defineComponent({
     const handleFileChange = (event: Event) => {
       const target = event.target as HTMLInputElement;
       const file = target.files?.[0];
-      if (!file) return;
+      if (!file) {
+        return;
+      }
 
       if (!file.name.toLowerCase().endsWith(".json")) {
         message.error("请选择JSON文件");

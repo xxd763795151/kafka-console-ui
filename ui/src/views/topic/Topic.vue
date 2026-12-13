@@ -9,7 +9,7 @@
             @submit="handleSearch"
           >
             <a-row :gutter="24">
-              <a-col :span="8">
+              <a-col :xs="24" :sm="8">
                 <a-form-item label="topic">
                   <a-input
                     placeholder="topic"
@@ -19,7 +19,7 @@
                   />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+              <a-col :xs="24" :sm="8">
                 <a-form-item label="类型">
                   <a-select
                     class="type-select"
@@ -36,7 +36,7 @@
                 </a-form-item>
               </a-col>
 
-              <a-col :span="8" :style="{ textAlign: 'right' }">
+              <a-col :xs="24" :sm="8" :style="{ textAlign: 'right' }">
                 <a-form-item>
                   <a-button
                     type="primary"
@@ -83,6 +83,7 @@
         <a-table
           :columns="columns"
           :data-source="filteredData"
+          :scroll="{ x: 1220 }"
           :row-selection="{
             selectedRowKeys: selectedRowKeys,
             onChange: onSelectChange,
@@ -178,8 +179,9 @@
           </template>
         </a-table>
         <PartitionInfo
+          v-if="showPartitionInfo"
+          :key="selectDetail.resourceName"
           :topic="selectDetail.resourceName"
-          :open="showPartitionInfo"
           @closePartitionInfoDialog="closePartitionInfoDialog"
         ></PartitionInfo>
         <CreateTopic
@@ -538,6 +540,7 @@ export default defineComponent({
 
 .input-w {
   width: 400px;
+  max-width: 100%;
 }
 
 .operation-row-button {
@@ -552,6 +555,7 @@ export default defineComponent({
 
 .type-select {
   width: 200px !important;
+  max-width: 100%;
 }
 
 .btn-left {

@@ -4,6 +4,14 @@ export interface ApiConfig {
 }
 
 export const KafkaAclApi: Record<string, ApiConfig> = {
+  delegationTokens: { url: '/acl/delegation-tokens', method: 'get' },
+  createDelegationToken: { url: '/acl/delegation-tokens', method: 'post' },
+  renewDelegationToken: { url: '/acl/delegation-tokens/renew', method: 'post' },
+  expireDelegationToken: { url: '/acl/delegation-tokens/expire', method: 'post' },
+  validateHost: {
+    url: '/acl/validate-host',
+    method: 'post',
+  },
   addKafkaUser: {
     url: '/user',
     method: 'post',
@@ -67,6 +75,9 @@ export const KafkaAclApi: Record<string, ApiConfig> = {
 };
 
 export const KafkaConfigApi: Record<string, ApiConfig> = {
+  clientMetrics: { url: '/config/client-metrics', method: 'get' },
+  saveClientMetrics: { url: '/config/client-metrics', method: 'post' },
+  deleteClientMetrics: { url: '/config/client-metrics', method: 'delete' },
   getConfig: {
     url: '/config/console',
     method: 'get',
@@ -101,6 +112,10 @@ export const KafkaConfigApi: Record<string, ApiConfig> = {
   },
   setTopicConfig: {
     url: '/config/topic',
+    method: 'post',
+  },
+  setRemoteCopyLag: {
+    url: '/config/topic/remote-copy-lag',
     method: 'post',
   },
   deleteTopicConfig: {
@@ -152,7 +167,64 @@ export const KafkaTopicApi: Record<string, ApiConfig> = {
   },
 };
 
+export const DiagnosticsApi = {
+  features: { url: '/diagnostics/features', method: 'get' },
+  validateFeatures: { url: '/diagnostics/features/validate', method: 'post' },
+  upgradeFeatures: { url: '/diagnostics/features/upgrade', method: 'post' },
+  verifyFeatureUpgrade: { url: '/diagnostics/features/upgrade', method: 'get' },
+  quorum: { url: '/diagnostics/quorum', method: 'get' },
+  previewAddVoter: { url: '/diagnostics/quorum/voters/preview', method: 'post' },
+  addVoter: { url: '/diagnostics/quorum/voters', method: 'post' },
+  previewRemoveVoter: { url: '/diagnostics/quorum/voters/remove/preview', method: 'post' },
+  removeVoter: { url: '/diagnostics/quorum/voters/remove', method: 'post' },
+  verifyQuorum: { url: '/diagnostics/quorum/verify', method: 'get' },
+  previewUnregisterBroker: { url: '/diagnostics/brokers/unregister/preview', method: 'post' },
+  unregisterBroker: { url: '/diagnostics/brokers/unregister', method: 'post' },
+  verifyBrokers: { url: '/diagnostics/brokers/verify', method: 'get' },
+  registeredControllers: { url: '/diagnostics/controllers/registered', method: 'get' },
+  previewUnregisterController: { url: '/diagnostics/controllers/unregister/preview', method: 'post' },
+  unregisterController: { url: '/diagnostics/controllers/unregister', method: 'post' },
+  verifyControllers: { url: '/diagnostics/controllers/verify', method: 'get' },
+  brokerLogDirs: { url: '/diagnostics/broker-log-dirs', method: 'get' },
+  transactions: { url: '/diagnostics/transactions', method: 'get' },
+  runningTransactions: { url: '/diagnostics/transactions/running', method: 'get' },
+  previewTermination: { url: '/diagnostics/transactions/preview', method: 'post' },
+  terminateTransaction: { url: '/diagnostics/transactions/terminate', method: 'post' },
+  transaction: { url: '/diagnostics/transaction', method: 'get' },
+  producers: { url: '/diagnostics/producers', method: 'get' },
+  tieredOffsets: { url: '/diagnostics/tiered-offsets', method: 'get' },
+  controllerApiVersions: { url: '/diagnostics/controller-api-versions', method: 'get' },
+  groups: { url: '/diagnostics/groups', method: 'post' },
+  members: { url: '/diagnostics/members', method: 'get' },
+  streamsTopology: { url: '/diagnostics/streams-topology', method: 'get' },
+  shareOffsets: { url: '/diagnostics/share-offsets', method: 'get' },
+} satisfies Record<string, ApiConfig>;
+
+export const StreamsGroupApi = {
+  assignor: { url: '/consumer/streams/assignor', method: 'get' },
+  updateAssignor: { url: '/consumer/streams/assignor', method: 'put' },
+  restoreAssignor: { url: '/consumer/streams/assignor', method: 'delete' },
+  deleteGroup: { url: '/consumer/streams/group', method: 'delete' },
+  offsets: { url: '/consumer/streams/offsets', method: 'get' },
+  resetOffsets: { url: '/consumer/streams/offsets', method: 'put' },
+} satisfies Record<string, ApiConfig>;
+
+export const ShareGroupApi = {
+  dlqConfig: { url: '/consumer/share/config/dlq', method: 'get' },
+  committedOffsets: { url: '/consumer/share/offsets/committed', method: 'get' },
+  csvPreview: { url: '/consumer/share/offsets/csv-preview', method: 'post' },
+  initialize: { url: '/consumer/share/offsets/initialize', method: 'put' },
+  config: { url: '/consumer/share/config', method: 'get' },
+  updateConfig: { url: '/consumer/share/config', method: 'put' },
+  restoreConfig: { url: '/consumer/share/config', method: 'delete' },
+  resetOffsets: { url: '/consumer/share/offsets', method: 'put' },
+  deleteOffsets: { url: '/consumer/share/offsets', method: 'delete' },
+  deleteGroup: { url: '/consumer/share/group', method: 'delete' },
+} satisfies Record<string, ApiConfig>;
+
 export const KafkaConsumerApi: Record<string, ApiConfig> = {
+  deleteOffsets: { url: '/consumer/offsets', method: 'delete' },
+  removeMembers: { url: '/consumer/members', method: 'delete' },
   getConsumerGroupList: {
     url: '/consumer/group/list',
     method: 'post',

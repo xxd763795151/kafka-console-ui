@@ -8,7 +8,7 @@ import kafka.console.ClientQuotaConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.kafka.common.config.internals.QuotaConfigs;
+import org.apache.kafka.server.config.QuotaConfig;
 import org.apache.kafka.common.quota.ClientQuotaEntity;
 import org.springframework.stereotype.Service;
 import scala.Tuple2;
@@ -40,9 +40,9 @@ public class ClientQuotaServiceImpl implements ClientQuotaService {
         typeDict.put(IP, ClientQuotaEntity.IP);
         typeDict.put(USER_CLIENT, USER_CLIENT);
 
-        configDict.put("producerRate", QuotaConfigs.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG);
-        configDict.put("consumerRate", QuotaConfigs.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG);
-        configDict.put("requestPercentage", QuotaConfigs.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
+        configDict.put("producerRate", QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG);
+        configDict.put("consumerRate", QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG);
+        configDict.put("requestPercentage", QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
     }
 
     public ClientQuotaServiceImpl(ClientQuotaConsole clientQuotaConsole) {
@@ -90,13 +90,13 @@ public class ClientQuotaServiceImpl implements ClientQuotaService {
         Map<String, String> configsToBeAddedMap = new HashMap<>();
 
         if (StringUtils.isNotEmpty(request.getProducerRate())) {
-            configsToBeAddedMap.put(QuotaConfigs.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getProducerRate()))));
+            configsToBeAddedMap.put(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getProducerRate()))));
         }
         if (StringUtils.isNotEmpty(request.getConsumerRate())) {
-            configsToBeAddedMap.put(QuotaConfigs.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getConsumerRate()))));
+            configsToBeAddedMap.put(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getConsumerRate()))));
         }
         if (StringUtils.isNotEmpty(request.getRequestPercentage())) {
-            configsToBeAddedMap.put(QuotaConfigs.REQUEST_PERCENTAGE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getRequestPercentage()))));
+            configsToBeAddedMap.put(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getRequestPercentage()))));
         }
 
         Tuple2<Object, String> tuple2 = clientQuotaConsole.addQuotaConfigs(types, names, configsToBeAddedMap);
@@ -122,9 +122,9 @@ public class ClientQuotaServiceImpl implements ClientQuotaService {
         List<String> names = new ArrayList<>();
         parseTypesAndNames(request, types, names, request.getType());
         List<String> configs = new ArrayList<>();
-        configs.add(QuotaConfigs.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG);
-        configs.add(QuotaConfigs.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG);
-        configs.add(QuotaConfigs.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
+        configs.add(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG);
+        configs.add(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG);
+        configs.add(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
         Tuple2<Object, String> tuple2 = clientQuotaConsole.deleteQuotaConfigs(types, names, configs);
         if (!(Boolean) tuple2._1) {
             return ResponseData.create().failed(tuple2._2);

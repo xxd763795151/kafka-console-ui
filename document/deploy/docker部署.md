@@ -7,8 +7,8 @@
 ### 拉取和启动
 
 ```shell
-docker pull xiaodonggg/kafka-console-ui:1.2.0
-docker run -d --name kafka-console-ui --restart unless-stopped -p 7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.2.0
+docker pull xiaodonggg/kafka-console-ui:1.3.0
+docker run -d --name kafka-console-ui --restart unless-stopped -p 7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.3.0
 ```
 
 访问 `http://localhost:7766`，在页面上添加 Kafka 集群。集群地址需要能从容器内访问。
@@ -22,7 +22,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 7766:7766 -v k
 ```yaml
 services:
   kafka-console-ui:
-    image: xiaodonggg/kafka-console-ui:1.2.0
+    image: xiaodonggg/kafka-console-ui:1.3.0
     container_name: kafka-console-ui
     restart: unless-stopped
     ports:
@@ -44,9 +44,9 @@ volumes:
 
 ```shell
 mvn -B -ntp clean package -Pdeploy "-Dtest=!ClientQuotaConsoleTest,!TopicServiceImplTest"
-docker build --platform linux/amd64 --build-arg APP_VERSION=1.2.0 -t xiaodonggg/kafka-console-ui:1.2.0 -t xiaodonggg/kafka-console-ui:latest .
+docker build --platform linux/amd64 --build-arg APP_VERSION=1.3.0 -t xiaodonggg/kafka-console-ui:1.3.0 -t xiaodonggg/kafka-console-ui:latest .
 docker login
-docker push xiaodonggg/kafka-console-ui:1.2.0
+docker push xiaodonggg/kafka-console-ui:1.3.0
 docker push xiaodonggg/kafka-console-ui:latest
 ```
 

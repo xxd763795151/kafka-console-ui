@@ -6,75 +6,73 @@
           <a-form
             class="ant-advanced-search-form"
             :model="formState"
-            @submit="handleSearch"
+            @finish="getConsumerGroupList"
           >
-            <a-row :gutter="24">
-              <a-col :span="8">
+            <a-row :gutter="16">
+              <a-col :xs="24" :sm="12" :lg="7">
                 <a-form-item label="消费组" name="groupId">
                   <a-input
+                    allow-clear
                     placeholder="groupId"
-                    class="input-w"
                     v-model:value="formState.groupId"
                   />
                 </a-form-item>
               </a-col>
-              <a-col :span="12">
-                <a-form-item label="状态" name="states">
-                  <a-checkbox-group
+              <a-col :xs="24" :sm="12" :lg="5">
+                <a-form-item label="类型">
+                  <a-select
+                    v-model:value="formState.type"
+                    allow-clear
+                    placeholder="全部类型"
+                    :options="types.map(value => ({ value, label: value }))"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :sm="12" :lg="7">
+                <a-form-item label="状态">
+                  <a-select
+                    mode="multiple"
+                    max-tag-count="responsive"
+                    allow-clear
                     v-model:value="formState.states"
-                    style="width: 100%"
-                  >
-                    <a-row>
-                      <a-col :span="8">
-                        <a-checkbox value="Empty"> Empty</a-checkbox>
-                      </a-col>
-                      <a-col :span="8">
-                        <a-checkbox value="PreparingRebalance">
-                          PreparingRebalance
-                        </a-checkbox>
-                      </a-col>
-                      <a-col :span="8">
-                        <a-checkbox value="CompletingRebalance">
-                          CompletingRebalance
-                        </a-checkbox>
-                      </a-col>
-                      <a-col :span="8">
-                        <a-checkbox value="Stable"> Stable</a-checkbox>
-                      </a-col>
-                      <a-col :span="8">
-                        <a-checkbox value="Dead"> Dead</a-checkbox>
-                      </a-col>
-                    </a-row>
-                  </a-checkbox-group>
+                    placeholder="全部状态"
+                    :options="states.map(value => ({ value, label: value }))"
+                  />
                 </a-form-item>
               </a-col>
 
-              <a-col :span="4" :style="{ textAlign: 'right' }">
-                <a-form-item>
-                  <a-button type="primary" html-type="submit"> 搜索</a-button>
-                  <a-button :style="{ marginLeft: '8px' }" @click="handleReset">
-                    重置
-                  </a-button>
+              <a-col :xs="24" :sm="12" :lg="5">
+                <a-form-item class="search-actions-item">
+                  <div class="search-actions">
+                    <a-button type="primary" html-type="submit">搜索</a-button>
+                    <a-button @click="handleReset">重置</a-button>
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
             <hr class="hr" />
-            <a-row :gutter="24">
+            <a-row :gutter="16">
               <a-col :span="24">
-                <a-form-item label="过滤消费组" name="filterGroupId">
-                  <a-input
-                    placeholder="groupId 模糊过滤"
-                    class="input-w"
-                    v-model:value="formState.filterGroupId"
-                    @change="onFilterGroupIdUpdate"
-                  />
-                  <span>
-                    仅过滤当前已查出来的消费组，如果要查询服务端最新消费组，请点击查询按钮</span
-                  >
+                <a-form-item label="过滤消费组" name="filterGroupId" class="filter-form-item">
+                  <div class="filter-group-row">
+                    <a-input
+                      allow-clear
+                      placeholder="groupId 模糊过滤"
+                      class="filter-input"
+                      v-model:value="formState.filterGroupId"
+                      @change="onFilterGroupIdUpdate"
+                    />
+                    <span class="filter-hint">
+                      仅过滤当前已查出来的消费组，如果要查询服务端最新消费组，请点击搜索按钮
+                    </span>
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
           </a-form>
+        </div>
+        <div v-if="warnings.length" class="warnings-list">
+          <a-alert v-for="warning in warnings" :key="warning" type="warning" :message="warning" show-icon />
         </div>
         <div class="operation-row-button">
           <a-button
@@ -83,24 +81,32 @@
             v-action:group:add
             >新增订阅</a-button
           >
+          <a-button v-action:group:share-offset:initialize @click="showInitialize = true">初始化 Share 位点</a-button>
         </div>
         <a-table
           :columns="columns"
           :data-source="filteredData"
+          :locale="{ emptyText: '没有可见的匹配组' }"
+          :scroll="{ x: 1310 }"
           bordered
           row-key="groupId"
         >
           <template #bodyCell="{ column, text, record }">
             <template v-if="column.key === 'members'">
-              <a href="#" @click.prevent="openConsumerMemberDialog(record.groupId)"
+              <span v-if="record.error" class="cell-error">{{ record.error }}</span>
+              <span v-else-if="record.members == null || !isAuthorized('group:client')">{{ record.members ?? '—' }}</span>
+              <a v-else href="#" @click.prevent="openConsumerMemberDialog(record)"
                 >{{ text }}
               </a>
             </template>
             <template v-else-if="column.key === 'state'">
               {{ text }}
             </template>
+            <template v-else-if="column.key === 'partitionAssignor' || column.key === 'coordinator'">
+              {{ text || '—' }}
+            </template>
             <template v-else-if="column.key === 'operation'">
-              <span v-show="!record.internal">
+              <div v-if="record.consumer" class="operation-actions">
                 <a-popconfirm
                   :title="'删除消费组: ' + record.groupId + '？'"
                   ok-text="确认"
@@ -109,8 +115,6 @@
                 >
                   <a-button
                     size="small"
-                    href="javascript:;"
-                    class="operation-btn"
                     type="primary"
                     danger
                     v-action:group:del
@@ -119,41 +123,59 @@
                 </a-popconfirm>
                 <a-button
                   size="small"
-                  href="javascript:;"
-                  class="operation-btn"
-                  @click="openConsumerMemberDialog(record.groupId)"
+                  @click="openConsumerMemberDialog(record)"
                   v-action:group:client
                   >消费端
                 </a-button>
                 <a-button
                   size="small"
-                  href="javascript:;"
-                  class="operation-btn"
-                  @click="openConsumerDetailDialog(record.groupId)"
+                  @click="openConsumerDetailDialog(record)"
                   v-action:group:consumer-detail
                   >消费详情
                 </a-button>
                 <a-button
                   size="small"
-                  href="javascript:;"
-                  class="operation-btn"
                   @click="openOffsetPartitionDialog(record.groupId)"
                   v-action:group:offset-partition
                   >位移分区
                 </a-button>
-              </span>
+              </div>
+              <div v-else-if="record.type === 'Share' || record.type === 'Streams'" class="operation-actions">
+                <a-button size="small" v-action:group:client @click="openConsumerMemberDialog(record)">{{ record.type === 'Streams' ? '成员与拓扑' : '成员详情' }}</a-button>
+                <a-button size="small" v-action:group:consumer-detail
+                  @click="offsetGroup = { id: record.groupId, state: record.state, type: record.type }">{{ record.type === 'Share' ? '分区起始位点' : '分区已提交位点' }}</a-button>
+                <a-button v-if="record.type === 'Share'" size="small" v-action:group:share-config
+                  @click="configGroup = record.groupId">组配置</a-button>
+                <a-button v-if="record.type === 'Streams'" size="small" v-action:group:streams-config
+                  @click="assignorGroup = record.groupId">分配器配置</a-button>
+                <a-popconfirm v-if="record.state === 'Empty'"
+                  :title="'确认删除 ' + record.type + ' 组 ' + record.groupId + ' 及其全部位点？'"
+                  ok-text="删除组" cancel-text="取消" @confirm="deleteGroup(record.groupId, record.type)">
+                  <a-button size="small" type="primary" danger v-action:group:del>删除空组</a-button>
+                </a-popconfirm>
+              </div>
+              <span v-else>—</span>
             </template>
           </template>
         </a-table>
         <Member
-          :visible="showConsumerGroupDialog"
+          v-if="showConsumerGroupDialog"
+          :type="selectDetail.resourceType"
           :group="selectDetail.resourceName"
           @closeConsumerMemberDialog="closeConsumerDialog"
+          @members-changed="getConsumerGroupList"
         ></Member>
+        <ShareOffsetInitialize v-if="showInitialize" :source-group-ids="sourceGroupIds"
+          @close="showInitialize = false" @submitted="getConsumerGroupList" />
+        <GroupOffsets v-if="offsetGroup" :group="offsetGroup.id" :state="offsetGroup.state" :type="offsetGroup.type" @close="offsetGroup = null" />
+        <ShareGroupConfig v-if="configGroup" :group="configGroup" @close="configGroup = ''" />
+        <StreamsAssignor v-if="assignorGroup" :group="assignorGroup" @close="assignorGroup = ''" @changed="getConsumerGroupList" />
         <ConsumerDetail
-          :visible="showConsumerDetailDialog"
+          v-if="showConsumerDetailDialog"
+          :type="selectDetail.resourceType"
           :group="selectDetail.resourceName"
           @closeConsumerDetailDialog="closeConsumerDetailDialog"
+          @offsets-changed="getConsumerGroupList"
         >
         </ConsumerDetail>
         <AddSupscription
@@ -174,7 +196,11 @@
 <script lang="ts">
 import { defineComponent, reactive } from 'vue';
 import request from '@/utils/request';
-import { KafkaConsumerApi } from '@/utils/api';
+import GroupOffsets from './GroupOffsets.vue';
+import ShareOffsetInitialize from './ShareOffsetInitialize.vue';
+import ShareGroupConfig from './ShareGroupConfig.vue';
+import StreamsAssignor from './StreamsAssignor.vue';
+import { DiagnosticsApi, KafkaConsumerApi, ShareGroupApi, StreamsGroupApi } from '@/utils/api';
 import { notification } from 'ant-design-vue';
 import Member from '@/views/group/Member.vue';
 import ConsumerDetail from '@/views/group/ConsumerDetail.vue';
@@ -184,11 +210,12 @@ import { isAuthorized } from '@/utils/auth';
 
 export default defineComponent({
   name: 'ConsumerGroup',
-  components: { Member, ConsumerDetail, AddSupscription, OffsetTopicPartition },
+  components: { Member, GroupOffsets, ShareOffsetInitialize, ShareGroupConfig, StreamsAssignor, ConsumerDetail, AddSupscription, OffsetTopicPartition },
   setup() {
     const formState = reactive({
       groupId: '',
       states: [] as string[],
+      type: undefined as string | undefined,
       filterGroupId: '',
     });
     return {
@@ -197,7 +224,13 @@ export default defineComponent({
   },
   data() {
     return {
-      queryParam: {} as Record<string, any>,
+      types: ['Classic', 'Consumer', 'Share', 'Streams'],
+      states: ['Empty', 'Stable', 'Dead', 'PreparingRebalance', 'CompletingRebalance', 'Assigning', 'Reconciling', 'NotReady', 'Unknown'],
+      warnings: [] as string[],
+      offsetGroup: null as { id: string; state: string; type: 'Streams' | 'Share' } | null,
+      configGroup: '',
+      assignorGroup: '',
+      showInitialize: false,
       data: [] as any[],
       filteredData: [] as any[],
       columns,
@@ -214,74 +247,74 @@ export default defineComponent({
       showConsumerDetailDialog: false,
       showAddSubscriptionDialog: false,
       showOffsetPartitionDialog: false,
-      filterGroupId: '',
     };
   },
-  methods: {
-    handleSearch(e: Event) {
-      e.preventDefault();
-      this.getConsumerGroupList();
+  computed: {
+    sourceGroupIds(): string[] {
+      return this.data.filter(group => group.consumer).map(group => group.groupId);
     },
+  },
+  methods: {
+    isAuthorized,
 
     handleReset() {
       Object.assign(this.formState, {
         groupId: '',
         states: [],
+        type: undefined,
         filterGroupId: '',
       });
+      this.filter();
     },
 
-    getConsumerGroupList() {
-      Object.assign(this.queryParam, { ...this.formState });
+    async getConsumerGroupList() {
       this.loading = true;
-      request({
-        url: KafkaConsumerApi.getConsumerGroupList.url,
-        method: KafkaConsumerApi.getConsumerGroupList.method,
-        data: this.queryParam,
-      }).then((res: any) => {
+      this.warnings = [];
+      try {
+        const { groupId, type, states } = this.formState;
+        const res = await request<any, any>({ ...DiagnosticsApi.groups, data: { groupId, type, states } });
+        this.data = res.code === 0 ? res.data.list : [];
+        this.warnings = res.code === 0 ? res.data.warnings : [res.msg];
+      } catch {
+        this.data = [];
+        this.warnings = ['无法读取组列表'];
+      } finally {
+        this.filter();
         this.loading = false;
-        if (res.code == 0) {
-          this.data = res.data.list;
-          this.filter();
-        } else {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
-        }
-      });
+      }
     },
-    deleteGroup(group: string) {
+    async deleteGroup(groupId: string, type: 'Consumer' | 'Share' | 'Streams' = 'Consumer') {
       this.loading = true;
-      request({
-        url: KafkaConsumerApi.deleteConsumerGroup.url + '?groupId=' + group,
-        method: KafkaConsumerApi.deleteConsumerGroup.method,
-      }).then((res: any) => {
-        this.loading = false;
-        if (res.code == 0) {
+      try {
+        const api = { Consumer: KafkaConsumerApi.deleteConsumerGroup, Share: ShareGroupApi.deleteGroup,
+          Streams: StreamsGroupApi.deleteGroup }[type];
+        const res = await request<unknown, { code: number; msg: string }>({ ...api, params: { groupId } });
+        if (res.code === 0) {
           this.$message.success(res.msg);
-          this.getConsumerGroupList();
         } else {
-          notification.error({
-            message: 'error',
-            description: res.msg,
-          });
+          notification.error({ message: '删除组失败', description: res.msg });
         }
-      });
+      } catch {
+        // The request interceptor reports HTTP and network errors.
+      } finally {
+        await this.getConsumerGroupList();
+      }
     },
-    openConsumerMemberDialog(groupId: string) {
+    openConsumerMemberDialog(record: { groupId: string; type: string }) {
       if (!isAuthorized('group:client')) {
         return;
       }
+      this.selectDetail.resourceType = record.type;
+      this.selectDetail.resourceName = record.groupId;
       this.showConsumerGroupDialog = true;
-      this.selectDetail.resourceName = groupId;
     },
     closeConsumerDialog() {
       this.showConsumerGroupDialog = false;
     },
-    openConsumerDetailDialog(groupId: string) {
+    openConsumerDetailDialog(record: { groupId: string; type: string }) {
+      this.selectDetail.resourceName = record.groupId;
+      this.selectDetail.resourceType = record.type;
       this.showConsumerDetailDialog = true;
-      this.selectDetail.resourceName = groupId;
     },
     closeConsumerDetailDialog() {
       this.showConsumerDetailDialog = false;
@@ -302,14 +335,14 @@ export default defineComponent({
     closeOffsetPartitionDialog() {
       this.showOffsetPartitionDialog = false;
     },
-    onFilterGroupIdUpdate(input: Event) {
-      this.filterGroupId = (input.target as HTMLInputElement).value;
+    onFilterGroupIdUpdate(input?: Event) {
+      this.formState.filterGroupId = (input?.target as HTMLInputElement | null)?.value ?? '';
       this.filter();
     },
     filter() {
-      if (this.filterGroupId) {
+      if (this.formState.filterGroupId) {
         this.filteredData = this.data.filter(
-          (e: any) => e.groupId.indexOf(this.filterGroupId) != -1
+          (e: any) => e.groupId.indexOf(this.formState.filterGroupId) != -1
         );
       } else {
         this.filteredData = this.data;
@@ -326,32 +359,42 @@ const columns = [
     title: '消费组',
     dataIndex: 'groupId',
     key: 'groupId',
-    width: 300,
+    width: 240,
+  },
+  {
+    title: '类型',
+    dataIndex: 'type',
+    key: 'type',
+    width: 90,
   },
   {
     title: '消费端数量',
     dataIndex: 'members',
     key: 'members',
+    width: 120,
   },
   {
     title: '当前状态',
     dataIndex: 'state',
     key: 'state',
+    width: 150,
   },
   {
     title: '分区分配器',
     dataIndex: 'partitionAssignor',
     key: 'partitionAssignor',
+    width: 140,
   },
   {
     title: '协调者节点',
     dataIndex: 'coordinator',
     key: 'coordinator',
+    width: 220,
   },
   {
     title: '操作',
     key: 'operation',
-    width: 500,
+    width: 350,
   },
 ];
 </script>
@@ -363,55 +406,76 @@ const columns = [
 }
 
 .ant-advanced-search-form {
-  padding: 24px;
+  padding: 20px 24px 16px;
   background: #fbfbfb;
   border: 1px solid #d9d9d9;
   border-radius: 6px;
 }
 
-.ant-advanced-search-form .ant-form-item {
-  display: flex;
-}
-
-.ant-advanced-search-form .ant-form-item-control-wrapper {
-  flex: 1;
-}
-
 #form-consumer-group-advanced-search .ant-form {
   max-width: none;
-  margin-bottom: 1%;
+  margin-bottom: 16px;
 }
 
-#form-consumer-group-advanced-search .search-result-list {
-  margin-top: 16px;
-  border: 1px dashed #e9e9e9;
-  border-radius: 6px;
-  background-color: #fafafa;
-  min-height: 200px;
-  text-align: center;
-  padding-top: 80px;
+.search-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 
-.input-w {
-  width: 400px;
+.filter-form-item {
+  margin-bottom: 0;
+}
+
+.filter-group-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filter-input {
+  width: 320px;
+  max-width: 100%;
+}
+
+.filter-hint {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+
+.warnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .operation-row-button {
-  height: 4%;
-  text-align: left;
-  margin-bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
-.operation-btn {
-  margin-right: 3%;
+.operation-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.type-select {
-  width: 200px !important;
+.cell-error {
+  color: #ff4d4f;
+  word-break: break-word;
 }
+
 .hr {
   height: 1px;
   border: none;
-  border-top: 1px dashed #0066cc;
+  border-top: 1px dashed #dce3e7;
+  margin: 4px 0 16px;
 }
 </style>

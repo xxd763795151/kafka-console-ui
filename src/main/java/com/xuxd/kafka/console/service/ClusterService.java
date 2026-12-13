@@ -12,6 +12,8 @@ import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
 public interface ClusterService {
     ResponseData getClusterInfo();
 
+    ResponseData getClusterInfo(boolean includeFenced);
+
     ResponseData getClusterInfoListForSelect();
 
     ResponseData getClusterInfoList();

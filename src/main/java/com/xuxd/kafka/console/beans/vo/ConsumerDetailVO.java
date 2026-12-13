@@ -31,6 +31,11 @@ public class ConsumerDetailVO implements Comparable {
 
     private String host = "";
 
+    // 保留原数值字段，确认删除时使用十进制字符串，避免浏览器丢失 64 位精度。
+    public String getCommittedOffset() {
+        return Long.toString(consumerOffset);
+    }
+
     public static ConsumerDetailVO from(ConsumerConsole.TopicPartitionConsumeInfo info) {
         ConsumerDetailVO vo = new ConsumerDetailVO();
         vo.topic = info.topicPartition().topic();

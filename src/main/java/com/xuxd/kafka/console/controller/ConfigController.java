@@ -56,6 +56,15 @@ public class ConfigController {
         return configService.alterTopicConfig(dto.getEntity(), dto.to(), AlterType.SET);
     }
 
+    public record RemoteCopyLagRequest(String topic, String lagMs, String lagBytes) {}
+
+    @ControllerLog("设置 Topic 分层存储上传延迟")
+    @Permission("topic:property-config:edit")
+    @PostMapping("/topic/remote-copy-lag")
+    public Object setRemoteCopyLag(@RequestBody RemoteCopyLagRequest request) {
+        return configService.setRemoteCopyLag(request.topic(), request.lagMs(), request.lagBytes());
+    }
+
     @ControllerLog("删除topic配置")
     @Permission("topic:property-config:del")
     @DeleteMapping("/topic")

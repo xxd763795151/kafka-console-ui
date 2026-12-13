@@ -21,8 +21,8 @@ public class ClusterController {
     private ClusterService clusterService;
 
     @GetMapping
-    public Object getClusterInfo() {
-        return clusterService.getClusterInfo();
+    public Object getClusterInfo(@RequestParam(defaultValue = "false") boolean includeFenced) {
+        return clusterService.getClusterInfo(includeFenced);
     }
 
     @Permission({"op:cluster-switch", "user-manage:cluster-role:add"})
@@ -58,6 +58,7 @@ public class ClusterController {
         return clusterService.updateClusterInfo(dto.to());
     }
 
+    @Permission
     @GetMapping("/info/peek")
     public Object peekClusterInfo() {
         return clusterService.peekClusterInfo();

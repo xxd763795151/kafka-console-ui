@@ -14,11 +14,9 @@ import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.dao.ClusterRoleRelationMapper;
 import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterService;
-import kafka.console.BrokerVersion;
 import kafka.console.ClusterConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.NodeApiVersions;
 import org.apache.kafka.common.Node;
 import org.springframework.beans.factory.ObjectProvider;
@@ -26,6 +24,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * kafka-console-ui.
@@ -57,7 +56,12 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData getClusterInfo() {
-        ClusterInfo clusterInfo = clusterConsole.clusterInfo();
+        return getClusterInfo(false);
+    }
+
+    @Override
+    public ResponseData getClusterInfo(boolean includeFenced) {
+        ClusterInfo clusterInfo = clusterConsole.clusterInfo(includeFenced);
         Set<BrokerNode> nodes = clusterInfo.getNodes();
         if (nodes == null) {
             log.error("集群节点信息为空，集群地址可能不正确或集群内没有活跃节点");
@@ -81,20 +85,26 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData getClusterInfoList() {
+        return ResponseData.create().data(visibleClusters().collect(Collectors.toList())).success();
+    }
+
+    private Stream<ClusterInfoVO> visibleClusters() {
         // 如果开启权限管理，当前用户没有集群切换->集群信息的编辑权限，隐藏集群的属性信息，避免ACL属性暴露出来
         Credentials credentials = CredentialsContext.get();
         boolean enableClusterAuthority = credentials != null && authConfig.isEnableClusterAuthority();
         final Set<Long> clusterInfoIdSet = new HashSet<>();
         if (enableClusterAuthority) {
             List<Long> roleIdList = credentials.getRoleIdList();
+            if (CollectionUtils.isEmpty(roleIdList)) {
+                return Stream.empty();
+            }
             QueryWrapper<ClusterRoleRelationDO> queryWrapper = new QueryWrapper<>();
             queryWrapper.in("role_id", roleIdList);
             clusterInfoIdSet.addAll(clusterRoleRelationMapper.selectList(queryWrapper).
                     stream().map(ClusterRoleRelationDO::getClusterInfoId).
                     collect(Collectors.toSet()));
         }
-        return ResponseData.create().
-                data(clusterInfoMapper.selectList(null).stream().
+        return clusterInfoMapper.selectList(null).stream().
                         filter(e -> !enableClusterAuthority || clusterInfoIdSet.contains(e.getId())).
                         map(e -> {
                             ClusterInfoVO vo = ClusterInfoVO.from(e);
@@ -102,7 +112,7 @@ public class ClusterServiceImpl implements ClusterService {
                                 vo.setProperties(Collections.emptyList());
                             }
                             return vo;
-                        }).collect(Collectors.toList())).success();
+                        });
     }
 
     @Override
@@ -161,38 +171,16 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData peekClusterInfo() {
-        List<ClusterInfoDO> dos = clusterInfoMapper.selectList(null);
-        if (CollectionUtils.isEmpty(dos)) {
-            return ResponseData.create().failed("No Cluster Info.");
-        }
-        return ResponseData.create().data(dos.stream().findFirst().map(ClusterInfoVO::from)).success();
+        return visibleClusters().findFirst()
+                .map(cluster -> ResponseData.create().data(cluster).success())
+                .orElseGet(() -> ResponseData.create().failed("No Cluster Info."));
     }
 
     @Override
     public ResponseData getBrokerApiVersionInfo() {
         HashMap<Node, NodeApiVersions> map = clusterConsole.listBrokerVersionInfo();
         List<BrokerApiVersionVO> list = new ArrayList<>(map.size());
-        map.forEach(((node, versions) -> {
-            BrokerApiVersionVO vo = new BrokerApiVersionVO();
-            vo.setBrokerId(node.id());
-            vo.setHost(node.host() + ":" + node.port());
-            vo.setSupportNums(versions.allSupportedApiVersions().size());
-            String versionInfo = versions.toString(true);
-            int from = 0;
-            int count = 0;
-            int index = -1;
-            while ((index = versionInfo.indexOf("UNSUPPORTED", from)) >= 0 && from < versionInfo.length()) {
-                count++;
-                from = index + 1;
-            }
-            vo.setUnSupportNums(count);
-            versionInfo = versionInfo.substring(1, versionInfo.length() - 2);
-            vo.setVersionInfo(Arrays.asList(StringUtils.split(versionInfo, ",")));
-            list.add(vo);
-            // 推测broker版本
-            String vs = BrokerVersion.guessBrokerVersion(versions);
-            vo.setBrokerVersion(vs);
-        }));
+        map.forEach((node, versions) -> list.add(BrokerApiVersionVO.from(node, versions)));
         Collections.sort(list, Comparator.comparingInt(BrokerApiVersionVO::getBrokerId));
         return ResponseData.create().data(list).success();
     }

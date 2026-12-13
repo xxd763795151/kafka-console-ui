@@ -13,5 +13,7 @@ public class AddSubscriptionDTO {
 
     private String groupId;
 
+    private String groupType;
+
     private String topic;
 }

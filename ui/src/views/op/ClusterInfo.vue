@@ -161,13 +161,17 @@ export default defineComponent({
     };
 
     const parseProperties = (properties: any): string[] => {
-      if (properties == null) return [];
+      if (properties == null) {
+        return [];
+      }
       if (Array.isArray(properties)) {
         return properties.map((p) => String(p)).filter((s) => s.length > 0);
       }
       if (typeof properties === "string") {
         const str = properties.trim();
-        if (!str) return [];
+        if (!str) {
+          return [];
+        }
         try {
           if (
             (str.startsWith("[") && str.endsWith("]")) ||

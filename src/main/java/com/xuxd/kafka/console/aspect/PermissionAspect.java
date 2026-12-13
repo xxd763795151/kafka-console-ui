@@ -77,9 +77,6 @@ public class PermissionAspect {
             return;
         }
         String[] value = permission.value();
-        if (value == null || value.length == 0) {
-            return;
-        }
         String name = method.getName() + "@" + method.hashCode();
 
         Map<String, Set<String>> pm = checkPermMap(name, value);
@@ -101,9 +98,9 @@ public class PermissionAspect {
             throw new UnAuthorizedException(credentials.getUsername() + ":" + allowPermSet);
         }
 
-        boolean unauthorized = true;
+        boolean unauthorized = !allowPermSet.isEmpty();
         boolean notFoundHideProperty = true;
-        String roleIds = userDO.getRoleIds();
+        String roleIds = StringUtils.defaultString(userDO.getRoleIds());
         List<Long> roleIdList = Arrays.stream(roleIds.split(",")).
                 map(String::trim).filter(StringUtils::isNotEmpty).
                 map(Long::valueOf).collect(Collectors.toList());

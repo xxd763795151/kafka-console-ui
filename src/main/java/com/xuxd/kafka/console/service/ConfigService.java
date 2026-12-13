@@ -23,4 +23,6 @@ public interface ConfigService {
     ResponseData alterBrokerLoggerConfig(String brokerId, ConfigEntry entry, AlterType type);
 
     ResponseData alterTopicConfig(String topic, ConfigEntry entry, AlterType type);
+
+    ResponseData setRemoteCopyLag(String topic, String lagMs, String lagBytes);
 }

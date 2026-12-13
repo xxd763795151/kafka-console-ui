@@ -104,7 +104,9 @@ export default defineComponent({
     const data = ref<any[]>([]);
 
     const parsePropertiesToText = (properties: any): string => {
-      if (properties == null) return "";
+      if (properties == null) {
+        return "";
+      }
       if (Array.isArray(properties)) {
         return properties
           .map((p) => String(p).trim())
@@ -113,7 +115,9 @@ export default defineComponent({
       }
       if (typeof properties === "string") {
         const str = properties.trim();
-        if (!str) return "";
+        if (!str) {
+          return "";
+        }
         try {
           if (str.startsWith("[") && str.endsWith("]")) {
             const parsed = JSON.parse(str);

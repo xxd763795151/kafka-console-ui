@@ -12,6 +12,7 @@ import org.apache.kafka.common.header.Header
 import org.apache.kafka.common.header.internals.RecordHeader
 
 import java.time.Duration
+import java.nio.charset.StandardCharsets
 import java.util
 import java.util.Properties
 import java.util.concurrent.Future
@@ -43,19 +44,17 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
             throw new RuntimeException("getLogTimestampOffsets error", e)
         })
 
-        val headerValueBytes = if (StringUtils.isNotEmpty(filter.getHeaderValue())) filter.getHeaderValue().getBytes() else None
+        val headerValueBytes = Option(filter.getHeaderValue()).map(_.getBytes(StandardCharsets.UTF_8)).orNull
 
         def filterMessage(record: ConsumerRecord[Array[Byte], Array[Byte]]): Boolean = {
             filter.getFilterType() match {
                 case FilterType.BODY => {
                     val body = filter.getDeserializer().deserialize(record.topic(), record.value())
-                    var contains = false
-                    if (filter.isContainsValue) {
-                        contains = body.asInstanceOf[String].contains(filter.getSearchContent().asInstanceOf[String])
+                    body != null && (if (filter.isContainsValue) {
+                        body.asInstanceOf[String].contains(filter.getSearchContent().asInstanceOf[String])
                     } else {
-                        contains = body.equals(filter.getSearchContent)
-                    }
-                    contains
+                        body.equals(filter.getSearchContent)
+                    })
                 }
                 case FilterType.HEADER => {
                     if (StringUtils.isNotEmpty(filter.getHeaderKey()) && StringUtils.isNotEmpty(filter.getHeaderValue())) {
@@ -63,7 +62,7 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
                         var contains = false
                         while (iterator.hasNext() && !contains) {
                             val next = iterator.next().value()
-                            contains = (next.sameElements(headerValueBytes.asInstanceOf[Array[Byte]]))
+                            contains = util.Arrays.equals(next, headerValueBytes)
                         }
                         contains
                     } else if (StringUtils.isNotEmpty(filter.getHeaderKey()) && StringUtils.isEmpty(filter.getHeaderValue())) {
@@ -84,6 +83,11 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
         if (!terminate) {
 
             val arrive = new util.HashSet[TopicPartition](partitions)
+            endOffTable.foreach { case (tp, end) =>
+                if (startOffTable(tp) >= end) {
+                    arrive.remove(tp)
+                }
+            }
             val props = new Properties()
             props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
             withConsumerAndCatchError(consumer => {
@@ -140,7 +144,7 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
                                                 record.headers(),
                                                 record.leaderEpoch())).toSeq.asJava
                                             res.addAll(nullVList)
-                                            if (recordList.get(recordList.size() - 1).offset() >= endOff) {
+                                            if (recordList.get(recordList.size() - 1).offset() >= endOff - 1) {
                                                 arrive.remove(tp)
                                             }
                                             if (recordList != null) {
@@ -170,62 +174,48 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
         val res = new util.HashMap[TopicPartition, ConsumerRecord[Array[Byte], Array[Byte]]]()
         withConsumerAndCatchError(consumer => {
-            var tpSet = tp2o.keySet()
-            val tpSetCopy = new util.HashSet[TopicPartition](tpSet)
-            val endOffsets = consumer.endOffsets(tpSet)
-            val beginOffsets = consumer.beginningOffsets(tpSet)
-            for ((tp, off) <- tp2o.asScala) {
-                val endOff = endOffsets.get(tp)
-                //                if (endOff <= off) {
-                //                    consumer.seek(tp, endOff)
-                //                    tpSetCopy.remove(tp)
-                //                } else {
-                //                    consumer.seek(tp, off)
-                //                }
-                val beginOff = beginOffsets.get(tp)
-                if (off < beginOff || off >= endOff) {
-                    tpSetCopy.remove(tp)
-                }
-            }
+            val pending = new util.HashSet[TopicPartition](tp2o.keySet())
+            val endOffsets = consumer.endOffsets(pending)
+            val beginOffsets = consumer.beginningOffsets(pending)
+            pending.removeIf(tp => tp2o.get(tp) < beginOffsets.get(tp) || tp2o.get(tp) >= endOffsets.get(tp))
+            consumer.assign(pending)
+            pending.asScala.foreach(tp => consumer.seek(tp, tp2o.get(tp)))
 
-            tpSet = tpSetCopy
-            consumer.assign(tpSet)
-            tpSet.asScala.foreach(tp => {
-                consumer.seek(tp, tp2o.get(tp))
-            })
-
-            var terminate = tpSet.isEmpty
-            while (!terminate) {
-                val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-                val records = consumer.poll(Duration.ofMillis(timeoutMs))
-                val tps = new util.HashSet(tpSet).asScala
-                for (tp <- tps) {
-                    if (!res.containsKey(tp)) {
-                        val recordList = records.records(tp)
-                        if (!recordList.isEmpty) {
-                            val record = recordList.get(0)
-                            res.put(tp, record)
-                            tpSet.remove(tp)
-                        }
+            val timeout = Duration.ofMillis(ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs())
+            val deadline = System.nanoTime() + timeout.toNanos
+            var remaining = timeout.toNanos
+            while (!pending.isEmpty && remaining > 0) {
+                val records = consumer.poll(Duration.ofNanos(remaining))
+                pending.removeIf { tp =>
+                    val batch = records.records(tp)
+                    val requested = tp2o.get(tp)
+                    if (!batch.isEmpty && batch.get(0).offset() == requested) {
+                        res.put(tp, batch.get(0))
                     }
-                    if (tpSet.isEmpty) {
-                        terminate = true
-                    }
+                    // Transaction markers advance the position without returning a user record.
+                    !batch.isEmpty || Option(records.nextOffsets().get(tp)).exists(_.offset() > requested)
                 }
+                remaining = deadline - System.nanoTime()
             }
-
         }, e => {
             log.error("searchBy offset error.", e)
-        })
+        }, props)
         res
     }
 
     def send(topic: String, partition: Int, key: String, value: String, num: Int): Unit = {
         withProducerAndCatchError(producer => {
-            val nullKey = if (key != null && key.trim().isEmpty) null else key
+            val nullKey = if (key != null && key.trim().isEmpty) {
+                null
+            } else {
+                key
+            }
             for (a <- 1 to num) {
-                val record = if (partition != -1) new ProducerRecord[String, String](topic, partition, nullKey, value)
-                else new ProducerRecord[String, String](topic, nullKey, value)
+                val record = if (partition != -1) {
+                    new ProducerRecord[String, String](topic, partition, nullKey, value)
+                } else {
+                    new ProducerRecord[String, String](topic, nullKey, value)
+                }
                 producer.send(record)
             }
         }, e => log.error("send error.", e))
@@ -241,11 +231,18 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
              headerValues: Array[String],
              sync: Boolean): (Boolean, String) = {
         withProducerAndCatchError(producer => {
-            val nullKey = if (key != null && key.trim().isEmpty) null else key
+            val nullKey = if (key != null && key.trim().isEmpty) {
+                null
+            } else {
+                key
+            }
             val results = ArrayBuffer.empty[Future[RecordMetadata]]
             for (a <- 1 to num) {
-                val record = if (partition != -1) new ProducerRecord[String, String](topic, partition, nullKey, value)
-                else new ProducerRecord[String, String](topic, nullKey, value)
+                val record = if (partition != -1) {
+                    new ProducerRecord[String, String](topic, partition, nullKey, value)
+                } else {
+                    new ProducerRecord[String, String](topic, nullKey, value)
+                }
                 if (!headerKeys.isEmpty && headerKeys.length == headerValues.length) {
                     val headers: Array[Header] = headerKeys.zip(headerValues).map { case (key, value) =>
                         new RecordHeader(key, value.getBytes())

@@ -63,3 +63,6 @@ pnpm-debug.log*
 *.log
 /data
 /ui/.npm-cache
+
+# 本机 Kafka 源码与联调环境
+/document/develop/kafka-4.4.local.md

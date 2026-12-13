@@ -6,6 +6,7 @@ import com.xuxd.kafka.console.beans.vo.ConsumerDetailVO;
 import com.xuxd.kafka.console.beans.vo.ConsumerGroupVO;
 import com.xuxd.kafka.console.beans.vo.ConsumerMemberVO;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import java.text.ParseException;
 import java.util.Collection;
 import java.util.Collections;
@@ -23,8 +24,10 @@ import org.apache.commons.collections.CollectionUtils;
 import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.clients.admin.MemberDescription;
 import org.apache.kafka.clients.admin.TopicDescription;
-import org.apache.kafka.clients.consumer.OffsetResetStrategy;
-import org.apache.kafka.common.ConsumerGroupState;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.GroupState;
+import org.apache.kafka.common.GroupType;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.internals.Topic;
 import org.apache.kafka.common.utils.Utils;
@@ -51,7 +54,7 @@ public class ConsumerServiceImpl implements ConsumerService {
 
     private ReentrantLock lock = new ReentrantLock();
 
-    @Override public ResponseData getConsumerGroupList(List<String> groupIds, Set<ConsumerGroupState> states) {
+    @Override public ResponseData getConsumerGroupList(List<String> groupIds, Set<GroupState> states) {
         String simulateGroup = "inner_xxx_not_exit_group_###" + System.currentTimeMillis();
         Set<String> groupList = new HashSet<>();
         if (groupIds != null && !groupIds.isEmpty()) {
@@ -98,7 +101,12 @@ public class ConsumerServiceImpl implements ConsumerService {
     }
 
     @Override public ResponseData getConsumerDetail(String groupId) {
-        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail = consumerConsole.getConsumerDetail(Collections.singleton(groupId));
+        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail;
+        try {
+            consumerDetail = consumerConsole.getConsumerDetail(groupId);
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
+        }
 
         List<ConsumerDetailVO> collect = consumerDetail.stream().map(ConsumerDetailVO::from).collect(Collectors.toList());
         Map<String, List<ConsumerDetailVO>> map = collect.stream().collect(Collectors.groupingBy(ConsumerDetailVO::getTopic));
@@ -114,30 +122,19 @@ public class ConsumerServiceImpl implements ConsumerService {
         return ResponseData.create().data(res).success();
     }
 
-    @Override public ResponseData addSubscription(String groupId, String topic) {
-        // check whether exist subscription relationship.
-        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail = consumerConsole.getConsumerDetail(Collections.singleton(groupId));
-        if (CollectionUtils.isNotEmpty(consumerDetail)) {
-            List<ConsumerConsole.TopicPartitionConsumeInfo> collect = consumerDetail.stream()
-                .filter(t -> t.getTopicPartition().topic().equals(topic)).collect(Collectors.toList());
-            if (CollectionUtils.isNotEmpty(collect)) {
-                return ResponseData.create().failed("The subscription exist.");
-            }
+    @Override public ResponseData addSubscription(String groupId, String topic, String groupType) {
+        if (groupId == null || groupId.isBlank() || topic == null || topic.isBlank()) {
+            return ResponseData.create().failed("请填写消费组并选择 Topic");
         }
-
-        // consumer message and commit offset.
-        Tuple2<Object, String> tuple21 = consumerConsole.consumeMessageDoNothing(groupId, topic);
-        if (!(boolean) tuple21._1()) {
-            return ResponseData.create().failed(tuple21._2());
+        GroupType requested = groupType == null ? null : GroupType.parse(groupType);
+        if (requested != null && requested != GroupType.CLASSIC && requested != GroupType.CONSUMER) {
+            return ResponseData.create().failed("新增订阅仅支持 Classic 和 Consumer 类型");
         }
-
-        // reset consume offset to earliest.
-        Tuple2<Object, String> tuple2 = consumerConsole.resetOffsetToEarliest(groupId, topic);
-
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        var result = consumerConsole.addSubscription(groupId, topic, requested);
+        return (boolean) result._1() ? ResponseData.create().success() : ResponseData.create().failed(result._2());
     }
 
-    @Override public ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetResetStrategy strategy) {
+    @Override public ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetSpec strategy) {
         Tuple2<Object, String> tuple2 = consumerConsole.resetOffsetToEndpoint(groupId, topic, strategy);
         return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
     }

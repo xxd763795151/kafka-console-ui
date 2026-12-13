@@ -17,7 +17,9 @@ export function setStore(store: Store<RootState>): void {
 }
 
 export function isUnauthorized(permission: string): boolean {
-  if (!storeInstance) return false;
+  if (!storeInstance) {
+    return false;
+  }
   const enableAuth = storeInstance.state.auth.enable;
   const permissions = storeInstance.state.auth.permissions;
   const permsArr = Array.isArray(permissions) ? permissions : (permissions as string);
@@ -25,7 +27,9 @@ export function isUnauthorized(permission: string): boolean {
 }
 
 export function isAuthorized(permission: string): boolean {
-  if (!storeInstance) return true;
+  if (!storeInstance) {
+    return true;
+  }
   const enableAuth = storeInstance.state.auth.enable;
   if (!enableAuth) {
     return true;

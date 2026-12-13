@@ -31,7 +31,7 @@ if [ -z "$JAVA_MAJOR" ]; then
     exit 1
 fi
 
-if (( 10#$JAVA_MAJOR < 17 )); then
+if [ "$JAVA_MAJOR" -lt 17 ]; then
     echo "ERROR: Java $JAVA_VERSION is too old. JDK 17 or higher is required to start Kafka-console-ui." >&2
     exit 1
 fi

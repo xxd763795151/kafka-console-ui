@@ -1,6 +1,6 @@
 FROM eclipse-temurin:17-jre-jammy
 
-ARG APP_VERSION=1.2.0
+ARG APP_VERSION=1.3.0
 LABEL org.opencontainers.image.title="kafka-console-ui" \
       org.opencontainers.image.version="${APP_VERSION}"
 

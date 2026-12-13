@@ -13,5 +13,6 @@ import java.lang.annotation.*;
 @Target(ElementType.METHOD)
 public @interface Permission {
 
+    /** An empty list loads the signed-in user's roles without requiring a specific action. */
     String[] value() default {};
 }

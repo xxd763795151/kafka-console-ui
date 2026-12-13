@@ -32,7 +32,7 @@ public class ConsumerGroupVO {
         vo.setSimpleConsumerGroup(description.isSimpleConsumerGroup());
         vo.setMembers(description.members().size());
         vo.setPartitionAssignor(description.partitionAssignor());
-        vo.setState(description.state().name());
+        vo.setState(description.groupState().name());
         vo.setCoordinator(description.coordinator() != null ? description.coordinator().toString() : "");
         vo.setAuthorizedOperations(description.authorizedOperations() != null ? description.authorizedOperations().size() : 0);
 

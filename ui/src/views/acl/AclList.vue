@@ -49,7 +49,7 @@
         <div class="operation-row-button">
           <a-button
             type="primary"
-            @click="onAddPrincipalAuth"
+            @click="onAddAuth()"
             v-action:acl:authority:add-principal
             >新增主体权限</a-button
           >
@@ -101,6 +101,7 @@
                 href="javascript:;"
                 class="operation-btn"
                 @click="onAddAuth(record)"
+                v-action:acl:authority:add
                 >增加权限
               </a-button>
               <a-popconfirm
@@ -132,14 +133,10 @@
           @manageConsumerAuthDialog="closeManageConsumerAuthDialog"
         ></ManageConsumerAuth>
         <AddAuth
-          :visible="openAddAuthDialog"
-          :record="selectRow"
+          v-if="openAddAuthDialog"
+          :username="authUsername"
           @addAuthDialog="closeAddAuthDialog"
         ></AddAuth>
-        <AddPrincipalAuth
-          :visible="openAddPrincipalAuthDialog"
-          @closeAddPrincipalAuthDialog="closeAddPrincipalAuthDialog"
-        ></AddPrincipalAuth>
       </div>
     </a-spin>
   </div>
@@ -155,7 +152,6 @@ import ManageProducerAuth from "@/views/acl/ManageProducerAuth.vue";
 import ManageConsumerAuth from "@/views/acl/ManageConsumerAuth.vue";
 import AddAuth from "@/views/acl/AddAuth.vue";
 import AclDetail from "@/views/acl/AclDetail.vue";
-import AddPrincipalAuth from "@/views/acl/AddPrincipalAuth.vue";
 
 export default defineComponent({
   name: "AclList",
@@ -164,7 +160,6 @@ export default defineComponent({
     ManageConsumerAuth,
     AddAuth,
     AclDetail,
-    AddPrincipalAuth,
   },
   setup() {
     const queryParam = reactive<any>({})
@@ -174,7 +169,7 @@ export default defineComponent({
     const openManageConsumerAuthDialog = ref(false)
     const openAddAuthDialog = ref(false)
     const openAclDetailDialog = ref(false)
-    const openAddPrincipalAuthDialog = ref(false)
+    const authUsername = ref<string>()
     const selectDetail = reactive({
       resourceName: "",
       resourceType: "",
@@ -264,11 +259,9 @@ export default defineComponent({
       selectRow.value = rowData;
     }
 
-    function onAddAuth(row: any) {
+    function onAddAuth(row?: { username: string }) {
+      authUsername.value = row?.username;
       openAddAuthDialog.value = true;
-      const rowData: any = {};
-      Object.assign(rowData, row);
-      selectRow.value = rowData;
     }
 
     function onTopicDetail(topic: string, username: string) {
@@ -285,10 +278,6 @@ export default defineComponent({
       openAclDetailDialog.value = true;
     }
 
-    function onAddPrincipalAuth() {
-      openAddPrincipalAuthDialog.value = true;
-    }
-
     function closeManageProducerAuthDialog() {
       openManageProducerAuthDialog.value = false;
       getAclList();
@@ -301,13 +290,6 @@ export default defineComponent({
 
     function closeAddAuthDialog(p: any) {
       openAddAuthDialog.value = false;
-      if (p.refresh) {
-        getAclList();
-      }
-    }
-
-    function closeAddPrincipalAuthDialog(p: any) {
-      openAddPrincipalAuthDialog.value = false;
       if (p.refresh) {
         getAclList();
       }
@@ -373,7 +355,7 @@ export default defineComponent({
       openManageConsumerAuthDialog,
       openAddAuthDialog,
       openAclDetailDialog,
-      openAddPrincipalAuthDialog,
+      authUsername,
       selectDetail,
       loading,
       hint,
@@ -386,11 +368,9 @@ export default defineComponent({
       onAddAuth,
       onTopicDetail,
       onGroupDetail,
-      onAddPrincipalAuth,
       closeManageProducerAuthDialog,
       closeManageConsumerAuthDialog,
       closeAddAuthDialog,
-      closeAddPrincipalAuthDialog,
       closeAclDetailDialog,
       getAclList,
     }

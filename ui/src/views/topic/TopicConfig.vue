@@ -1,7 +1,7 @@
 <template>
   <a-modal
-    :title="topic + '配置'"
-    :open="show"
+    :title="topic + ' · 属性配置'"
+    :open="open"
     :width="1400"
     :mask="false"
     :destroyOnClose="true"
@@ -11,20 +11,26 @@
   >
     <div>
       <a-spin :spinning="loading">
-        <div>
+        <div class="toolbar">
           <a-input-search
             placeholder="属性"
             style="width: 200px"
             v-model:value="search"
-            @input="searchData"
-            @search="searchData"
           />
-          <br /><br />
+          <a-button v-action:topic:property-config:edit :disabled="loading || !data.length"
+            @click="showLag = true">分层存储上传延迟</a-button>
         </div>
 
+        <a-alert v-if="error" type="error" show-icon :message="error">
+          <template #action>
+            <a-button size="small" @click="getTopicConfig">重新读取</a-button>
+          </template>
+        </a-alert>
         <a-table
+          v-else
           :columns="columns"
           :data-source="filterData"
+          :scroll="{ x: 900 }"
           bordered
           :rowKey="(record) => record.name"
         >
@@ -40,10 +46,10 @@
                 >编辑
               </a-button>
               <a-popconfirm
-                :title="'删除配置项: ' + record.name + '？'"
+                :title="isCopyLag(record.name) ? resetPrompt(record) : '删除配置项 ' + record.name + '？'"
                 ok-text="确认"
                 cancel-text="取消"
-                v-show="isDynamic(record.source)"
+                v-if="!record.readOnly && record.source === 'DYNAMIC_TOPIC_CONFIG'"
                 @confirm="deleteTopicConfig(record)"
               >
                 <a-button
@@ -53,12 +59,14 @@
                   type="primary"
                   danger
                   v-action:topic:property-config:del
-                  >删除
+                  >{{ isCopyLag(record.name) ? '恢复默认' : '删除' }}
                 </a-button>
               </a-popconfirm>
             </template>
           </template>
         </a-table>
+        <RemoteCopyLag v-if="showLag" :topic="topic" :configs="data"
+          @close="showLag = false" @changed="getTopicConfig" />
         <EditConfig
           :open="showEditConfigDialog"
           :record="selectData"
@@ -71,11 +79,13 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, watch } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
 import { message, notification } from "ant-design-vue";
 import request from "@/utils/request";
 import { KafkaConfigApi } from "@/utils/api";
 import EditConfig from "@/views/topic/EditConfig.vue";
+import RemoteCopyLag from "./RemoteCopyLag.vue";
+import { isCopyLag, resetPrompt, type TopicConfigEntry } from "./remoteCopyLag";
 
 const columns = [
   {
@@ -98,13 +108,13 @@ const columns = [
   {
     title: "操作",
     key: "operation",
-    width: 150,
+    width: 180,
   },
 ];
 
 export default defineComponent({
   name: "TopicConfig",
-  components: { EditConfig },
+  components: { EditConfig, RemoteCopyLag },
   props: {
     topic: {
       type: String,
@@ -117,82 +127,85 @@ export default defineComponent({
   },
   emits: ["closeTopicConfigDialog"],
   setup(props, { emit }) {
-    const show = ref(props.open);
-    const data = ref<any[]>([]);
+    const data = ref<TopicConfigEntry[]>([]);
+    const error = ref("");
+    const showLag = ref(false);
+    let requestId = 0;
     const loading = ref(false);
     const search = ref("");
-    const filterData = ref<any[]>([]);
+    const filterData = computed(() => data.value.filter(entry => entry.name.includes(search.value)));
     const showEditConfigDialog = ref(false);
     const selectData = ref<any>({});
 
     watch(
-      () => props.open,
-      (v) => {
-        show.value = v;
-        if (show.value) {
+      [() => props.open, () => props.topic],
+      () => {
+        requestId++;
+        showLag.value = false;
+        showEditConfigDialog.value = false;
+        search.value = "";
+        data.value = [];
+        if (props.open) {
           getTopicConfig();
         }
-      }
+      },
+      { immediate: true }
     );
 
-    function getTopicConfig() {
+    async function getTopicConfig() {
+      const id = ++requestId;
+      showLag.value = false;
       loading.value = true;
-      const api = KafkaConfigApi.getTopicConfig;
-      request({
-        url: api.url + "?topic=" + props.topic,
-        method: api.method,
-      }).then((res: any) => {
-        loading.value = false;
-        if (res.code != 0) {
-          notification.error({
-            message: "error",
-            description: res.msg,
-          });
-        } else {
-          data.value = res.data;
-          searchData();
+      error.value = "";
+      try {
+        const res = await request<unknown, { code: number; data: TopicConfigEntry[]; msg: string }>({
+          ...KafkaConfigApi.getTopicConfig,
+          params: { topic: props.topic },
+        });
+        if (id !== requestId) return;
+        if (res.code === 0) data.value = res.data;
+        else error.value = res.msg || "无法读取 Topic 配置";
+      } catch {
+        if (id === requestId) error.value = "无法读取 Topic 配置，请检查连接和访问权限。";
+      } finally {
+        if (id === requestId) {
+          if (error.value) data.value = [];
+          loading.value = false;
         }
-      });
+      }
     }
 
-    function deleteTopicConfig(record: any) {
-      selectData.value = record;
+    async function deleteTopicConfig(record: TopicConfigEntry) {
+      const id = ++requestId;
       loading.value = true;
-      const api = KafkaConfigApi.deleteTopicConfig;
-      request({
-        url: api.url,
-        method: api.method,
-        data: {
-          name: record.name,
-          value: record.value,
-          entity: props.topic,
-        },
-      }).then((res: any) => {
-        loading.value = false;
-        if (res.code != 0) {
-          notification.error({
-            message: "error",
-            description: res.msg,
-          });
+      try {
+        const res = await request<unknown, { code: number; msg: string }>({
+          ...KafkaConfigApi.deleteTopicConfig,
+          data: { name: record.name, entity: props.topic },
+        });
+        if (id !== requestId) return;
+        if (res.code !== 0) {
+          notification.error({ message: "恢复默认失败", description: res.msg });
         } else {
-          message.success(res.msg);
+          message.success("已恢复集群默认值");
           getTopicConfig();
         }
-      });
-    }
-
-    function searchData() {
-      filterData.value = data.value.filter(
-        (e) => e.name.indexOf(search.value) >= 0
-      );
+      } catch {
+        // The request interceptor reports transport errors.
+      } finally {
+        if (id === requestId) loading.value = false;
+      }
     }
 
     function handleCancel() {
-      data.value = [];
       emit("closeTopicConfigDialog", {});
     }
 
-    function openEditConfigDialog(record: any) {
+    function openEditConfigDialog(record: TopicConfigEntry) {
+      if (isCopyLag(record.name)) {
+        showLag.value = true;
+        return;
+      }
       showEditConfigDialog.value = true;
       selectData.value = record;
     }
@@ -204,13 +217,8 @@ export default defineComponent({
       }
     }
 
-    function isDynamic(source: string) {
-      return source.startsWith("DYNAMIC_");
-    }
-
     return {
       columns,
-      show,
       data,
       loading,
       search,
@@ -219,17 +227,25 @@ export default defineComponent({
       selectData,
       getTopicConfig,
       deleteTopicConfig,
-      searchData,
       handleCancel,
       openEditConfigDialog,
       closeEditConfigDialog,
-      isDynamic,
+      isCopyLag,
+      resetPrompt,
+      error,
+      showLag,
     };
   },
 });
 </script>
 
 <style scoped>
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
 .operation-btn {
   margin-right: 3%;
 }

@@ -16,6 +16,8 @@ public class ClusterInfo {
 
     private String clusterId;
 
+    private boolean fencedBrokersSupported;
+
     public Set<BrokerNode> getNodes() {
         return nodes;
     }
@@ -38,5 +40,13 @@ public class ClusterInfo {
 
     public void setClusterId(String clusterId) {
         this.clusterId = clusterId;
+    }
+
+    public boolean isFencedBrokersSupported() {
+        return fencedBrokersSupported;
+    }
+
+    public void setFencedBrokersSupported(boolean fencedBrokersSupported) {
+        this.fencedBrokersSupported = fencedBrokersSupported;
     }
 }

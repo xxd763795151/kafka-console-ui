@@ -6,12 +6,20 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddSubscriptionDTO;
 import com.xuxd.kafka.console.beans.dto.QueryConsumerGroupDTO;
 import com.xuxd.kafka.console.beans.dto.ResetOffsetDTO;
+import com.xuxd.kafka.console.service.ConsumerMemberService;
+import com.xuxd.kafka.console.service.ConsumerOffsetService;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.utils.GroupOffsets;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.kafka.clients.consumer.OffsetResetStrategy;
-import org.apache.kafka.common.ConsumerGroupState;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.GroupState;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.FencedInstanceIdException;
+import org.apache.kafka.common.errors.GroupAuthorizationException;
+import org.apache.kafka.common.errors.UnknownMemberIdException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,6 +38,12 @@ public class ConsumerController {
     @Autowired
     private ConsumerService consumerService;
 
+    @Autowired
+    private ConsumerMemberService memberService;
+
+    @Autowired
+    private ConsumerOffsetService offsetService;
+
     @PostMapping("/group/list")
     public Object getGroupList(@RequestBody(required = false) QueryConsumerGroupDTO dto) {
         if (Objects.isNull(dto)) {
@@ -37,9 +51,9 @@ public class ConsumerController {
         }
         List<String> groupIdList = StringUtils.isNotBlank(dto.getGroupId()) ? Collections.singletonList(dto.getGroupId()) : Collections.emptyList();
 
-        Set<ConsumerGroupState> stateSet = new HashSet<>();
+        Set<GroupState> stateSet = new HashSet<>();
         if (CollectionUtils.isNotEmpty(dto.getStates())) {
-            dto.getStates().stream().forEach(s -> stateSet.add(ConsumerGroupState.valueOf(s.toUpperCase())));
+            dto.getStates().stream().forEach(s -> stateSet.add(GroupState.valueOf(s.toUpperCase())));
         }
         return consumerService.getConsumerGroupList(groupIdList, stateSet);
     }
@@ -57,17 +71,52 @@ public class ConsumerController {
         return consumerService.getConsumerMembers(groupId);
     }
 
+    @Permission("group:member:remove")
+    @ControllerLog("移除消费组成员")
+    @DeleteMapping("/members")
+    public ResponseData removeMembers(@RequestBody ConsumerMemberService.Removal request) {
+        try {
+            memberService.remove(request);
+            return ResponseData.create().success("Kafka 已确认移除请求");
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        } catch (KafkaException ex) {
+            // 整组移除时，Admin 将单个成员的错误包装在 KafkaException 中。
+            var cause = ex.getCause() instanceof KafkaException nested ? nested : ex;
+            if (cause instanceof GroupAuthorizationException) {
+                return ResponseData.create().failed("Kafka 拒绝授权，移除成员需要该消费组的 READ 权限");
+            }
+            String reason = cause instanceof UnknownMemberIdException || cause instanceof FencedInstanceIdException
+                    ? "成员已退出或被替换" : KafkaAdminResults.reason(cause);
+            String hint = "ALL".equals(request.scope()) ? "移除可能部分生效，" : "";
+            return ResponseData.create().failed(reason + "。" + hint + "请核对最新成员列表");
+        }
+    }
+
     @Permission("group:consumer-detail")
     @GetMapping("/detail")
     public Object getConsumerDetail(@RequestParam("groupId") String groupId) {
         return consumerService.getConsumerDetail(groupId);
     }
 
+    @Permission("group:consumer-detail:delete")
+    @ControllerLog("删除消费组分区已提交位点")
+    @DeleteMapping("/offsets")
+    public ResponseData deleteOffsets(@RequestBody ConsumerOffsetService.Deletion request) {
+        try {
+            return ResponseData.create().data(offsetService.deleteOffsets(request)).success();
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(GroupOffsets.failure(ex));
+        }
+    }
+
     @ControllerLog("新增消费组")
     @Permission("group:add")
     @PostMapping("/subscription")
     public Object addSubscription(@RequestBody AddSubscriptionDTO subscriptionDTO) {
-        return consumerService.addSubscription(subscriptionDTO.getGroupId(), subscriptionDTO.getTopic());
+        return consumerService.addSubscription(subscriptionDTO.getGroupId(), subscriptionDTO.getTopic(), subscriptionDTO.getGroupType());
     }
 
     @ControllerLog("重置消费位点")
@@ -83,10 +132,10 @@ public class ConsumerController {
                 switch (offsetDTO.getType()) {
                     case ResetOffsetDTO.Type
                             .EARLIEST:
-                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetResetStrategy.EARLIEST);
+                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetSpec.earliest());
                         break;
                     case ResetOffsetDTO.Type.LATEST:
-                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetResetStrategy.LATEST);
+                        res = consumerService.resetOffsetToEndpoint(offsetDTO.getGroupId(), offsetDTO.getTopic(), OffsetSpec.latest());
                         break;
                     case ResetOffsetDTO.Type.TIMESTAMP:
                         res = consumerService.resetOffsetByDate(offsetDTO.getGroupId(), offsetDTO.getTopic(), offsetDTO.getDateStr());

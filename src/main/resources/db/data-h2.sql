@@ -6,6 +6,18 @@ insert into t_sys_permission(id, name,type,parent_id,permission) values(11,'集�
 insert into t_sys_permission(id, name,type,parent_id,permission) values(12,'属性配置',1,11,'cluster:property-config');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(13,'日志配置',1,11,'cluster:log-config');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(14,'编辑配置',1,11,'cluster:edit');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(15,'磁盘与副本',1,11,'cluster:log-dirs');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(16,'事务查询',1,11,'cluster:transactions');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(17,'终止事务',1,16,'cluster:transactions:terminate');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(18,'客户端遥测订阅',1,11,'cluster:client-metrics');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(19,'新增和编辑订阅',1,18,'cluster:client-metrics:edit');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(20,'删除订阅',1,18,'cluster:client-metrics:delete');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(37,'特性级别更新预检',1,11,'cluster:features:validate');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(38,'升级特性级别',1,37,'cluster:features:upgrade');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(39,'动态仲裁增加 Voter',1,11,'cluster:quorum:add-voter');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(40,'动态仲裁移除 Voter',1,11,'cluster:quorum:remove-voter');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(70,'注销退役 Broker',1,11,'cluster:broker:unregister');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(71,'注销 Controller',1,11,'cluster:controller:unregister');
 
 insert into t_sys_permission(id, name,type,parent_id,permission) values(21,'Topic',0,null,'topic');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(22,'刷新',1,21,'topic:load');
@@ -14,6 +26,7 @@ insert into t_sys_permission(id, name,type,parent_id,permission) values(24,'批�
 insert into t_sys_permission(id, name,type,parent_id,permission) values(25,'删除',1,21,'topic:del');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(26,'分区详情',1,21,'topic:partition-detail');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(27,'首选副本作leader',1,26,'topic:partition-detail:preferred');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(36,'活跃生产者',1,26,'topic:producers');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(28,'增加分区',1,21,'topic:partition-add');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(29,'消费详情',1,21,'topic:consumer-detail');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(30,'属性配置',1,21,'topic:property-config');
@@ -33,6 +46,16 @@ insert into t_sys_permission(id, name,type,parent_id,permission) values(47,'最�
 insert into t_sys_permission(id, name,type,parent_id,permission) values(48,'时间戳',1,45,'group:consumer-detail:timestamp');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(49,'重置位点',1,45,'group:consumer-detail:any');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(50,'位移分区',1,41,'group:offset-partition');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(51,'Share 组配置',1,41,'group:share-config');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(52,'编辑 Share 组配置',1,51,'group:share-config:edit');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(53,'重置 Share 组位点',1,45,'group:share-offset:reset');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(54,'按 Topic 删除 Share 组位点',1,45,'group:share-offset:delete');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(55,'初始化 Share 组位点',1,45,'group:share-offset:initialize');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(56,'重置 Streams 组位点',1,45,'group:streams-offset:reset');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(57,'Streams 分配器配置',1,41,'group:streams-config');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(58,'编辑 Streams 分配器',1,57,'group:streams-config:edit');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(59,'移除消费组成员',1,44,'group:member:remove');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(60,'删除普通消费组分区位点',1,45,'group:consumer-detail:delete');
 
 
 insert into t_sys_permission(id, name,type,parent_id,permission) values(61,'消息',0,null,'message');
@@ -72,6 +95,10 @@ insert into t_sys_permission(id, name,type,parent_id,permission) values(112,'管
 insert into t_sys_permission(id, name,type,parent_id,permission) values(113,'管理消费权限',1,108,'acl:sasl-scram:consumer');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(114,'增加权限',1,108,'acl:sasl-scram:add-auth');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(115,'彻底删除',1,108,'acl:sasl-scram:pure');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(116,'Delegation Token 查询',1,100,'acl:delegation-token');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(117,'申请 Delegation Token',1,116,'acl:delegation-token:create');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(118,'续期 Delegation Token',1,116,'acl:delegation-token:renew');
+insert into t_sys_permission(id, name,type,parent_id,permission) values(119,'使 Delegation Token 失效',1,116,'acl:delegation-token:expire');
 
 insert into t_sys_permission(id, name,type,parent_id,permission) values(140,'用户',0,null,'user-manage');
 insert into t_sys_permission(id, name,type,parent_id,permission) values(141,'用户列表',1,140,'user-manage:user');
@@ -105,8 +132,8 @@ insert into t_sys_permission(id, name,type,parent_id,permission) values(173,'控
 -- t_sys_permission end--
 
 -- t_sys_role start--
-insert into t_sys_role(id, role_name, description, permission_ids) VALUES (1,'超级管理员','超级管理员','12,13,14,22,23,24,25,26,27,28,29,30,34,35,31,32,33,42,43,44,45,46,47,48,49,50,62,63,64,65,66,67,68,69,81,82,83,84,85,86,87,88,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,141,142,143,144,145,146,147,148,149,150,151,152,153,161,162,163,164,165,166,167,168,169,171,170,172,173');
-insert into t_sys_role(id, role_name, description, permission_ids) VALUES (2,'普通管理员','普通管理员，不能更改用户信息','12,13,14,22,23,24,25,26,27,28,29,30,34,35,31,32,33,42,43,44,45,46,47,48,49,50,62,63,64,65,66,67,68,69,81,82,83,84,85,86,87,88,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,141,146,149,150,161,162,163,164,165,166,167,168,169,171,170');
+insert into t_sys_role(id, role_name, description, permission_ids) VALUES (1,'超级管理员','超级管理员','12,13,14,15,16,17,18,19,20,37,38,39,40,70,71,22,23,24,25,26,27,36,28,29,30,34,35,31,32,33,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,62,63,64,65,66,67,68,69,81,82,83,84,85,86,87,88,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,141,142,143,144,145,146,147,148,149,150,151,152,153,161,162,163,164,165,166,167,168,169,171,170,172,173');
+insert into t_sys_role(id, role_name, description, permission_ids) VALUES (2,'普通管理员','普通管理员，不能更改用户信息','12,13,14,15,16,18,22,23,24,25,26,27,36,28,29,30,34,35,31,32,33,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,62,63,64,65,66,67,68,69,81,82,83,84,85,86,87,88,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,141,146,149,150,161,162,163,164,165,166,167,168,169,171,170');
 -- insert into t_sys_role(id, role_name, description, permission_ids) VALUES (2,'访客','访客','12,13,22,26,29,32,44,45,50,62,63,81,83,85,141,146,149,150,161,163');
 -- t_sys_role end--
 

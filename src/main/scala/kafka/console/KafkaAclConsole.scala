@@ -2,13 +2,18 @@ package kafka.console
 
 import java.util
 import java.util.concurrent.TimeUnit
-import java.util.{Collections, List}
+import java.util.{Collections, List, OptionalLong}
 import com.xuxd.kafka.console.beans.AclEntry
+import com.xuxd.kafka.console.beans.dto.DelegationTokenTarget
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
+import com.xuxd.kafka.console.utils.KafkaAdminResults
 import org.apache.commons.lang3.StringUtils
+import org.apache.kafka.clients.admin.{Admin, CreateAclsOptions, CreateDelegationTokenOptions, DescribeDelegationTokenOptions, DescribeFeaturesOptions, ExpireDelegationTokenOptions, RenewDelegationTokenOptions}
 import org.apache.kafka.common.acl._
 import org.apache.kafka.common.resource.{ResourcePattern, ResourcePatternFilter, ResourceType}
 import org.apache.kafka.common.security.auth.KafkaPrincipal
+import org.apache.kafka.common.security.token.delegation.{DelegationToken, TokenInformation}
+import org.apache.kafka.server.common.MetadataVersion
 
 import scala.jdk.CollectionConverters.SetHasAsJava
 
@@ -19,6 +24,48 @@ import scala.jdk.CollectionConverters.SetHasAsJava
  * @date 2021-08-28 19:53:06
  * */
 class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig) with Logging {
+
+    def describeDelegationTokens(): List[TokenInformation] = withAdminClient { admin =>
+        // owners 不指定时查询当前主体可见的令牌，空列表则不会匹配任何令牌。
+        val options = withTimeoutMs(new DescribeDelegationTokenOptions())
+        val tokens = KafkaAdminResults.await(admin.describeDelegationToken(options).delegationTokens())
+        // 查询只返回元数据，HMAC 仅在申请成功时提供。
+        tokens.stream().map[TokenInformation](_.tokenInfo()).toList
+    }
+
+    def createDelegationToken(options: CreateDelegationTokenOptions): DelegationToken = withAdminClient { admin =>
+        KafkaAdminResults.await(admin.createDelegationToken(withTimeoutMs(options)).delegationToken())
+    }
+
+    def renewDelegationToken(owner: KafkaPrincipal, target: DelegationTokenTarget,
+                             options: RenewDelegationTokenOptions): OptionalLong = withVerifiedToken(owner, target) { (admin, hmac) =>
+        val result = admin.renewDelegationToken(hmac, withTimeoutMs(options))
+        OptionalLong.of(KafkaAdminResults.await(result.expiryTimestamp()))
+    }
+
+    def expireDelegationToken(owner: KafkaPrincipal, target: DelegationTokenTarget,
+                              options: ExpireDelegationTokenOptions): OptionalLong = withVerifiedToken(owner, target) { (admin, hmac) =>
+        // 重新查询期间剩余时长可能已缩短。Kafka 的延迟失效也能延长期限，提交前再检查一次。
+        val delay = options.expiryTimePeriodMs()
+        if (delay >= 0 && delay >= target.expiryTimestamp() - System.currentTimeMillis()) OptionalLong.empty()
+        else {
+            val result = admin.expireDelegationToken(hmac, withTimeoutMs(options))
+            OptionalLong.of(KafkaAdminResults.await(result.expiryTimestamp()))
+        }
+    }
+
+    private def withVerifiedToken(owner: KafkaPrincipal, target: DelegationTokenTarget)
+                                 (change: (Admin, Array[Byte]) => OptionalLong): OptionalLong = withAdminClient { admin =>
+        // 在同一连接上复核页面快照，HMAC 仅在此处传给 Kafka。
+        val query = withTimeoutMs(new DescribeDelegationTokenOptions().owners(Collections.singletonList(owner)))
+        val tokens = KafkaAdminResults.await(admin.describeDelegationToken(query).delegationTokens())
+        val matched = tokens.stream().filter { token =>
+            val info = token.tokenInfo()
+            info.tokenId() == target.tokenId() && info.owner() == owner && info.issueTimestamp() == target.issueTimestamp() &&
+                info.expiryTimestamp() == target.expiryTimestamp() && info.maxTimestamp() == target.maxTimestamp()
+        }.findFirst()
+        if (matched.isEmpty) OptionalLong.empty() else change(admin, matched.get().hmac())
+    }
 
     def getAclList(entry: AclEntry): List[AclBinding] = {
 
@@ -44,7 +91,11 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
                         principal = f.entryFilter().principal();
                     }
 
-                    val host: String = if (entry.getHost != null) f.entryFilter().host() else null
+                    val host: String = if (entry.getHost != null) {
+                        f.entryFilter().host()
+                    } else {
+                        null
+                    }
                     val filter = new AclBindingFilter(new ResourcePatternFilter(resourceType, name, f.patternFilter().patternType()),
                         new AccessControlEntryFilter(principal, host, AclOperation.ANY, AclPermissionType.ANY))
                     log.info(filter.toString)
@@ -54,21 +105,34 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         }
     }
 
-    def addAcl(acls: List[AclBinding]): Boolean = {
-        withAdminClient(adminClient => {
-            try {
-                val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-                adminClient.createAcls(acls).all().get(timeoutMs, TimeUnit.MILLISECONDS)
-                true
-            } catch {
-                case e: Exception => log.error("addAcl error", e)
-                    false
-            }
-        }).asInstanceOf[Boolean]
+    def checkCidrSupport(): String = withAdminClient(requireCidrSupport)
+
+    private def requireCidrSupport(admin: Admin): String = {
+        val metadata = KafkaAdminResults.await(admin.describeFeatures(withTimeoutMs(new DescribeFeaturesOptions())).featureMetadata())
+        val version = metadata.finalizedFeatures().get(MetadataVersion.FEATURE_NAME)
+        val minimum = MetadataVersion.IBP_4_4_IV1
+        val requirement = s"CIDR 主机需要 metadata.version ≥ ${minimum.version()}"
+        if (metadata.finalizedFeaturesEpoch().isEmpty || version == null) {
+            throw new IllegalArgumentException(s"$requirement，集群未报告生效级别")
+        }
+        val level = version.maxVersionLevel()
+        val current = MetadataVersion.values().find(_.featureLevel() == level)
+            .map(_.version()).getOrElse(s"级别 $level")
+        if (level < minimum.featureLevel()) {
+            throw new IllegalArgumentException(s"$requirement，当前为 $current")
+        }
+        current
+    }
+
+    def addAcl(acls: List[AclBinding]): Unit = withAdminClient { admin =>
+        if (acls.stream().anyMatch(_.entry().host().contains("/"))) {
+            requireCidrSupport(admin)
+        }
+        KafkaAdminResults.await(admin.createAcls(acls, withTimeoutMs(new CreateAclsOptions())).all())
     }
 
     // must param: entry.topic, entry.user
-    def addProducerAcl(entry: AclEntry): Boolean = {
+    def addProducerAcl(entry: AclEntry): Unit = {
         // topic
         // user
         val param = entry.toAclBinding
@@ -79,7 +143,7 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         addAcl(new util.ArrayList[AclBinding](getAclBindings(binding, Set(AclOperation.CREATE, AclOperation.DESCRIBE, AclOperation.WRITE)).asJava))
     }
 
-    def addConsumerAcl(topicEntry: AclEntry, groupEntry: AclEntry): Boolean = {
+    def addConsumerAcl(topicEntry: AclEntry, groupEntry: AclEntry): Unit = {
         // topic
         // group
         // user
