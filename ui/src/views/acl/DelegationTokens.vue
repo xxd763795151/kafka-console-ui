@@ -1,0 +1,83 @@
+<template>
+  <section class="tokens">
+    <div class="toolbar">
+      <a-input v-model:value="search" allow-clear aria-label="搜索令牌"
+        placeholder="搜索令牌 ID、所有者、申请人或续期人">
+        <template #prefix><SearchOutlined /></template>
+      </a-input>
+      <a-button v-action:acl:delegation-token :loading="loading" @click="refresh">
+        <template #icon><ReloadOutlined /></template>刷新
+      </a-button>
+    </div>
+    <a-alert v-if="error" type="warning" :message="error" show-icon />
+    <template v-else>
+      <p class="scope">
+        <strong v-if="data">可见 {{ data.length }} 条</strong>
+        仅显示当前 Kafka 连接账号有权查看的令牌。按当前到期时间升序排列，时间使用浏览器本地时区。
+      </p>
+      <a-table :columns="columns" :data-source="rows" row-key="tokenId" :loading="loading"
+        size="middle" table-layout="fixed" :scroll="{ x: 1080 }" :pagination="{ hideOnSinglePage: true }"
+        :locale="{ emptyText: data?.length ? '没有符合搜索条件的令牌' : '当前 Kafka 连接账号暂无可见令牌' }">
+        <template #bodyCell="{ column, record, text }">
+          <template v-if="column.key === 'renewers'">
+            <code v-for="principal in record.renewers" :key="principal">{{ principal }}</code>
+            <span v-if="!record.renewers.length" class="muted">无</span>
+          </template>
+          <template v-else-if="typeof text === 'number'">
+            <time v-if="validTime(text)">{{ dayjs(text).format('YYYY-MM-DD HH:mm:ss') }}</time>
+            <span v-else class="muted">未报告</span>
+          </template>
+          <code v-else-if="text">{{ text }}</code>
+          <span v-else class="muted">未报告</span>
+        </template>
+      </a-table>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import dayjs from 'dayjs';
+import { KafkaAclApi } from '@/utils/api';
+import { useDiagnostic } from '@/utils/use-diagnostic';
+
+interface TokenRow {
+  tokenId: string;
+  owner: string;
+  requester: string | null;
+  renewers: string[];
+  issueTimestamp: number;
+  expiryTimestamp: number;
+  maxTimestamp: number;
+}
+
+const { data, loading, error, refresh } = useDiagnostic<TokenRow[]>(KafkaAclApi.delegationTokens);
+const search = ref('');
+const rows = computed(() => {
+  const term = search.value.trim().toLowerCase();
+  return data.value?.filter(row => [row.tokenId, row.owner, row.requester, ...row.renewers]
+    .some(value => value?.toLowerCase().includes(term))) ?? [];
+});
+const validTime = (ms: number) => Number.isSafeInteger(ms) && ms >= 0 && dayjs(ms).isValid();
+const columns = [
+  { title: '令牌 ID', dataIndex: 'tokenId', width: 210 },
+  { title: '所有者', dataIndex: 'owner' },
+  { title: '申请人', dataIndex: 'requester' },
+  { title: '续期人', key: 'renewers' },
+  { title: '签发时间', dataIndex: 'issueTimestamp', width: 174 },
+  { title: '当前到期时间', dataIndex: 'expiryTimestamp', width: 174 },
+  { title: '最晚到期时间', dataIndex: 'maxTimestamp', width: 174 },
+];
+</script>
+
+<style scoped>
+.tokens { min-width: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
+.toolbar .ant-input-affix-wrapper { flex: 1 1 220px; max-width: 420px; }
+.scope, .muted { color: #526373; font-size: 13px; }
+.scope { margin: 0 0 12px; }
+.scope strong { margin-right: 10px; color: #0f766e; }
+code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>

@@ -5,22 +5,32 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
+import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.exception.UnAuthorizedException;
 import com.xuxd.kafka.console.service.impl.AclServiceImpl;
 import kafka.console.KafkaAclConsole;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.acl.AclBinding;
 import org.apache.kafka.common.errors.ClusterAuthorizationException;
+import org.apache.kafka.common.errors.DelegationTokenAuthorizationException;
+import org.apache.kafka.common.errors.DelegationTokenDisabledException;
 import org.apache.kafka.common.errors.TimeoutException;
+import org.apache.kafka.common.errors.UnsupportedByAuthenticationException;
+import org.apache.kafka.common.errors.UnsupportedVersionException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
+import org.apache.kafka.common.security.auth.KafkaPrincipal;
+import org.apache.kafka.common.security.token.delegation.DelegationToken;
+import org.apache.kafka.common.security.token.delegation.TokenInformation;
 import org.apache.kafka.server.common.MetadataVersion;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import scala.Function1;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.*;
 
@@ -35,16 +45,81 @@ class AclServiceImplTest {
             return operation.apply(admin);
         }
     };
-    private final AclService service = new AclServiceImpl(mock(), console, mock());
+    private final ClusterRoleRelationService clusterRoles = mock();
+    private final AclService service = new AclServiceImpl(mock(), console, mock(), clusterRoles);
 
     @BeforeEach void selectCluster() {
         var context = new ContextConfig();
+        context.setClusterInfoId(31L);
         context.setRequestTimeoutMs(2300);
         ContextConfigHolder.CONTEXT_CONFIG.set(context);
     }
 
     @AfterEach void clearCluster() {
         ContextConfigHolder.CONTEXT_CONFIG.remove();
+    }
+
+    @Test void tokenQueryChecksTheSelectedClusterBeforeOpeningAdmin() {
+        doThrow(new UnAuthorizedException("denied")).when(clusterRoles).requireClusterAccess(31L);
+        assertThrows(UnAuthorizedException.class, service::getDelegationTokens);
+        verifyNoInteractions(admin);
+    }
+
+    @Test void visibleTokensUseConnectionTimeoutAndNoOwnerRestriction() {
+        var result = mock(DescribeDelegationTokenResult.class);
+        when(admin.describeDelegationToken(any())).thenReturn(result);
+        when(result.delegationTokens()).thenReturn(KafkaFuture.completedFuture(List.of()));
+        var response = service.getDelegationTokens();
+        assertEquals(ResponseData.SUCCESS_CODE, response.getCode());
+        assertEquals(List.of(), response.getData());
+        verify(admin).describeDelegationToken(argThat(o -> o.owners() == null && o.timeoutMs() == 2300));
+        verifyNoMoreInteractions(admin);
+    }
+
+    @Test void tokenResponseContainsOnlyMetadataAndSortsByExpiry() {
+        var owner = new KafkaPrincipal("User", "alice");
+        var requester = new KafkaPrincipal("User", "admin");
+        var renewer = new KafkaPrincipal("User", "ops:west");
+        var current = new TokenInformation("recent", owner, requester, List.of(renewer), 12, 400, 300);
+        var legacy = new TokenInformation("older", owner, new KafkaPrincipal("", ""), List.of(), 0, 500, 200);
+        var token = mock(DelegationToken.class);
+        when(token.tokenInfo()).thenReturn(current);
+        var result = mock(DescribeDelegationTokenResult.class);
+        when(admin.describeDelegationToken(any())).thenReturn(result);
+        when(result.delegationTokens()).thenReturn(KafkaFuture.completedFuture(List.of(
+                token, new DelegationToken(legacy, new byte[]{1, 2, 3, 4}))));
+
+        var response = service.getDelegationTokens();
+        assertEquals(List.of(
+                new DelegationTokenVO("older", "User:alice", null, List.of(), 0, 200, 500),
+                new DelegationTokenVO("recent", "User:alice", "User:admin", List.of("User:ops:west"), 12, 300, 400)
+        ), response.getData());
+        verify(token, only()).tokenInfo();
+        var json = JsonMapper.builder().build().writeValueAsString(response);
+        assertFalse(json.toLowerCase(Locale.ROOT).contains("hmac"));
+        assertFalse(json.contains("AQIDBA=="));
+    }
+
+    @Test void tokenFailuresAreDistinctAndNeverEchoKafkaMessages() {
+        var result = mock(DescribeDelegationTokenResult.class);
+        when(admin.describeDelegationToken(any())).thenReturn(result);
+        String sensitive = "private-error-details";
+        Map<Exception, String> failures = Map.of(
+                new DelegationTokenDisabledException(sensitive), "未启用",
+                new UnsupportedByAuthenticationException(sensitive), "当前连接不允许",
+                new DelegationTokenAuthorizationException(sensitive), "拒绝查询",
+                new UnsupportedVersionException(sensitive), "不支持",
+                new TimeoutException(sensitive), "超时");
+        failures.forEach((cause, expected) -> {
+            var future = new KafkaFutureImpl<List<DelegationToken>>();
+            future.completeExceptionally(cause);
+            when(result.delegationTokens()).thenReturn(future);
+            var response = service.getDelegationTokens();
+            assertEquals(ResponseData.FAILED_CODE, response.getCode());
+            assertNull(response.getData());
+            assertTrue(response.getMsg().contains(expected));
+            assertFalse(response.getMsg().contains(sensitive));
+        });
     }
 
     @Test void invalidHostNeverReachesKafkaOrFallsBackToWildcard() {

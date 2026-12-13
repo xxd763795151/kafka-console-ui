@@ -11,6 +11,8 @@ import com.xuxd.kafka.console.beans.dto.ClusterRoleRelationDTO;
  **/
 public interface ClusterRoleRelationService {
 
+    void requireClusterAccess(Long clusterInfoId);
+
     ResponseData select();
 
     ResponseData add(ClusterRoleRelationDTO dto);

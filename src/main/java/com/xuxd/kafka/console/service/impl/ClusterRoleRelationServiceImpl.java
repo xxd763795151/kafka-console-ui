@@ -11,6 +11,8 @@ import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.dao.ClusterRoleRelationMapper;
 import com.xuxd.kafka.console.dao.SysRoleMapper;
+import com.xuxd.kafka.console.exception.UnAuthorizedException;
+import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -45,6 +47,20 @@ public class ClusterRoleRelationServiceImpl implements ClusterRoleRelationServic
         this.roleMapper = roleMapper;
         this.clusterInfoMapper = clusterInfoMapper;
         this.authConfig = authConfig;
+    }
+
+    @Override
+    public void requireClusterAccess(Long clusterInfoId) {
+        if (!authConfig.isEnable() || !authConfig.isEnableClusterAuthority()) {
+            return;
+        }
+        var credentials = CredentialsContext.get();
+        var roles = credentials == null ? null : credentials.getRoleIdList();
+        if (clusterInfoId == null || roles == null || roles.isEmpty()
+                || !mapper.exists(new QueryWrapper<ClusterRoleRelationDO>()
+                .eq("cluster_info_id", clusterInfoId).in("role_id", roles))) {
+            throw new UnAuthorizedException("无权访问当前集群");
+        }
     }
 
     @Override

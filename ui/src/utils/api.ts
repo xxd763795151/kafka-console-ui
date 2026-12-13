@@ -4,6 +4,7 @@ export interface ApiConfig {
 }
 
 export const KafkaAclApi: Record<string, ApiConfig> = {
+  delegationTokens: { url: '/acl/delegation-tokens', method: 'get' },
   validateHost: {
     url: '/acl/validate-host',
     method: 'post',

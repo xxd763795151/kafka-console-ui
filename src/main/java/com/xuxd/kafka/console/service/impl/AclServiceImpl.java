@@ -5,10 +5,12 @@ import com.xuxd.kafka.console.beans.CounterList;
 import com.xuxd.kafka.console.beans.CounterMap;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dos.KafkaUserDO;
+import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.beans.vo.KafkaUserDetailVO;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.dao.KafkaUserMapper;
 import com.xuxd.kafka.console.service.AclService;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import com.xuxd.kafka.console.utils.SaslUtil;
 import kafka.console.KafkaAclConsole;
@@ -20,7 +22,10 @@ import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.acl.AclBinding;
 import org.apache.kafka.common.acl.AclOperation;
 import org.apache.kafka.common.config.SaslConfigs;
+import org.apache.kafka.common.errors.AuthorizationException;
+import org.apache.kafka.common.errors.DelegationTokenDisabledException;
 import org.apache.kafka.common.errors.SecurityDisabledException;
+import org.apache.kafka.common.errors.UnsupportedByAuthenticationException;
 import org.apache.kafka.server.authorizer.internals.CidrUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -45,12 +50,36 @@ public class AclServiceImpl implements AclService {
     private final KafkaConfigConsole configConsole;
     private final KafkaAclConsole aclConsole;
     private final KafkaUserMapper kafkaUserMapper;
+    private final ClusterRoleRelationService clusterRoles;
 
     public AclServiceImpl(KafkaConfigConsole configConsole, KafkaAclConsole aclConsole,
-                          ObjectProvider<KafkaUserMapper> kafkaUserMapper) {
+                          ObjectProvider<KafkaUserMapper> kafkaUserMapper, ClusterRoleRelationService clusterRoles) {
         this.configConsole = configConsole;
         this.aclConsole = aclConsole;
         this.kafkaUserMapper = kafkaUserMapper.getIfAvailable();
+        this.clusterRoles = clusterRoles;
+    }
+
+    @Override
+    public ResponseData<List<DelegationTokenVO>> getDelegationTokens() {
+        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
+        var response = new ResponseData<List<DelegationTokenVO>>();
+        try {
+            var rows = aclConsole.describeDelegationTokens().stream()
+                    .map(DelegationTokenVO::from)
+                    .sorted(Comparator.comparingLong(DelegationTokenVO::expiryTimestamp)
+                            .thenComparing(DelegationTokenVO::tokenId))
+                    .toList();
+            return response.data(rows).success();
+        } catch (DelegationTokenDisabledException ex) {
+            return response.failed("当前 Kafka 集群未启用 Delegation Token");
+        } catch (UnsupportedByAuthenticationException ex) {
+            return response.failed("当前连接不允许查询令牌，请使用非令牌的 SASL 认证或双向 TLS 认证");
+        } catch (AuthorizationException ex) {
+            return response.failed("Kafka 拒绝查询令牌，请检查当前连接账号的授权");
+        } catch (KafkaException ex) {
+            return response.failed(KafkaAdminResults.reason(ex));
+        }
     }
 
     @Override public ResponseData<Set<String>> getUserList() {
