@@ -1,6 +1,8 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**全部 5 个阶段计划项已完成。阶段 5 已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级、动态仲裁 Voter 增减、退役 Broker 注销，以及 Controller 注销。**
+**阶段 0 至 5 的开发计划项已完成。** [1.3.0 发布前回归](#130-发布前回归)仍有一项环境限制，Windows 原生 Kafka Broker 删除 Topic 后可能退出。
+
+阶段 5 已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级、动态仲裁 Voter 增减、退役 Broker 注销，以及 Controller 注销。
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -57,7 +59,24 @@ mvn -B -Pdeploy package "-Dtest=ClientCacheKeyTest,ReplicaReassignmentsTest,Cont
 
 **回归中修复的问题。** 客户端缓存原先只按 Broker 地址复用连接。现在使用管理台集群 ID、连接参数及本次操作的配置快照区分连接，认证信息变更后会创建新客户端。首次登录时，页面会等认证和默认集群选择完成后再加载业务数据。默认集群选择与集群列表共用角色范围和连接属性可见性规则。
 
-**Windows 删除 Topic。** 管理台提交删除后，测试 Broker 重命名分区目录时抛出 `AccessDeniedException` 并退出，首次重启仍遇到同一分区目录。停机隔离本次创建的临时分区目录后，原节点已重启并通过管理台读回节点与协议明细。此次未验收 Windows 上删除 Topic 后 Broker 持续可用，后续复测使用独立数据目录。
+### 1.3.0 发布前回归
+
+2026-12-13 从独立构建目录验收。本次重跑全量自动化测试，并从发行包抽查以下流程。多 Broker 重分配、跨集群同步、SASL/ACL 和实际仲裁变更沿用各阶段的专项记录。
+
+| 范围 | 结果 |
+| --- | --- |
+| 构建与发行包 | Node.js 24.13.0 下执行 `npm ci` 和 `npm run build`，类型检查和生产构建通过。Vite 提示主 JS 包约 1.65 MB。JDK 17.0.12 和内存 H2 下，27 个测试类共 185 项通过，0 失败、0 错误、0 跳过。ZIP 与 tar.gz 内文件逐一比对一致，JAR 内 6 个 Kafka 模块均为 4.4.0，26 个前端文件与本次构建一致。 |
+| ZIP 启动与权限 | 用 `bin/start.ps1` 启动。浏览器登录后九个业务页面可加载，首页显示 Broker 的 77 项可用 API 和 2 项不可用 API。未登录访问集群返回 401，普通管理员查询注销操作所需的 Controller 列表返回 403。在线 Broker 注销、活跃 Controller 注销和移除最后一个 Voter 均在预览时被拦截。 |
+| 消息与消费组 | 页面留空属性创建 Topic。另一个 Topic 通过接口从 1 个分区扩至 2 个，核对副本、ISR、ELR、目录和消息 Key、中文正文及 Header。创建 Classic 与 Consumer 组，重置 Consumer 位点，核对 CSV 预览后初始化 Share 组。批量重置时有效分区成功、缺失 Topic 单独失败，源组位点保持不变。已核对事务空列表、活跃生产者以及遥测订阅创建、回读和删除。 |
+| Linux 启动脚本 | 按 README 执行 `sh bin/start.sh` 时，`dash` 将 Bash 的算术比较解析为重定向，报 `cannot open 17`，导致最低版本检查失效。改用 POSIX 整数比较后重新组装发行包，只有 [bin/start.sh](../../bin/start.sh) 变化。在 `sh` 和 Bash 下模拟 Java 8、11、16 以及无法解析的版本，均被拦截。 |
+
+**删除 Topic 的对照结果。** 每次使用独立的 Kafka 4.4.0 单节点 KRaft 集群。先在单分区单副本 Topic 写入一条消息，再提交删除并观察 Broker 是否持续可用。
+
+- **Windows 11 原生 Broker 未通过。** 管理台 `DELETE /topic` 返回 HTTP 200、业务码 0。随后 Broker 将分区目录重命名为 `*-delete` 时抛出 `AccessDeniedException`，唯一日志目录被标记为故障，进程退出。原样重启时重命名为 `*-stray` 再次失败。另一套集群仅使用 Kafka 原生命令行，`TopicCommand --delete` 退出码为 0，Broker 同样报错并以 1 退出。该现象可独立于管理台复现。
+- **恢复核对。** 在第一个临时 Broker 停机后，仅隔离本轮已删除 Topic 的测试分区目录。重启后，原集群 ID、保留 Topic 的两个分区、原消息及 Consumer 和 Share 位点均可读回，新消息也能写入和读取。
+- **Linux 对照通过。** 在隔离的 Linux 容器内使用 JRE 17、tar.gz 发行包和独立文件 H2。删除后管理台和 Kafka 命令行均只能查到保留的业务 Topic，Broker 持续可读，待删除分区目录约一分钟后清理完成。重启 Broker 和管理台，取消启动时注入的集群地址后仍可登录并从 H2 读取原集群，保留的消息可读，新消息可写入并读回。
+
+**发布注意事项。** 在原生 Windows Broker 上避免对重要数据执行 Topic 删除。收到成功答复后仍需核对 Broker 日志、剩余 Topic 的读写和重启结果。待 Broker 版本或运行环境变化后，再用独立数据目录复测。
 
 ### 阶段 3 实现与验证
 
@@ -384,5 +403,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-13 | 5 · 第十九批 | 完成动态仲裁移除 Voter。通过真实三 Voter 动态仲裁与静态仲裁集群验证 `kraft.version ≥ 1`、增减权限分离、存量角色升级、Kafka ACL、Leader 与多数派/自动重连风险提示、HTTP 与浏览器逐一缩容至单 Voter（降级为 Observer）、末节点保护及 Kafka 命令行独立回读。JDK 17 和内存 H2 下 171 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持退役 Broker 注销（`unregisterBroker`）。独立授权，核对目标 Broker 已离线且不再承载副本或确认风险，提交后回读集群 Broker 列表。 |
 | 2026-12-13 | 5 · 第二十批 | 完成退役 Broker 注销与集群页在线/已隔离 Broker 展示。通过真实四节点 Kafka 4.4.0 集群（SASL/SCRAM + ACL、启用 ELR）验证在线与未注册拦截、独立授权、存量角色升级、集群数据权限、Kafka `DESCRIBE`/`ALTER` ACL、无副本节点 HTTP 注销与承载 ELR/单副本节点浏览器风险确认注销，并经 Kafka `ClusterTool` 与 `TopicCommand` 独立回读核实。JDK 17 和内存 H2 下 179 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 Controller 注销（`unregisterController`）。单独检查 `metadata.version ≥ 4.4-IV2`，独立授权，拦截注销当前活跃 Controller，核对是否仍在仲裁 Voter 列表中，确认后回读核实。 |
 | 2026-12-13 | 5 · 第二十一批 | 完成 Controller 注销与已注册 Controller 列表核对。通过真实 `4.4-IV2` 三节点动态仲裁集群和 `4.4-IV1` 集群验证版本门禁、活跃 Leader 拦截、`bootstrap.controllers` 跨集群 ID 校验、独立授权、存量角色升级、集群数据权限、Kafka `DESCRIBE`/`ALTER` ACL、Voter 风险确认浏览器注销及已移出仲裁停机节点 HTTP 注销，并经 Kafka `ClusterTool` 独立回读核实。JDK 17 和内存 H2 下 185 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 阶段 5 及本次 Kafka 4.4.0 升级计划项已全部完成。后续按需开展新需求迭代或回归维护。 |
+| 2026-12-13 | 2 · 1.3.0 发布前回归 | 185 项测试、前端构建、双格式发行包比对及关键业务回归通过。修复 Linux 启动脚本的 Java 版本检查。Linux 删除、清理与重启通过，Windows 原生 Broker 经管理台和 Kafka 命令行均复现目录重命名失败。 | 保留 Windows 风险提示，待 Broker 或环境变化后复测删除与重启。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。
