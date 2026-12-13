@@ -86,7 +86,24 @@ public class DiagnosticsController {
                 .data(quorumVoters.addVoter(request)).success();
     }
 
-    @Permission("cluster:quorum:add-voter")
+    @Permission("cluster:quorum:remove-voter")
+    @PostMapping("/quorum/voters/remove/preview")
+    public ResponseData<QuorumVoterService.RemoveVoterPlan> previewRemoveVoter(
+            @RequestBody QuorumVoterService.RemoveVoterPreviewRequest request) {
+        return ResponseData.create(QuorumVoterService.RemoveVoterPlan.class)
+                .data(quorumVoters.previewRemoveVoter(request)).success();
+    }
+
+    @Permission("cluster:quorum:remove-voter")
+    @ControllerLog("动态仲裁移除 Voter")
+    @PostMapping("/quorum/voters/remove")
+    public ResponseData<QuorumVoterService.RemoveVoterReport> removeVoter(
+            @RequestBody QuorumVoterService.RemoveVoterRequest request) {
+        return ResponseData.create(QuorumVoterService.RemoveVoterReport.class)
+                .data(quorumVoters.removeVoter(request)).success();
+    }
+
+    @Permission({"cluster:quorum:add-voter", "cluster:quorum:remove-voter"})
     @GetMapping("/quorum/verify")
     public ResponseData<DiagnosticsService.Quorum> verifyQuorum(@RequestParam String connectionId,
                                                                 @RequestParam String clusterId) {

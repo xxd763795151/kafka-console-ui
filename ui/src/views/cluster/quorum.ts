@@ -55,6 +55,34 @@ export interface AddVoterReport {
   readbackError: string | null;
 }
 
+export interface RemoveVoterPlan {
+  planId: string;
+  clusterId: string;
+  kraftVersion: number;
+  voterId: number;
+  directoryId: string;
+  endpoints: string[];
+  targetIsLeader: boolean;
+  currentVoterIds: number[];
+  remainingVoterIds: number[];
+  currentVoterCount: number;
+  remainingVoterCount: number;
+  currentFaultTolerance: number;
+  remainingFaultTolerance: number;
+  warnings: string[];
+}
+
+export interface RemoveVoterReport {
+  voterId: number;
+  directoryId: string;
+  accepted: boolean;
+  error: string | null;
+  readback: Quorum | null;
+  voterRemoved: boolean;
+  presentAsObserver: boolean;
+  readbackError: string | null;
+}
+
 const LISTENER_RE = /^[A-Z0-9._-]+$/;
 const VOTER_ID_RE = /^(?:0|[1-9][0-9]{0,9})$/;
 const PORT_RE = /^[1-9][0-9]{0,4}$/;
@@ -128,4 +156,11 @@ export function matchVoterInQuorum(quorum: Quorum | null, voterId: number, direc
   const actual = voter ? [...voter.endpoints].sort() : [];
   const endpointsMatched = voterPresent && expected.length === actual.length && expected.every((v, i) => v === actual[i]);
   return { voterPresent, directoryMatched, endpointsMatched };
+}
+
+export function matchRemovedVoter(quorum: Quorum | null, voterId: number, directoryId: string) {
+  const voterRemoved = quorum != null && !quorum.replicas.some(r => r.role === 'Voter' && r.id === voterId);
+  const presentAsObserver = quorum != null
+    && quorum.replicas.some(r => r.role === 'Observer' && r.id === voterId && r.directoryId === directoryId);
+  return { voterRemoved, presentAsObserver };
 }

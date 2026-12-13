@@ -9,6 +9,8 @@ import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.QuorumVoterService.AddVoterPreviewRequest;
 import com.xuxd.kafka.console.service.QuorumVoterService.AddVoterRequest;
 import com.xuxd.kafka.console.service.QuorumVoterService.EndpointInput;
+import com.xuxd.kafka.console.service.QuorumVoterService.RemoveVoterPreviewRequest;
+import com.xuxd.kafka.console.service.QuorumVoterService.RemoveVoterRequest;
 import com.xuxd.kafka.console.service.impl.QuorumVoterServiceImpl;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.KafkaFuture;
@@ -442,5 +444,202 @@ class QuorumVoterServiceTest {
             assertTrue(report.error().contains(entry.getValue()), report.error());
             assertFalse(report.error().contains("internal-"));
         }
+    }
+
+    private QuorumInfo threeVoterQuorum(long epoch, long hwm, long voter3Leo, Long voter3Fetch) {
+        var v1 = replica(1, VOTER_1_DIR, 200L, 3000L, 3000L);
+        var v2 = replica(2, VOTER_2_DIR, 200L, 3000L, 3000L);
+        var v3 = replica(3, OTHER_DIR, voter3Leo, voter3Fetch, voter3Fetch);
+        var n1 = node(1, new RaftVoterEndpoint("CONTROLLER", "127.0.0.1", 9093));
+        var n2 = node(2, new RaftVoterEndpoint("CONTROLLER", "127.0.0.1", 9095));
+        var n3 = node(3, new RaftVoterEndpoint("CONTROLLER", "127.0.0.1", 9097));
+        return quorum(1, epoch, hwm, List.of(v1, v2, v3), List.of(), Map.of(1, n1, 2, n2, 3, n3));
+    }
+
+    private RemoveVoterRequest prepareRemovePlan(int voterId, Uuid dir) {
+        stubCluster("cluster-abc");
+        stubKraftVersion(7L, (short) 1);
+        stubQuorum(threeVoterQuorum(3L, 200L, 200L, 3000L));
+        var plan = service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", Integer.toString(voterId), dir.toString()));
+        clearInvocations(admin);
+        return new RemoveVoterRequest("31", plan.planId(), dir.toString());
+    }
+
+    @Test void previewRemoveVoterComputesFaultToleranceLeaderAndUnhealthyRemainingWarnings() {
+        stubCluster("cluster-abc");
+        stubKraftVersion(7L, (short) 1);
+        stubQuorum(threeVoterQuorum(3L, 200L, 150L, null));
+
+        var planFollower = service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "2", VOTER_2_DIR.toString()));
+        assertEquals("cluster-abc", planFollower.clusterId());
+        assertEquals(1, planFollower.kraftVersion());
+        assertFalse(planFollower.targetIsLeader());
+        assertEquals(List.of(1, 2, 3), planFollower.currentVoterIds());
+        assertEquals(List.of(1, 3), planFollower.remainingVoterIds());
+        assertEquals(1, planFollower.currentFaultTolerance());
+        assertEquals(0, planFollower.remainingFaultTolerance());
+        assertEquals(List.of("CONTROLLER://127.0.0.1:9095"), planFollower.endpoints());
+        assertTrue(planFollower.warnings().stream().anyMatch(w -> w.contains("容错能力")));
+        assertTrue(planFollower.warnings().stream().anyMatch(w -> w.contains("节点 3")));
+
+        var planLeader = service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "1", VOTER_1_DIR.toString()));
+        assertTrue(planLeader.targetIsLeader());
+        assertTrue(planLeader.warnings().stream().anyMatch(w -> w.contains("当前仲裁 Leader")));
+
+        stubQuorum(expandedQuorum(2L, 105L));
+        var planToOne = service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "2", VOTER_2_DIR.toString()));
+        assertEquals(1, planToOne.remainingVoterCount());
+        assertTrue(planToOne.warnings().stream().anyMatch(w -> w.contains("仅剩 1 个 Voter")));
+    }
+
+    @Test void previewRemoveVoterRejectsInvalidInputsStaticQuorumLastVoterAndMismatchedDirectory() {
+        for (var bad : List.of(
+                new RemoveVoterPreviewRequest("32", "2", VOTER_2_DIR.toString()),
+                new RemoveVoterPreviewRequest("31", "-1", VOTER_2_DIR.toString()),
+                new RemoveVoterPreviewRequest("31", "2.0", VOTER_2_DIR.toString()),
+                new RemoveVoterPreviewRequest("31", "2", Uuid.ZERO_UUID.toString()),
+                new RemoveVoterPreviewRequest("31", "2", "bad-uuid"))) {
+            assertThrows(IllegalArgumentException.class, () -> service.previewRemoveVoter(bad));
+        }
+        verifyNoInteractions(admin);
+
+        stubCluster("cluster-abc");
+        stubKraftVersion(7L, (short) 0);
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "2", VOTER_2_DIR.toString())))
+                .getMessage().contains("kraft.version"));
+
+        stubKraftVersion(7L, (short) 1);
+        stubQuorum(initialQuorumWithObserver(100L, 1000L));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "1", VOTER_1_DIR.toString())))
+                .getMessage().contains("最后一个 Voter"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "2", VOTER_2_DIR.toString())))
+                .getMessage().contains("不在当前"));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "1", OTHER_DIR.toString())))
+                .getMessage().contains("目录 ID 已变化"));
+
+        var zeroDirVoter = replica(2, Uuid.ZERO_UUID, 100L, 1000L, 1000L);
+        stubQuorum(quorum(1, 2L, 100L, List.of(replica(1, VOTER_1_DIR, 100L, 1000L, 1000L), zeroDirVoter), List.of(), Map.of()));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service.previewRemoveVoter(new RemoveVoterPreviewRequest("31", "2", VOTER_2_DIR.toString())))
+                .getMessage().contains("未报告目录 ID"));
+    }
+
+    @Test void removeVoterSubmitsWithClusterIdDetectsObserverDemotionAndConsumesPlan() {
+        var req = prepareRemovePlan(2, VOTER_2_DIR);
+        var after = quorum(1, 3L, 205L,
+                List.of(replica(1, VOTER_1_DIR, 205L, 4000L, 4000L), replica(3, OTHER_DIR, 205L, 4000L, 4000L)),
+                List.of(replica(2, VOTER_2_DIR, 205L, 4000L, 4000L)),
+                Map.of(1, node(1, new RaftVoterEndpoint("CONTROLLER", "127.0.0.1", 9093)),
+                        3, node(3, new RaftVoterEndpoint("CONTROLLER", "127.0.0.1", 9097))));
+        stubQuorum(threeVoterQuorum(3L, 200L, 200L, 3000L), after);
+        var removeRes = mock(RemoveRaftVoterResult.class);
+        when(removeRes.all()).thenReturn(KafkaFuture.completedFuture(null));
+        when(admin.removeRaftVoter(eq(2), eq(VOTER_2_DIR), any())).thenReturn(removeRes);
+
+        var report = service.removeVoter(req);
+        assertTrue(report.accepted());
+        assertNull(report.error());
+        assertNull(report.readbackError());
+        assertTrue(report.voterRemoved());
+        assertTrue(report.presentAsObserver());
+        assertEquals(3, report.readback().replicas().size());
+        verify(admin).removeRaftVoter(eq(2), eq(VOTER_2_DIR),
+                argThat(o -> o.timeoutMs() == 2500 && Optional.of("cluster-abc").equals(o.clusterId())));
+        assertThrows(IllegalArgumentException.class, () -> service.removeVoter(req));
+    }
+
+    @Test void removePlanBoundToOperatorConnectionClusterDirectoryAndRechecksBeforeSubmit() {
+        var operator = new Credentials();
+        operator.setUsername("alice");
+        CredentialsContext.set(operator);
+        var valid = prepareRemovePlan(2, VOTER_2_DIR);
+
+        for (var invalid : List.of(
+                new RemoveVoterRequest("32", valid.planId(), VOTER_2_DIR.toString()),
+                new RemoveVoterRequest("31", valid.planId(), "cluster-abc"),
+                new RemoveVoterRequest("31", valid.planId(), VOTER_2_DIR + " "),
+                new RemoveVoterRequest("31", valid.planId(), null),
+                new RemoveVoterRequest("31", "unknown", VOTER_2_DIR.toString()))) {
+            assertThrows(IllegalArgumentException.class, () -> service.removeVoter(invalid));
+        }
+        operator.setUsername("bob");
+        assertThrows(IllegalArgumentException.class, () -> service.removeVoter(valid));
+        verifyNoInteractions(admin);
+
+        operator.setUsername("alice");
+        stubCluster("different-cluster");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> service.removeVoter(valid)).getMessage().contains("ID"));
+        verify(admin, never()).removeRaftVoter(anyInt(), any(), any());
+
+        var staleTarget = prepareRemovePlan(2, VOTER_2_DIR);
+        stubQuorum(initialQuorumWithObserver(100L, 1000L));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> service.removeVoter(staleTarget)).getMessage().contains("不在当前"));
+        verify(admin, never()).removeRaftVoter(anyInt(), any(), any());
+
+        var deniedPlan = prepareRemovePlan(2, VOTER_2_DIR);
+        doThrow(new UnAuthorizedException("denied")).when(clusterRoles).requireClusterAccess(31L);
+        assertThrows(UnAuthorizedException.class, () -> service.removeVoter(deniedPlan));
+        verifyNoInteractions(admin);
+    }
+
+    @Test void removeVoterMapsErrorsCleanlyAndHandlesTimeoutStaleAndFailedReadback() {
+        for (var entry : Map.of(
+                new ClusterAuthorizationException("secret-user"), "ALTER",
+                new VoterNotFoundException("internal-vnf"), "不在当前",
+                new InconsistentClusterIdException("internal-cid"), "集群 ID 不匹配",
+                new UnsupportedVersionException("internal-uv"), "kraft.version",
+                new InvalidRequestException("invalid directory id"), "invalid directory id").entrySet()) {
+            var req = prepareRemovePlan(2, VOTER_2_DIR);
+            stubQuorum(threeVoterQuorum(3L, 200L, 200L, 3000L), threeVoterQuorum(3L, 200L, 200L, 3000L));
+            var res = mock(RemoveRaftVoterResult.class);
+            when(res.all()).thenReturn(failed(entry.getKey()));
+            when(admin.removeRaftVoter(anyInt(), any(), any())).thenReturn(res);
+            var report = service.removeVoter(req);
+            assertFalse(report.accepted());
+            assertTrue(report.error().contains(entry.getValue()), report.error());
+            assertFalse(report.error().contains("internal-"));
+            assertFalse(report.error().contains("secret-"));
+            assertFalse(report.voterRemoved());
+        }
+
+        var timeoutReq = prepareRemovePlan(2, VOTER_2_DIR);
+        var removedAfterTimeout = quorum(1, 3L, 205L,
+                List.of(replica(1, VOTER_1_DIR, 205L, 4000L, 4000L), replica(3, OTHER_DIR, 205L, 4000L, 4000L)),
+                List.of(), Map.of());
+        stubQuorum(threeVoterQuorum(3L, 200L, 200L, 3000L), removedAfterTimeout);
+        var timedOut = mock(RemoveRaftVoterResult.class);
+        when(timedOut.all()).thenReturn(failed(new TimeoutException("internal-host")));
+        when(admin.removeRaftVoter(anyInt(), any(), any())).thenReturn(timedOut);
+        var timeoutReport = service.removeVoter(timeoutReq);
+        assertFalse(timeoutReport.accepted());
+        assertTrue(timeoutReport.error().contains("超时"));
+        assertFalse(timeoutReport.error().contains("internal-host"));
+        assertTrue(timeoutReport.voterRemoved());
+
+        var leaderResignReq = prepareRemovePlan(1, VOTER_1_DIR);
+        var beforeLeader = threeVoterQuorum(3L, 200L, 200L, 3000L);
+        var qr = mock(DescribeMetadataQuorumResult.class);
+        when(admin.describeMetadataQuorum(any())).thenReturn(qr);
+        when(qr.quorumInfo())
+                .thenReturn(KafkaFuture.completedFuture(beforeLeader))
+                .thenReturn(failed(new NotLeaderOrFollowerException("election")));
+        var ok = mock(RemoveRaftVoterResult.class);
+        when(ok.all()).thenReturn(KafkaFuture.completedFuture(null));
+        when(admin.removeRaftVoter(anyInt(), any(), any())).thenReturn(ok);
+        var leaderReport = service.removeVoter(leaderResignReq);
+        assertTrue(leaderReport.accepted());
+        assertNull(leaderReport.readback());
+        assertNotNull(leaderReport.readbackError());
+
+        var staleReq = prepareRemovePlan(2, VOTER_2_DIR);
+        stubQuorum(threeVoterQuorum(3L, 200L, 200L, 3000L), threeVoterQuorum(2L, 199L, 199L, 2900L));
+        var staleReport = service.removeVoter(staleReq);
+        assertTrue(staleReport.accepted());
+        assertNull(staleReport.readback());
+        assertTrue(staleReport.readbackError().contains("早于操作前"));
     }
 }

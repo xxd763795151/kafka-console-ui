@@ -175,6 +175,8 @@ export const DiagnosticsApi = {
   quorum: { url: '/diagnostics/quorum', method: 'get' },
   previewAddVoter: { url: '/diagnostics/quorum/voters/preview', method: 'post' },
   addVoter: { url: '/diagnostics/quorum/voters', method: 'post' },
+  previewRemoveVoter: { url: '/diagnostics/quorum/voters/remove/preview', method: 'post' },
+  removeVoter: { url: '/diagnostics/quorum/voters/remove', method: 'post' },
   verifyQuorum: { url: '/diagnostics/quorum/verify', method: 'get' },
   brokerLogDirs: { url: '/diagnostics/broker-log-dirs', method: 'get' },
   transactions: { url: '/diagnostics/transactions', method: 'get' },

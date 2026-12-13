@@ -33,12 +33,16 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
 
     private final ClusterRoleRelationService clusterRoles;
 
-    private record PlanKey(String id, String username, String connectionId, String clusterId) {}
+    private record PlanKey(String id, String username, String connectionId, String confirmation) {}
 
     private record PreparedAddVoter(int voterId, Uuid directoryId, Set<RaftVoterEndpoint> endpoints,
                                     List<String> formattedEndpoints) {}
 
+    private record PreparedRemoveVoter(String clusterId, int voterId, Uuid directoryId) {}
+
     private final Cache<PlanKey, PreparedAddVoter> addPlans = CacheBuilder.newBuilder()
+            .maximumSize(512).expireAfterWrite(10, TimeUnit.MINUTES).build();
+    private final Cache<PlanKey, PreparedRemoveVoter> removePlans = CacheBuilder.newBuilder()
             .maximumSize(512).expireAfterWrite(10, TimeUnit.MINUTES).build();
     private final Set<String> mutating = ConcurrentHashMap.newKeySet();
 
@@ -95,12 +99,12 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
         if (plan == null) {
             throw new IllegalArgumentException("集群 ID 确认不符或核对结果已失效，请重新核对");
         }
-        if (!mutating.add(key.clusterId())) {
+        if (!mutating.add(key.confirmation())) {
             throw new IllegalArgumentException("此集群正在变更仲裁成员，请稍后刷新核对");
         }
         try {
             return withAdminClient(admin -> {
-                requireClusterId(admin, key.clusterId());
+                requireClusterId(admin, key.confirmation());
                 requireKraftVersion(admin);
                 QuorumInfo before = describeQuorum(admin);
                 validateAgainstQuorum(before, plan.voterId(), plan.directoryId(), plan.endpoints());
@@ -108,7 +112,7 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
                 String error = null;
                 boolean accepted = false;
                 try {
-                    var options = withTimeoutMs(new AddRaftVoterOptions().setClusterId(Optional.of(key.clusterId())));
+                    var options = withTimeoutMs(new AddRaftVoterOptions().setClusterId(Optional.of(key.confirmation())));
                     await(admin.addRaftVoter(plan.voterId(), plan.directoryId(), plan.endpoints(), options).all());
                     accepted = true;
                 } catch (KafkaException ex) {
@@ -118,7 +122,86 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
                 return readBackQuorum(admin, before, plan, accepted, error);
             });
         } finally {
-            mutating.remove(key.clusterId());
+            mutating.remove(key.confirmation());
+        }
+    }
+
+    @Override
+    public RemoveVoterPlan previewRemoveVoter(RemoveVoterPreviewRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请选择需要移除的 Voter");
+        }
+        requireConnection(request.connectionId());
+        int voterId = parseVoterId(request.voterId());
+        Uuid directoryId = parseDirectoryId(request.directoryId());
+
+        return withAdminClient(admin -> {
+            String clusterId = requireValidClusterId(admin);
+            int kraftVersion = requireKraftVersion(admin);
+            QuorumInfo quorum = describeQuorum(admin);
+            validateRemovalAgainstQuorum(quorum, voterId, directoryId);
+
+            boolean targetIsLeader = quorum.leaderId() == voterId;
+            List<Integer> currentVoterIds = quorum.voters().stream()
+                    .map(QuorumInfo.ReplicaState::replicaId).sorted().toList();
+            List<Integer> remainingVoterIds = currentVoterIds.stream()
+                    .filter(id -> id != voterId).toList();
+            int currentCount = currentVoterIds.size();
+            int remainingCount = remainingVoterIds.size();
+            int currentTolerance = (currentCount - 1) / 2;
+            int remainingTolerance = (remainingCount - 1) / 2;
+
+            var warnings = buildRemoveWarnings(quorum, voterId, targetIsLeader, remainingCount, currentTolerance, remainingTolerance);
+            var nodes = quorum.nodes() == null ? Map.<Integer, QuorumInfo.Node>of() : quorum.nodes();
+            var targetNode = nodes.get(voterId);
+            List<String> endpoints = targetNode == null || targetNode.endpoints() == null ? List.of()
+                    : targetNode.endpoints().stream().map(RaftVoterEndpoint::toString).sorted().toList();
+
+            String planId = UUID.randomUUID().toString();
+            removePlans.put(planKey(planId, request.connectionId(), directoryId.toString()),
+                    new PreparedRemoveVoter(clusterId, voterId, directoryId));
+            return new RemoveVoterPlan(planId, clusterId, kraftVersion, voterId, directoryId.toString(),
+                    endpoints, targetIsLeader, currentVoterIds, remainingVoterIds, currentCount,
+                    remainingCount, currentTolerance, remainingTolerance, List.copyOf(warnings));
+        });
+    }
+
+    @Override
+    public RemoveVoterReport removeVoter(RemoveVoterRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("请先核对目标 Voter 信息");
+        }
+        requireConnection(request.connectionId());
+        var key = planKey(request.planId(), request.connectionId(), request.confirmation());
+        // 只消费当前账号在此连接上核对通过的一次性方案，且确认值须匹配目标目录 ID。
+        var plan = removePlans.asMap().remove(key);
+        if (plan == null) {
+            throw new IllegalArgumentException("目标目录 ID 确认不符或核对结果已失效，请重新核对");
+        }
+        if (!mutating.add(plan.clusterId())) {
+            throw new IllegalArgumentException("此集群正在变更仲裁成员，请稍后刷新核对");
+        }
+        try {
+            return withAdminClient(admin -> {
+                requireClusterId(admin, plan.clusterId());
+                requireKraftVersion(admin);
+                QuorumInfo before = describeQuorum(admin);
+                validateRemovalAgainstQuorum(before, plan.voterId(), plan.directoryId());
+
+                String error = null;
+                boolean accepted = false;
+                try {
+                    var options = withTimeoutMs(new RemoveRaftVoterOptions().setClusterId(Optional.of(plan.clusterId())));
+                    await(admin.removeRaftVoter(plan.voterId(), plan.directoryId(), options).all());
+                    accepted = true;
+                } catch (KafkaException ex) {
+                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    error = removeVoterError(ex, plan.voterId());
+                }
+                return readBackAfterRemoval(admin, before, plan, accepted, error);
+            });
+        } finally {
+            mutating.remove(plan.clusterId());
         }
     }
 
@@ -174,7 +257,7 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
         var kraft = metadata.finalizedFeatures().get(KRAFT_VERSION);
         int level = kraft == null ? 0 : kraft.maxVersionLevel();
         if (level < 1) {
-            throw new IllegalArgumentException("动态仲裁需要 kraft.version ≥ 1，当前生效级别为 " + level + "（静态仲裁不支持在线增加 Voter）");
+            throw new IllegalArgumentException("动态仲裁需要 kraft.version ≥ 1，当前生效级别为 " + level + "（静态仲裁不支持在线变更 Voter）");
         }
         return level;
     }
@@ -426,6 +509,118 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
 
     private static String formatHostPort(String host, int port) {
         return (host.contains(":") ? "[" + host + "]" : host) + ":" + port;
+    }
+
+    private static void validateRemovalAgainstQuorum(QuorumInfo quorum, int voterId, Uuid directoryId) {
+        if (quorum.leaderId() < 0) {
+            throw new IllegalArgumentException("当前仲裁无 Leader，无法移除 Voter");
+        }
+        var target = quorum.voters().stream()
+                .filter(v -> v.replicaId() == voterId)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("节点 " + voterId + " 不在当前仲裁 Voter 列表中"));
+        if (target.replicaDirectoryId() == null || Uuid.ZERO_UUID.equals(target.replicaDirectoryId())) {
+            throw new IllegalArgumentException("目标 Voter 未报告目录 ID，无法执行动态仲裁移除");
+        }
+        if (!directoryId.equals(target.replicaDirectoryId())) {
+            throw new IllegalArgumentException("目标节点 " + voterId + " 的目录 ID 已变化，请刷新仲裁列表后重新核对");
+        }
+        if (quorum.voters().size() <= 1) {
+            throw new IllegalArgumentException("当前仅剩 1 个 Voter，Kafka 不允许移除最后一个 Voter");
+        }
+    }
+
+    private static List<String> buildRemoveWarnings(QuorumInfo quorum, int voterId, boolean targetIsLeader,
+                                                    int remainingCount, int currentTolerance, int remainingTolerance) {
+        var warnings = new ArrayList<String>();
+        if (targetIsLeader) {
+            warnings.add("目标节点 " + voterId + " 是当前仲裁 Leader。移除提交后将立即辞职并触发重新选举，短时间内可能出现元数据中断或回读延迟");
+        }
+        if (remainingCount == 1) {
+            warnings.add("移除后仅剩 1 个 Voter（无容错能力），该节点故障将导致整个集群元数据不可用，且无法继续移除");
+        } else if (remainingTolerance < currentTolerance) {
+            warnings.add("移除后 Voter 数量变为 " + remainingCount + " 个，容错能力从 " + currentTolerance
+                    + " 台降至 " + remainingTolerance + " 台"
+                    + (remainingCount % 2 == 0 ? "（偶数 Voter，建议后续继续调整为奇数个）" : ""));
+        }
+        OptionalLong leaderLeo = quorum.voters().stream()
+                .filter(v -> v.replicaId() == quorum.leaderId())
+                .mapToLong(QuorumInfo.ReplicaState::logEndOffset)
+                .findFirst();
+        List<String> unhealthy = quorum.voters().stream()
+                .filter(v -> v.replicaId() != voterId && v.replicaId() != quorum.leaderId())
+                .filter(v -> v.lastFetchTimestamp().isEmpty()
+                        || v.lastCaughtUpTimestamp().isEmpty()
+                        || (leaderLeo.isPresent() && leaderLeo.getAsLong() >= 0 && v.logEndOffset() >= 0
+                        && v.logEndOffset() < leaderLeo.getAsLong()))
+                .sorted(Comparator.comparingInt(QuorumInfo.ReplicaState::replicaId))
+                .map(v -> Integer.toString(v.replicaId()))
+                .toList();
+        if (!unhealthy.isEmpty()) {
+            int requiredMajority = remainingCount / 2 + 1;
+            warnings.add("保留的 Voter 中节点 " + String.join("、", unhealthy)
+                    + " 当前未追平或无拉取记录；Kafka 需由新 Voter 集合多数派（至少 " + requiredMajority
+                    + " 个节点）提交变更，若多数派不可用则请求会超时");
+        }
+        return warnings;
+    }
+
+    private RemoveVoterReport readBackAfterRemoval(Admin admin, QuorumInfo before, PreparedRemoveVoter plan,
+                                                   boolean accepted, String error) {
+        QuorumInfo after;
+        try {
+            after = describeQuorum(admin);
+        } catch (IllegalArgumentException ex) {
+            return new RemoveVoterReport(plan.voterId(), plan.directoryId().toString(), accepted, error,
+                    null, false, false, ex.getMessage());
+        } catch (KafkaException ex) {
+            if (Thread.currentThread().isInterrupted()) throw ex;
+            return new RemoveVoterReport(plan.voterId(), plan.directoryId().toString(), accepted, error,
+                    null, false, false, reason(ex));
+        }
+        if (after.leaderEpoch() < before.leaderEpoch()
+                || (after.leaderEpoch() == before.leaderEpoch() && after.highWatermark() < before.highWatermark())) {
+            return new RemoveVoterReport(plan.voterId(), plan.directoryId().toString(), accepted, error,
+                    null, false, false, "回读的仲裁快照早于操作前，请等待元数据同步后再次核对");
+        }
+        var quorum = DiagnosticsService.Quorum.from(after);
+        boolean voterRemoved = quorum.replicas().stream()
+                .noneMatch(r -> "Voter".equals(r.role()) && r.id() == plan.voterId());
+        boolean presentAsObserver = quorum.replicas().stream()
+                .anyMatch(r -> "Observer".equals(r.role()) && r.id() == plan.voterId()
+                        && plan.directoryId().toString().equals(r.directoryId()));
+        return new RemoveVoterReport(plan.voterId(), plan.directoryId().toString(), accepted, error,
+                quorum, voterRemoved, presentAsObserver, null);
+    }
+
+    private static String removeVoterError(KafkaException ex, int voterId) {
+        if (ex instanceof ClusterAuthorizationException) {
+            return "移除 Voter 需要 Kafka 集群级 ALTER 权限";
+        }
+        if (ex instanceof VoterNotFoundException) {
+            return "目标节点（ID " + voterId + " 与对应目录 ID）不在当前 Voter 列表中，或已是最后一个 Voter";
+        }
+        if (ex instanceof InconsistentClusterIdException) {
+            return "Kafka 集群 ID 不匹配，已拒绝移除 Voter";
+        }
+        if (ex instanceof UnsupportedVersionException) {
+            return "当前集群不支持动态仲裁移除 Voter，请确认 kraft.version ≥ 1";
+        }
+        if (ex instanceof AuthenticationException) {
+            return "Kafka 认证失败";
+        }
+        if (ex instanceof InvalidRequestException) {
+            return ex.getMessage() == null || ex.getMessage().isBlank()
+                    ? "Kafka 拒绝该移除请求，请核对节点 ID 与目录 ID"
+                    : "Kafka 拒绝该移除请求：" + ex.getMessage();
+        }
+        if (ex instanceof NotLeaderOrFollowerException || ex instanceof NotControllerException) {
+            return "仲裁 Leader 正在切换或未就绪，请先核对仲裁成员后再决定是否重试";
+        }
+        if (ex instanceof TimeoutException) {
+            return "移除 Voter 请求超时（可能因剩余 Voter 无法达成多数派，或变更正在提交），请先核对仲裁成员，勿重复提交";
+        }
+        return "移除 Voter 结果未确认（" + reason(ex) + "），请先核对仲裁成员，勿重复提交";
     }
 
     private static String addVoterError(KafkaException ex, int voterId) {

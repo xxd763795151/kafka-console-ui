@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级，以及动态仲裁增加 Voter。下一项建议支持动态仲裁移除 Voter。**
+**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级，以及动态仲裁 Voter 增减。下一项建议支持退役 Broker 注销。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可预检特性级别更新，预检通过后确认升级并回读生效级别，在 KRaft 仲裁面板查看成员目录 ID 与监听地址并向动态仲裁增加 Voter，按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页支持查询、申请和续期 Delegation Token，也可使令牌立即失效或在指定时长后失效。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
+| 5 · 其他管理能力 | 进行中 | 集群页可预检特性级别更新，预检通过后确认升级并回读生效级别，在 KRaft 仲裁面板查看成员目录 ID 与监听地址并在线增减动态仲裁 Voter，按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页支持查询、申请和续期 Delegation Token，也可使令牌立即失效或在指定时长后失效。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
 
 ### 阶段 1 的迁移入口
 
@@ -300,6 +300,15 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 动态仲裁（SASL/SCRAM + ACL、`kraft.version=1`）和静态仲裁（`kraft.version=0`）实例。验证新库与按上一批初始化的内存 H2：未登录返回 401，未授权账号、普通管理员与未分配新权限的存量角色返回 403，开启集群数据权限后跨集群操作返回 403。受限 Kafka 账号缺少 `DESCRIBE` 时核对被拒绝，仅有 `DESCRIBE` 时核对通过、提交返回缺少 `ALTER` 且回读未新增；静态仲裁核对直接提示需 `kraft.version ≥ 1`。
 - 在动态仲裁中，初始节点 1 为单 Voter，节点 2、3 以 `--no-initial-controllers` 格式化并作为 Observer 追平。先通过 HTTP 接口完成节点 2 的核对、错误确认与跨账号方案拦截、正式加入、重复提交与重复核对拦截及只读核对；再通过浏览器验证只读角色隐藏入口、静态仲裁提示、表单校验、Observer 快速填入、返回修改、取消，以及将节点 3 实际加入仲裁。结果页确认三项一致并刷新仲裁表格，Kafka 自带 `MetadataQuorumCommand` 独立回读确认节点 1、2、3 均为活跃 Voter 且目录 ID 与监听地址完全匹配。浏览器在 320、768 和 1320 像素宽度核对表格与弹窗布局，调优列宽后目录 ID 与监听地址单行清晰展示。
 
+### 阶段 5 第十九批 · 动态仲裁移除 Voter
+
+- 在“集群 → KRaft 元数据仲裁”中，具有移除权限的账号可看到“操作”列并在 Voter 行点击“移除”，打开[移除 Voter 弹窗](../../ui/src/views/cluster/RemoveRaftVoter.vue)。仅剩 1 个 Voter 时禁用按钮；Observer 行显示“—”。弹窗打开后先向后端实时核对目标节点、目录 ID 与仲裁状态。
+- 核对接口 `POST /diagnostics/quorum/voters/remove/preview` 与执行接口 `POST /diagnostics/quorum/voters/remove` 需要独立的 `cluster:quorum:remove-voter` 权限，与增加 Voter 的 `cluster:quorum:add-voter` 分离；只读核对 `GET /diagnostics/quorum/verify` 接受上述任一权限。新库默认仅超级管理员拥有移除权限。已有库使用 `auth.reload-permission=true` 加载定义后，在角色管理的“集群 → 动态仲裁移除 Voter”分配。Kafka 连接查询仲裁需要集群级 `DESCRIBE` 权限，执行移除需要集群级 `ALTER` 权限。
+- [仲裁服务](../../src/main/java/com/xuxd/kafka/console/service/impl/QuorumVoterServiceImpl.java)核对集群数据权限、连接 ID、Kafka 集群 ID、生效的 `kraft.version ≥ 1`、存在活跃 Leader、目标节点在当前 Voter 列表且目录 ID 一致，并拦截移除最后一个 Voter。核对结果展示 Voter 数量与容错能力变化，按实际状态提示移除当前 Leader 引发辞职与重选、剩余单点或偶数 Voter 风险、保留 Voter 未追平导致多数派提交超时风险，以及开启 `controller.quorum.auto.join.enable=true` 时须先停机再移除的注意事项；移除 Voter 不自动注销 Controller。
+- 核对通过后生成与操作账号、连接 ID 和目标目录 ID 绑定的一次性方案（保留 10 分钟，并与增加 Voter 共用集群级变更互斥）。确认页要求输入完整的目标目录 ID。提交前复核集群 ID、`kraft.version ≥ 1` 与当前 Voter 集合，通过 `Admin.removeRaftVoter` 携带 `RemoveRaftVoterOptions.setClusterId` 提交。结果页分开展示 Kafka 答复与实际回读结果，标出是否移出 Voter 以及运行中节点是否已降级为 Observer；若遇超时或 Leader 切换导致回读延迟，可通过“再次核对”只读复核。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/QuorumVoterServiceTest.java)覆盖容错与 Leader/未追平提示、静态仲裁与末节点拦截、目录 ID 确认绑定、权限与超时错误脱敏、Leader 切换回读失败及旧快照拒绝。
+- 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 三 Voter 动态仲裁（`--initial-controllers`、SASL/SCRAM + ACL、`kraft.version=1`）和静态仲裁（`kraft.version=0`）实例。验证新库与按上一批初始化的内存 H2：未登录返回 401，普通管理员、未授权存量角色及仅有增加权限的角色均返回 403；仅授移除权限的角色可移除及只读核对，不能调用增加接口，开启集群数据权限后跨集群返回 403。受限 Kafka 账号缺少 `DESCRIBE` 拒绝核对，仅有 `DESCRIBE` 时核对通过、提交返回缺少 `ALTER` 且回读未移除；静态仲裁直接提示需 `kraft.version ≥ 1`。
+- 三节点动态仲裁初始 Leader 为节点 1。先经 HTTP 接口验证目录 ID 不符、误填集群 ID、跨账号消费方案被拦截，随后移除节点 2（`3 → 2`、容错 `1 → 0`），回读确认节点 2 移出 Voter 并降级为 Observer，重复提交和再次核对同一节点均被拒绝。再经浏览器验证只读账号隐藏“操作”列、点击 Leader 节点 1 时展示“当前 Leader”标记与辞职/单点风险提示并取消，随后移除节点 3（`2 → 1`），结果页确认“Voter 已移除”及“已降级为 Observer”，关闭后表格更新为 1 Voter + 2 Observer 且节点 1 的“移除”按钮自动禁用；直接调用接口尝试核对移除最后 1 个 Voter 被后端拦截。Kafka `MetadataQuorumCommand` 独立回读确认仅剩节点 1 为 Voter、节点 2 和 3 均为 Observer。浏览器在 320、768 和 1320 像素宽度验证了弹窗与表格布局。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -354,5 +363,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-13 | 5 · 第十六批 | 完成集群特性级别更新预检。验证独立授权、目标级别与依赖、批量错误和回读级别未变。JDK 17 和内存 H2 下 145 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持特性级别升级。单独授权，确认目标集群与级别后重新预检，仅提交升级，回读实际生效级别。 |
 | 2026-12-13 | 5 · 第十七批 | 完成特性级别升级。验证独立授权、一次性方案与集群 ID 确认、提交前复核、重复与旧方案拦截、元数据同步延迟后的只读核对，以及页面确认、返回、取消和实际升级。JDK 17 和内存 H2 下 154 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持动态仲裁增加 Voter。核对 `kraft.version=1`、目标 Controller 的目录 ID 和监听地址，单独授权，回读仲裁成员。 |
 | 2026-12-13 | 5 · 第十八批 | 完成动态仲裁增加 Voter 与仲裁表格的目录 ID、监听地址展示。通过真实动态及静态仲裁集群验证 `kraft.version ≥ 1`、Observer 同步核对、独立授权、存量角色升级、Kafka ACL、HTTP 与浏览器扩容至 3 Voter 及 Kafka 命令行独立回读。JDK 17 和内存 H2 下 166 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持动态仲裁移除 Voter。核对 `kraft.version ≥ 1`、目标节点 ID 与目录 ID、独立授权、多数派与自动重连风险提示，确认后回读仲裁成员。 |
+| 2026-12-13 | 5 · 第十九批 | 完成动态仲裁移除 Voter。通过真实三 Voter 动态仲裁与静态仲裁集群验证 `kraft.version ≥ 1`、增减权限分离、存量角色升级、Kafka ACL、Leader 与多数派/自动重连风险提示、HTTP 与浏览器逐一缩容至单 Voter（降级为 Observer）、末节点保护及 Kafka 命令行独立回读。JDK 17 和内存 H2 下 171 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持退役 Broker 注销（`unregisterBroker`）。独立授权，核对目标 Broker 已离线且不再承载副本或确认风险，提交后回读集群 Broker 列表。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

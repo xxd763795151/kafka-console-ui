@@ -20,9 +20,26 @@ public interface QuorumVoterService {
                           String error, DiagnosticsService.Quorum readback, boolean voterPresent,
                           boolean directoryMatched, boolean endpointsMatched, String readbackError) {}
 
+    record RemoveVoterPreviewRequest(String connectionId, String voterId, String directoryId) {}
+
+    record RemoveVoterPlan(String planId, String clusterId, int kraftVersion, int voterId, String directoryId,
+                           List<String> endpoints, boolean targetIsLeader, List<Integer> currentVoterIds,
+                           List<Integer> remainingVoterIds, int currentVoterCount, int remainingVoterCount,
+                           int currentFaultTolerance, int remainingFaultTolerance, List<String> warnings) {}
+
+    record RemoveVoterRequest(String connectionId, String planId, String confirmation) {}
+
+    record RemoveVoterReport(int voterId, String directoryId, boolean accepted, String error,
+                             DiagnosticsService.Quorum readback, boolean voterRemoved,
+                             boolean presentAsObserver, String readbackError) {}
+
     AddVoterPlan previewAddVoter(AddVoterPreviewRequest request);
 
     AddVoterReport addVoter(AddVoterRequest request);
+
+    RemoveVoterPlan previewRemoveVoter(RemoveVoterPreviewRequest request);
+
+    RemoveVoterReport removeVoter(RemoveVoterRequest request);
 
     DiagnosticsService.Quorum verifyQuorum(String connectionId, String clusterId);
 }
