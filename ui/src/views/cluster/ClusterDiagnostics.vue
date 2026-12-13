@@ -35,9 +35,11 @@
       <section class="cluster-panel" aria-labelledby="quorum-heading">
         <header class="panel-heading">
           <h2 id="quorum-heading"><ApartmentOutlined aria-hidden="true" />KRaft 元数据仲裁</h2>
-          <a-space>
+          <a-space wrap>
             <a-button v-action:cluster:quorum:add-voter size="small" :disabled="!quorum"
               @click="addingVoter = true">增加 Voter</a-button>
+            <a-button v-action:cluster:controller:unregister size="small" :disabled="!quorum"
+              @click="unregisteringController = true">注销 Controller</a-button>
             <a-button size="small" aria-label="刷新元数据仲裁" :loading="loadingQuorum" @click="reloadQuorum">刷新</a-button>
           </a-space>
         </header>
@@ -71,6 +73,8 @@
           :cluster-name="clusterName" @close="addingVoter = false" @readback="quorum = $event" />
         <RemoveRaftVoter v-if="removingVoter && quorum" :target="removingVoter" :quorum="quorum"
           :connection-id="connectionId" :cluster-name="clusterName" @close="removingVoter = null" @readback="quorum = $event" />
+        <UnregisterController v-if="unregisteringController && quorum" :connection-id="connectionId"
+          :cluster-name="clusterName" @close="unregisteringController = false" @readback="quorum = $event" />
       </section>
 
       <a-collapse class="api-panel" expand-icon-position="end">
@@ -96,6 +100,7 @@ import AddRaftVoter from './AddRaftVoter.vue';
 import ControllerApiVersions from './ControllerApiVersions.vue';
 import FeatureValidation from './FeatureValidation.vue';
 import RemoveRaftVoter from './RemoveRaftVoter.vue';
+import UnregisterController from './UnregisterController.vue';
 import { range, type Features } from './features';
 import type { Quorum, QuorumReplica } from './quorum';
 
@@ -103,6 +108,7 @@ const { id, clusterName } = getClusterInfo() ?? {};
 const connectionId = String(id ?? '');
 const validating = ref(false);
 const addingVoter = ref(false);
+const unregisteringController = ref(false);
 const removingVoter = shallowRef<QuorumReplica | null>(null);
 const { data: features, loading: loadingFeatures, error: featureError, refresh: reloadFeatures } =
   useDiagnostic<Features>(DiagnosticsApi.features);

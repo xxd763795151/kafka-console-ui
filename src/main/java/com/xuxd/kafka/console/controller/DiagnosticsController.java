@@ -4,6 +4,7 @@ import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.service.BrokerAdminService;
+import com.xuxd.kafka.console.service.ControllerAdminService;
 import com.xuxd.kafka.console.service.ControllerApiVersionsService;
 import com.xuxd.kafka.console.service.DiagnosticsService;
 import com.xuxd.kafka.console.service.QuorumVoterService;
@@ -29,15 +30,17 @@ public class DiagnosticsController {
     private final TransactionService transactions;
     private final QuorumVoterService quorumVoters;
     private final BrokerAdminService brokerAdmin;
+    private final ControllerAdminService controllerAdmin;
 
     public DiagnosticsController(DiagnosticsService diagnostics, ControllerApiVersionsService controllerApiVersions,
                                  TransactionService transactions, QuorumVoterService quorumVoters,
-                                 BrokerAdminService brokerAdmin) {
+                                 BrokerAdminService brokerAdmin, ControllerAdminService controllerAdmin) {
         this.diagnostics = diagnostics;
         this.controllerApiVersions = controllerApiVersions;
         this.transactions = transactions;
         this.quorumVoters = quorumVoters;
         this.brokerAdmin = brokerAdmin;
+        this.controllerAdmin = controllerAdmin;
     }
 
     @GetMapping("/features")
@@ -138,6 +141,38 @@ public class DiagnosticsController {
                                                                          @RequestParam String clusterId) {
         return ResponseData.create(BrokerAdminService.BrokerSnapshot.class)
                 .data(brokerAdmin.verifyBrokers(connectionId, clusterId)).success();
+    }
+
+    @Permission("cluster:controller:unregister")
+    @GetMapping("/controllers/registered")
+    public ResponseData<ControllerAdminService.ControllerSnapshot> registeredControllers(@RequestParam String connectionId) {
+        return ResponseData.create(ControllerAdminService.ControllerSnapshot.class)
+                .data(controllerAdmin.registeredControllers(connectionId)).success();
+    }
+
+    @Permission("cluster:controller:unregister")
+    @PostMapping("/controllers/unregister/preview")
+    public ResponseData<ControllerAdminService.UnregisterControllerPlan> previewUnregisterController(
+            @RequestBody ControllerAdminService.UnregisterControllerPreviewRequest request) {
+        return ResponseData.create(ControllerAdminService.UnregisterControllerPlan.class)
+                .data(controllerAdmin.previewUnregisterController(request)).success();
+    }
+
+    @Permission("cluster:controller:unregister")
+    @ControllerLog("注销 Controller")
+    @PostMapping("/controllers/unregister")
+    public ResponseData<ControllerAdminService.UnregisterControllerReport> unregisterController(
+            @RequestBody ControllerAdminService.UnregisterControllerRequest request) {
+        return ResponseData.create(ControllerAdminService.UnregisterControllerReport.class)
+                .data(controllerAdmin.unregisterController(request)).success();
+    }
+
+    @Permission("cluster:controller:unregister")
+    @GetMapping("/controllers/verify")
+    public ResponseData<ControllerAdminService.ControllerSnapshot> verifyControllers(@RequestParam String connectionId,
+                                                                                     @RequestParam String clusterId) {
+        return ResponseData.create(ControllerAdminService.ControllerSnapshot.class)
+                .data(controllerAdmin.verifyControllers(connectionId, clusterId)).success();
     }
 
     @Permission("cluster:log-dirs")

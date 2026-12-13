@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级、动态仲裁 Voter 增减，以及退役 Broker 注销。下一项建议支持 Controller 注销（`unregisterController`）。**
+**全部 5 个阶段计划项已完成。阶段 5 已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级、动态仲裁 Voter 增减、退役 Broker 注销，以及 Controller 注销。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可预检特性级别更新，预检通过后确认升级并回读生效级别，在 Broker 节点列表查看在线与已隔离（离线）状态并核对副本后注销退役 Broker，在 KRaft 仲裁面板查看成员目录 ID 与监听地址并在线增减动态仲裁 Voter，按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页支持查询、申请和续期 Delegation Token，也可使令牌立即失效或在指定时长后失效。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
+| 5 · 其他管理能力 | 已完成 | 集群页可预检特性级别更新，预检通过后确认升级并回读生效级别，在 Broker 节点列表查看在线与已隔离（离线）状态并核对副本后注销退役 Broker，在 KRaft 仲裁面板查看成员目录 ID 与监听地址、在线增减动态仲裁 Voter 并注销退役 Controller（要求 `metadata.version ≥ 4.4-IV2`），按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页支持查询、申请和续期 Delegation Token，也可使令牌立即失效或在指定时长后失效。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
 
 ### 阶段 1 的迁移入口
 
@@ -318,6 +318,15 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 四节点集群（SASL/SCRAM + ACL、`eligible.leader.replicas.version=1`），停机节点 3（无副本）与节点 4（承载双副本 ELR Topic `b4-replicated` 和单副本 Topic `b4-single`）使其进入 `fenced`。分别验证全新内存 H2 库及按上一批初始化的存量 H2 库（启用集群数据权限与 `auth.reload-permission=true`）：未登录返回 401，普通管理员与未授权存量角色返回 403，加载权限并授权后跨集群请求返回 403；仅有 `DESCRIBE` 权限的受限 Kafka 账号核对通过、提交返回缺少 `ALTER` 且回读未注销。
 - 先经 HTTP 接口核实默认 `GET /cluster` 仅返回 2 台在线节点、`includeFenced=true` 返回 2 台在线与 2 台已隔离节点，拦截在线节点 1、未注册节点 99、误填集群 ID、跨账号消费方案与未勾选风险确认的节点 4 注销，并成功注销无副本节点 3，回读及重复提交拦截均符合预期。再经浏览器验证普通管理员隐藏注销入口且已隔离行禁用磁盘与日志按钮、超级管理员经标题栏弹窗验证在线节点拦截、返回修改与取消，随后从节点 4 行打开自动核对并展示 3 个受影响分区（含 `ELR`、`单副本`、`仅存候选`），核实未勾选风险确认或集群 ID 不符时提交禁用，勾选并确认后完成注销，结果页确认移除并自动更新 Broker 表格。Kafka `ClusterTool list-endpoints --include-fenced-brokers` 独立回读确认节点 3、4 均已注销，仅剩在线节点 1、2；`TopicCommand` 核实注销不会修改副本分配，也不会自动清理 ELR 候选记录。浏览器在 320、768 和 1320 像素宽度验证了弹窗与表格布局。
 
+### 阶段 5 第二十一批 · Controller 注销
+
+- 在“集群 → KRaft 元数据仲裁”标题栏新增“注销 Controller”入口（仅对具备权限的账号展示），点击后打开[注销 Controller 弹窗](../../ui/src/views/cluster/UnregisterController.vue)并按需调用 `GET /diagnostics/controllers/registered` 读取 `metadata.version`、活跃 Leader 和已注册 Controller 列表。未达 `4.4-IV2`（级别 33）时给出明确提示并禁用核对；直连 Controller 端点可用时列出全部已注册 Controller（标注活跃 Leader、仲裁 Voter、Observer 或已移出仲裁，并禁用活跃 Leader 的选择按钮）；直连端点受限或不可达时允许手动输入目标 ID，提交时由 Broker 转发至活跃 Controller 执行。
+- 列表接口 `GET /diagnostics/controllers/registered`、核对接口 `POST /diagnostics/controllers/unregister/preview`、执行接口 `POST /diagnostics/controllers/unregister` 与只读核对 `GET /diagnostics/controllers/verify` 均需要独立的 `cluster:controller:unregister` 权限。新库默认仅超级管理员拥有。已有库使用 `auth.reload-permission=true` 加载定义后，在角色管理的“集群 → 注销 Controller”分配。Kafka 层读取仲裁需要集群级 `DESCRIBE` 权限，直连查询已注册 Controller 与执行 `unregisterController` 均需要集群级 `ALTER` 权限。
+- [Controller 管理服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ControllerAdminServiceImpl.java)单独校验生效 `metadata.version ≥ 4.4-IV2`（级别 33）、仲裁存在活跃 Leader 且目标不是当前活跃 Controller；若集群连接配置了 `bootstrap.controllers` 或自动发现 Controller 端点，核对 Controller 集群 ID 与所选集群一致并确认目标在已注册列表中（直连遇权限或网络限制时降级提醒而不阻塞经 Broker 转发的注销）。同时结合仲裁状态和 Broker 列表检查目标是否仍在 Voter 中、最近是否有仲裁拉取活动（运行中的 Standby Controller 注销后会自动重新注册）以及是否为混合节点 Broker，并生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案（保留 10 分钟，同集群变更互斥）。
+- 确认页要求输入完整的 Kafka 集群 ID；当目标仍在仲裁 Voter 中、近期有拉取活动或未能直连确认注册列表时，须额外勾选风险确认方可提交。提交前复核集群 ID、`metadata.version ≥ 4.4-IV2`、目标未切换为活跃 Leader 且风险状态未变化，再通过 Broker Admin 调用 `Admin.unregisterController` 并回读已注册 Controller 列表与仲裁状态；结果页分开展示 Kafka 答复与实际回读状态，支持只读“再次核对”。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/ControllerAdminServiceTest.java)覆盖 Controller ID 0、`4.4-IV1` 与缺失版本拦截、活跃 Leader 与未注册拦截、Controller 集群 ID 不匹配、Voter/活跃拉取/混合节点风险确认、直连受限降级、提交前切主与重新入组拦截及 Kafka 错误映射。
+- 从 ZIP 内的 JAR 连接两套隔离的 Kafka 4.4.0 SASL/ACL 集群：三节点动态仲裁集群 A（`metadata.version=4.4-IV2`、`kraft.version=1`）和单节点集群 B（`metadata.version=4.4-IV1`）。先在全新内存 H2 库验证普通管理员返回 403 且页面隐藏入口；在浏览器以超级管理员账号验证集群 A 已注册 Controller 列表、拦截活跃 Leader 1、对已停机但仍在 Voter 中的 Controller 3 展示 Voter 风险提示与勾选确认门禁、返回修改及 320/768/1320 像素布局，提交注销后结果页回读确认移除且列表更新为 `1、2`；随后切换至集群 B（`4.4-IV1`）验证页面展示版本不足错误并禁用核对。Kafka `ClusterTool list-endpoints --bootstrap-controller` 独立确认 Controller 3 已移除。
+- 将节点 3、2 依次移出仲裁 Voter 并停机节点 2，再按上一批权限初始化存量 H2 库（启用集群数据权限与 `auth.reload-permission=true`）。HTTP 接口验证未登录返回 401，拥有 Broker 注销权限（70）但无 Controller 注销权限（71）的存量角色返回 403，加载并授权后跨集群返回 403；验证集群 B（`4.4-IV1`）拦截、指向集群 B 的 `bootstrap.controllers` 跨集群 ID 拦截、受限 Kafka `reader` 账号直连降级及经 Broker 转发注销返回缺少 `ALTER`；验证活跃 Leader 1、未注册 99、错误确认与跨账号消费拦截后，以无风险确认模式注销已移出仲裁且停机的 Controller 2，回读与只读 `verify` 均确认仅剩 Controller 1，重放方案与重复核对均被拦截。Kafka `ClusterTool` 独立回读确认仅剩 Controller 1 注册。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -374,5 +383,6 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-13 | 5 · 第十八批 | 完成动态仲裁增加 Voter 与仲裁表格的目录 ID、监听地址展示。通过真实动态及静态仲裁集群验证 `kraft.version ≥ 1`、Observer 同步核对、独立授权、存量角色升级、Kafka ACL、HTTP 与浏览器扩容至 3 Voter 及 Kafka 命令行独立回读。JDK 17 和内存 H2 下 166 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持动态仲裁移除 Voter。核对 `kraft.version ≥ 1`、目标节点 ID 与目录 ID、独立授权、多数派与自动重连风险提示，确认后回读仲裁成员。 |
 | 2026-12-13 | 5 · 第十九批 | 完成动态仲裁移除 Voter。通过真实三 Voter 动态仲裁与静态仲裁集群验证 `kraft.version ≥ 1`、增减权限分离、存量角色升级、Kafka ACL、Leader 与多数派/自动重连风险提示、HTTP 与浏览器逐一缩容至单 Voter（降级为 Observer）、末节点保护及 Kafka 命令行独立回读。JDK 17 和内存 H2 下 171 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持退役 Broker 注销（`unregisterBroker`）。独立授权，核对目标 Broker 已离线且不再承载副本或确认风险，提交后回读集群 Broker 列表。 |
 | 2026-12-13 | 5 · 第二十批 | 完成退役 Broker 注销与集群页在线/已隔离 Broker 展示。通过真实四节点 Kafka 4.4.0 集群（SASL/SCRAM + ACL、启用 ELR）验证在线与未注册拦截、独立授权、存量角色升级、集群数据权限、Kafka `DESCRIBE`/`ALTER` ACL、无副本节点 HTTP 注销与承载 ELR/单副本节点浏览器风险确认注销，并经 Kafka `ClusterTool` 与 `TopicCommand` 独立回读核实。JDK 17 和内存 H2 下 179 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 Controller 注销（`unregisterController`）。单独检查 `metadata.version ≥ 4.4-IV2`，独立授权，拦截注销当前活跃 Controller，核对是否仍在仲裁 Voter 列表中，确认后回读核实。 |
+| 2026-12-13 | 5 · 第二十一批 | 完成 Controller 注销与已注册 Controller 列表核对。通过真实 `4.4-IV2` 三节点动态仲裁集群和 `4.4-IV1` 集群验证版本门禁、活跃 Leader 拦截、`bootstrap.controllers` 跨集群 ID 校验、独立授权、存量角色升级、集群数据权限、Kafka `DESCRIBE`/`ALTER` ACL、Voter 风险确认浏览器注销及已移出仲裁停机节点 HTTP 注销，并经 Kafka `ClusterTool` 独立回读核实。JDK 17 和内存 H2 下 185 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 阶段 5 及本次 Kafka 4.4.0 升级计划项已全部完成。后续按需开展新需求迭代或回归维护。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。
