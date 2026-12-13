@@ -19,10 +19,16 @@
         仅显示当前 Kafka 连接账号有权查看的令牌。按当前到期时间升序排列，时间使用浏览器本地时区。
       </p>
       <a-table :columns="columns" :data-source="rows" row-key="tokenId" :loading="loading"
-        size="middle" table-layout="fixed" :scroll="{ x: 1080 }" :pagination="{ hideOnSinglePage: true }"
+        size="middle" table-layout="fixed" :scroll="{ x: 1080 + actionWidth }" :pagination="{ hideOnSinglePage: true }"
         :locale="{ emptyText: data?.length ? '没有符合搜索条件的令牌' : '当前 Kafka 连接账号暂无可见令牌' }">
         <template #bodyCell="{ column, record, text }">
-          <template v-if="column.key === 'renewers'">
+          <template v-if="column.key === 'actions'">
+            <a-button v-action:acl:delegation-token:renew type="link" size="small" :disabled="!validTarget(record)"
+              @click="renewing = record">续期</a-button>
+            <a-button v-action:acl:delegation-token:expire type="link" size="small" danger :disabled="!validTarget(record)"
+              @click="expiring = record">失效</a-button>
+          </template>
+          <template v-else-if="column.key === 'renewers'">
             <code v-for="principal in record.renewers" :key="principal">{{ principal }}</code>
             <span v-if="!record.renewers.length" class="muted">无</span>
           </template>
@@ -37,23 +43,39 @@
     </template>
     <CreateDelegationToken v-if="creating" :connection-id="connectionId" :cluster-name="clusterName"
       @created="refresh" @close="creating = false" />
+    <RenewDelegationToken v-if="renewing" :token="renewing" :connection-id="connectionId" :cluster-name="clusterName"
+      @refresh="refresh" @close="renewing = undefined" />
+    <ExpireDelegationToken v-if="expiring" :token="expiring" :connection-id="connectionId" :cluster-name="clusterName"
+      :reload="reloadTokens" @close="expiring = undefined" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import dayjs from 'dayjs';
 import { KafkaAclApi } from '@/utils/api';
+import { isAuthorized } from '@/utils/auth';
 import { getClusterInfo } from '@/utils/local-cache';
 import { useDiagnostic } from '@/utils/use-diagnostic';
 import CreateDelegationToken from './CreateDelegationToken.vue';
+import ExpireDelegationToken from './ExpireDelegationToken.vue';
+import RenewDelegationToken from './RenewDelegationToken.vue';
 import type { TokenRow } from './delegationToken';
 
 const { id, clusterName } = getClusterInfo() ?? {};
 const connectionId = String(id ?? '');
 const creating = ref(false);
+const canRenew = isAuthorized('acl:delegation-token:renew');
+const canExpire = isAuthorized('acl:delegation-token:expire');
+const actionWidth = canRenew && canExpire ? 128 : canRenew || canExpire ? 80 : 0;
+const renewing = shallowRef<TokenRow>();
+const expiring = shallowRef<TokenRow>();
 const { data, loading, error, refresh } = useDiagnostic<TokenRow[]>(KafkaAclApi.delegationTokens);
+async function reloadTokens() {
+  await refresh();
+  return data.value;
+}
 const search = ref('');
 const rows = computed(() => {
   const term = search.value.trim().toLowerCase();
@@ -61,6 +83,8 @@ const rows = computed(() => {
     .some(value => value?.toLowerCase().includes(term))) ?? [];
 });
 const validTime = (ms: number) => Number.isSafeInteger(ms) && ms >= 0 && dayjs(ms).isValid();
+const validTarget = (row: TokenRow) => row.tokenId && row.owner
+  && [row.issueTimestamp, row.expiryTimestamp, row.maxTimestamp].every(validTime);
 const columns = [
   { title: '令牌 ID', dataIndex: 'tokenId', width: 210 },
   { title: '所有者', dataIndex: 'owner' },
@@ -69,6 +93,7 @@ const columns = [
   { title: '签发时间', dataIndex: 'issueTimestamp', width: 174 },
   { title: '当前到期时间', dataIndex: 'expiryTimestamp', width: 174 },
   { title: '最晚到期时间', dataIndex: 'maxTimestamp', width: 174 },
+  ...(actionWidth ? [{ title: '操作', key: 'actions', width: actionWidth, fixed: 'right' as const }] : []),
 ];
 </script>
 

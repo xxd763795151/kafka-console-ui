@@ -8,8 +8,10 @@ import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
 import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.DeleteAclDTO;
+import com.xuxd.kafka.console.beans.dto.ExpireDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
 import com.xuxd.kafka.console.beans.dto.QueryAclDTO;
+import com.xuxd.kafka.console.beans.dto.RenewDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.vo.CreatedDelegationTokenVO;
 import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.service.AclService;
@@ -50,6 +52,18 @@ public class AclAuthController {
     public ResponseEntity<ResponseData<CreatedDelegationTokenVO>> createDelegationToken(
             @RequestBody CreateDelegationTokenDTO request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.createDelegationToken(request));
+    }
+
+    @Permission("acl:delegation-token:renew")
+    @PostMapping("/delegation-tokens/renew")
+    public ResponseEntity<ResponseData<Long>> renewDelegationToken(@RequestBody RenewDelegationTokenDTO request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.renewDelegationToken(request));
+    }
+
+    @Permission("acl:delegation-token:expire")
+    @PostMapping("/delegation-tokens/expire")
+    public ResponseEntity<ResponseData<Long>> expireDelegationToken(@RequestBody ExpireDelegationTokenDTO request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.expireDelegationToken(request));
     }
 
     @Permission({"acl:authority:detail", "acl:sasl-scram:detail"})

@@ -6,6 +6,9 @@ import com.xuxd.kafka.console.beans.CounterMap;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dos.KafkaUserDO;
 import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
+import com.xuxd.kafka.console.beans.dto.DelegationTokenTarget;
+import com.xuxd.kafka.console.beans.dto.ExpireDelegationTokenDTO;
+import com.xuxd.kafka.console.beans.dto.RenewDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.vo.CreatedDelegationTokenVO;
 import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.beans.vo.KafkaUserDetailVO;
@@ -21,6 +24,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.kafka.clients.admin.CreateDelegationTokenOptions;
+import org.apache.kafka.clients.admin.ExpireDelegationTokenOptions;
+import org.apache.kafka.clients.admin.RenewDelegationTokenOptions;
 import org.apache.kafka.clients.admin.UserScramCredentialsDescription;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.acl.AclBinding;
@@ -29,6 +34,9 @@ import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.errors.AuthenticationException;
 import org.apache.kafka.common.errors.AuthorizationException;
 import org.apache.kafka.common.errors.DelegationTokenDisabledException;
+import org.apache.kafka.common.errors.DelegationTokenExpiredException;
+import org.apache.kafka.common.errors.DelegationTokenNotFoundException;
+import org.apache.kafka.common.errors.DelegationTokenOwnerMismatchException;
 import org.apache.kafka.common.errors.SecurityDisabledException;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.errors.UnsupportedByAuthenticationException;
@@ -40,6 +48,7 @@ import org.springframework.stereotype.Service;
 import scala.Tuple2;
 
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static com.xuxd.kafka.console.utils.SaslUtil.isEnableSasl;
@@ -121,6 +130,91 @@ public class AclServiceImpl implements AclService {
         }
     }
 
+    @Override
+    public ResponseData<Long> renewDelegationToken(RenewDelegationTokenDTO request) {
+        KafkaPrincipal owner;
+        var options = new RenewDelegationTokenOptions();
+        try {
+            owner = validateTokenTarget(request);
+            options.renewTimePeriodMs(tokenDuration(request.renewTimePeriodMs(), "续期时长"));
+        } catch (IllegalArgumentException ex) {
+            return new ResponseData<Long>().failed(ex.getMessage());
+        }
+        return changeTokenExpiry("续期", () -> aclConsole.renewDelegationToken(owner, request, options));
+    }
+
+    @Override
+    public ResponseData<Long> expireDelegationToken(ExpireDelegationTokenDTO request) {
+        KafkaPrincipal owner;
+        var options = new ExpireDelegationTokenOptions();
+        try {
+            owner = validateTokenTarget(request);
+            options.expiryTimePeriodMs(expiryPeriod(request));
+        } catch (IllegalArgumentException ex) {
+            return new ResponseData<Long>().failed(ex.getMessage());
+        }
+        return changeTokenExpiry("使令牌失效", () -> aclConsole.expireDelegationToken(owner, request, options));
+    }
+
+    private KafkaPrincipal validateTokenTarget(DelegationTokenTarget request) {
+        var connection = ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId();
+        clusterRoles.requireClusterAccess(connection);
+        if (connection == null || !connection.toString().equals(request.connectionId())) {
+            throw new IllegalArgumentException("集群连接已变化，请重新核对令牌信息");
+        }
+        if (StringUtils.isBlank(request.tokenId()) || request.issueTimestamp() == null || request.issueTimestamp() < 0
+                || request.expiryTimestamp() == null || request.expiryTimestamp() < request.issueTimestamp()
+                || request.maxTimestamp() == null || request.maxTimestamp() < request.expiryTimestamp()) {
+            throw new IllegalArgumentException("令牌 ID 或时间信息无效，请刷新列表后重新选择");
+        }
+        return tokenPrincipal(request.owner());
+    }
+
+    private static long expiryPeriod(ExpireDelegationTokenDTO request) {
+        // Kafka 默认值 -1 会直接移除令牌，绝不能由缺失或无效的时长触发。
+        if ("IMMEDIATE".equals(request.mode())) {
+            if (!"".equals(request.expiryTimePeriodMs()) || !request.tokenId().equals(request.confirmation())) {
+                throw new IllegalArgumentException("立即失效须留空时长并输入完整的令牌 ID 确认");
+            }
+            return -1;
+        }
+        if (!"DELAYED".equals(request.mode())) {
+            throw new IllegalArgumentException("请选择立即失效或指定时长后失效");
+        }
+        long delay = positiveDuration(request.expiryTimePeriodMs(), "失效前时长");
+        if (delay >= request.expiryTimestamp() - System.currentTimeMillis()) {
+            throw new IllegalArgumentException("失效前时长须短于当前剩余有效期，请刷新列表后重新核对");
+        }
+        return delay;
+    }
+
+    private static ResponseData<Long> changeTokenExpiry(String action, Supplier<OptionalLong> change) {
+        var response = new ResponseData<Long>();
+        try {
+            var expiry = change.get();
+            if (expiry.isEmpty()) {
+                return response.failed("令牌不可见、已移除或有效期与确认时不符，请刷新列表后重新核对");
+            }
+            return response.data(expiry.getAsLong()).success();
+        } catch (DelegationTokenDisabledException ex) {
+            return response.failed("当前 Kafka 集群未启用 Delegation Token");
+        } catch (UnsupportedByAuthenticationException ex) {
+            return response.failed("当前连接不允许" + action + "，请使用非令牌的 SASL 认证或双向 TLS 认证");
+        } catch (DelegationTokenNotFoundException ex) {
+            return response.failed("令牌已不存在，请刷新列表");
+        } catch (DelegationTokenExpiredException ex) {
+            return response.failed("令牌已过期，无法再修改到期时间");
+        } catch (DelegationTokenOwnerMismatchException ex) {
+            return response.failed("只有令牌所有者或指定续期人可以" + action + "，请检查当前 Kafka 连接账号");
+        } catch (AuthorizationException | AuthenticationException | UnsupportedVersionException ex) {
+            return response.failed(KafkaAdminResults.reason(ex));
+        } catch (TimeoutException ex) {
+            return response.failed(action + "超时，请先刷新列表核对令牌状态，避免重复" + action);
+        } catch (KafkaException ex) {
+            return response.failed("未能确认操作结果，请先刷新列表核对令牌状态");
+        }
+    }
+
     private static CreateDelegationTokenOptions tokenOptions(CreateDelegationTokenDTO request) {
         if (request.owner() == null || request.renewers() == null || request.maxLifetimeMs() == null) {
             throw new IllegalArgumentException("请明确所有者、续期人和最大有效期，使用默认值时传空字符串和空列表");
@@ -139,16 +233,19 @@ public class AclServiceImpl implements AclService {
                 throw new IllegalArgumentException("续期人不能重复");
             }
         }
-        options.renewers(List.copyOf(renewers));
-        String lifetime = request.maxLifetimeMs();
-        if (!lifetime.isEmpty()) {
-            long ms = NumberUtils.toLong(lifetime, -1);
-            if (ms <= 0 || !lifetime.matches("[0-9]+")) {
-                throw new IllegalArgumentException("最大有效期须为 1 至 9223372036854775807 之间的整数（毫秒）");
-            }
-            options.maxLifetimeMs(ms);
+        return options.renewers(List.copyOf(renewers)).maxLifetimeMs(tokenDuration(request.maxLifetimeMs(), "最大有效期"));
+    }
+
+    private static long tokenDuration(String value, String label) {
+        return "".equals(value) ? -1 : positiveDuration(value, label);
+    }
+
+    private static long positiveDuration(String value, String label) {
+        long ms = NumberUtils.toLong(value, -1);
+        if (ms <= 0 || !value.matches("[0-9]+")) {
+            throw new IllegalArgumentException(label + "须为 1 至 9223372036854775807 之间的整数（毫秒）");
         }
-        return options;
+        return ms;
     }
 
     private static KafkaPrincipal tokenPrincipal(String value) {

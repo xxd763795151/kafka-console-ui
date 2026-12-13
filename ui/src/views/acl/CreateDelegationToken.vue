@@ -64,7 +64,7 @@ import dayjs from 'dayjs';
 import { KafkaAclApi } from '@/utils/api';
 import { getClusterInfo } from '@/utils/local-cache';
 import request from '@/utils/request';
-import type { TokenRow } from './delegationToken';
+import { validTokenDuration, type TokenRow } from './delegationToken';
 
 interface CreatedToken { token: TokenRow; hmac: string }
 const props = defineProps<{ connectionId: string; clusterName?: string }>();
@@ -88,8 +88,7 @@ function review() {
     failure.value = '请每行填写一个续期人，格式为 User:名称';
   } else if (new Set(renewers.value).size !== renewers.value.length) {
     failure.value = '续期人不能重复';
-  } else if (lifetime.value && (!/^\d+$/.test(lifetime.value) || BigInt(lifetime.value) <= 0n
-      || BigInt(lifetime.value) > 9223372036854775807n)) {
+  } else if (!validTokenDuration(lifetime.value)) {
     failure.value = '最大有效期须为 1 至 9223372036854775807 之间的整数（毫秒）';
   } else {
     failure.value = '';

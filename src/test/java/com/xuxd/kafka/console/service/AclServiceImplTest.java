@@ -5,7 +5,9 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AddAuthDTO;
 import com.xuxd.kafka.console.beans.dto.ConsumerAuthDTO;
 import com.xuxd.kafka.console.beans.dto.CreateDelegationTokenDTO;
+import com.xuxd.kafka.console.beans.dto.ExpireDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.dto.ProducerAuthDTO;
+import com.xuxd.kafka.console.beans.dto.RenewDelegationTokenDTO;
 import com.xuxd.kafka.console.beans.vo.DelegationTokenVO;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
@@ -19,6 +21,9 @@ import org.apache.kafka.common.acl.AclBinding;
 import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.apache.kafka.common.errors.DelegationTokenAuthorizationException;
 import org.apache.kafka.common.errors.DelegationTokenDisabledException;
+import org.apache.kafka.common.errors.DelegationTokenExpiredException;
+import org.apache.kafka.common.errors.DelegationTokenNotFoundException;
+import org.apache.kafka.common.errors.DelegationTokenOwnerMismatchException;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.errors.UnsupportedByAuthenticationException;
 import org.apache.kafka.common.errors.UnsupportedVersionException;
@@ -65,6 +70,8 @@ class AclServiceImplTest {
         assertThrows(UnAuthorizedException.class, service::getDelegationTokens);
         assertThrows(UnAuthorizedException.class, () -> service.createDelegationToken(
                 new CreateDelegationTokenDTO("31", "", List.of(), "")));
+        assertThrows(UnAuthorizedException.class, () -> service.renewDelegationToken(renewal("")));
+        assertThrows(UnAuthorizedException.class, () -> service.expireDelegationToken(expiration("IMMEDIATE", "", "target")));
         verifyNoInteractions(admin);
     }
 
@@ -142,6 +149,220 @@ class AclServiceImplTest {
             assertFalse(response.getMsg().contains(sensitive));
         });
         verify(admin, times(failures.size())).createDelegationToken(any());
+    }
+
+    private static RenewDelegationTokenDTO renewal(String duration) {
+        return new RenewDelegationTokenDTO("31", "target", "User:orders:west", 10L, 300L, 500L, duration);
+    }
+
+    private static DelegationToken targetToken() {
+        var owner = new KafkaPrincipal("User", "orders:west");
+        return new DelegationToken(new TokenInformation("target", owner, owner, List.of(), 10, 500, 300),
+                new byte[]{1, 2, 3, 4});
+    }
+
+    private DescribeDelegationTokenResult describeTokens(DelegationToken... tokens) {
+        var result = mock(DescribeDelegationTokenResult.class);
+        when(admin.describeDelegationToken(any())).thenReturn(result);
+        when(result.delegationTokens()).thenReturn(KafkaFuture.completedFuture(List.of(tokens)));
+        return result;
+    }
+
+    @Test void renewsOnlyTheConfirmedTokenAndReturnsTheBrokerExpiryWithoutSecrets() {
+        var target = targetToken();
+        var owner = target.tokenInfo().owner();
+        var other = new DelegationToken(new TokenInformation("other", owner, owner, List.of(), 10, 500, 300),
+                new byte[]{5, 6});
+        describeTokens(other, target);
+        var result = mock(RenewDelegationTokenResult.class);
+        when(admin.renewDelegationToken(eq(target.hmac()), any())).thenReturn(result);
+        when(result.expiryTimestamp()).thenReturn(KafkaFuture.completedFuture(429L));
+
+        var response = service.renewDelegationToken(renewal(""));
+        assertEquals(ResponseData.SUCCESS_CODE, response.getCode());
+        assertEquals(429L, response.getData());
+        var json = JsonMapper.builder().build().writeValueAsString(response);
+        assertFalse(json.contains("hmac"));
+        assertFalse(json.contains(target.hmacAsBase64String()));
+        verify(admin).describeDelegationToken(argThat(o -> o.owners().equals(List.of(owner)) && o.timeoutMs() == 2300));
+        verify(admin).renewDelegationToken(eq(target.hmac()), argThat(o ->
+                o.renewTimePeriodMs() == -1 && o.timeoutMs() == 2300));
+        verifyNoMoreInteractions(admin);
+    }
+
+    @Test void preservesLongRenewalPeriodAndReportsTheCappedBrokerTime() {
+        describeTokens(targetToken());
+        var result = mock(RenewDelegationTokenResult.class);
+        when(admin.renewDelegationToken(any(), any())).thenReturn(result);
+        when(result.expiryTimestamp()).thenReturn(KafkaFuture.completedFuture(500L));
+        assertEquals(500L, service.renewDelegationToken(renewal("9007199254740993")).getData());
+        verify(admin).renewDelegationToken(any(), argThat(o -> o.renewTimePeriodMs() == 9007199254740993L));
+    }
+
+    @Test void rejectsIncompleteOrInvalidRenewalBeforeOpeningAdmin() {
+        var invalid = new ArrayList<>(List.of(
+                new RenewDelegationTokenDTO("32", "target", "User:orders:west", 10L, 300L, 500L, ""),
+                new RenewDelegationTokenDTO("31", " ", "User:alice", 10L, 300L, 500L, ""),
+                new RenewDelegationTokenDTO("31", "target", null, 10L, 300L, 500L, ""),
+                new RenewDelegationTokenDTO("31", "target", "User:alice", null, 300L, 500L, ""),
+                new RenewDelegationTokenDTO("31", "target", "User:alice", 10L, null, 500L, ""),
+                new RenewDelegationTokenDTO("31", "target", "User:alice", 10L, 300L, null, ""),
+                new RenewDelegationTokenDTO("31", "target", "User:alice", 10L, 501L, 500L, "")));
+        for (String value : Arrays.asList(null, " ", "0", "-1", "+1", "0.5", "1e6", "9223372036854775808")) {
+            invalid.add(renewal(value));
+        }
+        invalid.forEach(request -> assertEquals(ResponseData.FAILED_CODE, service.renewDelegationToken(request).getCode()));
+        verifyNoInteractions(admin);
+    }
+
+    @Test void missingOrChangedTokenNeverReachesRenewal() {
+        describeTokens();
+        assertEquals(ResponseData.FAILED_CODE, service.renewDelegationToken(renewal("")).getCode());
+        var owner = targetToken().tokenInfo().owner();
+        describeTokens(
+                new DelegationToken(new TokenInformation("other", owner, owner, List.of(), 10, 500, 300), null),
+                new DelegationToken(new TokenInformation("target", KafkaPrincipal.ANONYMOUS, owner, List.of(), 10, 500, 300), null),
+                new DelegationToken(new TokenInformation("target", owner, owner, List.of(), 11, 500, 300), null),
+                new DelegationToken(new TokenInformation("target", owner, owner, List.of(), 10, 501, 300), null),
+                new DelegationToken(new TokenInformation("target", owner, owner, List.of(), 10, 500, 301), null));
+        assertTrue(service.renewDelegationToken(renewal("100")).getMsg().contains("刷新"));
+        verify(admin, never()).renewDelegationToken(any(), any());
+    }
+
+    @Test void renewalLookupFailureDoesNotWriteOrDiscloseKafkaDetails() {
+        var result = describeTokens();
+        var future = new KafkaFutureImpl<List<DelegationToken>>();
+        future.completeExceptionally(new DelegationTokenAuthorizationException("private-error-details"));
+        when(result.delegationTokens()).thenReturn(future);
+        var response = service.renewDelegationToken(renewal(""));
+        assertEquals(ResponseData.FAILED_CODE, response.getCode());
+        assertEquals("Kafka 拒绝授权", response.getMsg());
+        verify(admin, never()).renewDelegationToken(any(), any());
+    }
+
+    @Test void renewalReportsRacesAndAmbiguousOutcomesWithoutEchoingKafkaMessages() {
+        describeTokens(targetToken());
+        var result = mock(RenewDelegationTokenResult.class);
+        when(admin.renewDelegationToken(any(), any())).thenReturn(result);
+        String sensitive = targetToken().hmacAsBase64String();
+        Map<Exception, String> failures = Map.of(
+                new DelegationTokenDisabledException(sensitive), "未启用",
+                new UnsupportedByAuthenticationException(sensitive), "不允许续期",
+                new DelegationTokenOwnerMismatchException(sensitive), "所有者或指定续期人",
+                new DelegationTokenExpiredException(sensitive), "已过期",
+                new DelegationTokenNotFoundException(sensitive), "不存在",
+                new TimeoutException(sensitive), "避免重复续期",
+                new org.apache.kafka.common.KafkaException(sensitive), "未能确认");
+        failures.forEach((cause, expected) -> {
+            var future = new KafkaFutureImpl<Long>();
+            future.completeExceptionally(cause);
+            when(result.expiryTimestamp()).thenReturn(future);
+            var response = service.renewDelegationToken(renewal(""));
+            assertEquals(ResponseData.FAILED_CODE, response.getCode());
+            assertNull(response.getData());
+            assertTrue(response.getMsg().contains(expected));
+            assertFalse(response.toString().contains(sensitive));
+        });
+        verify(admin, times(failures.size())).renewDelegationToken(any(), any());
+    }
+
+    private static ExpireDelegationTokenDTO expiration(String mode, String duration, String confirmation) {
+        return new ExpireDelegationTokenDTO("31", "target", "User:orders:west", 10L, 300L, 500L,
+                mode, duration, confirmation);
+    }
+
+    @Test void immediateExpirationUsesOnlyTheConfirmedTokenAndReturnsNoSecret() {
+        var token = targetToken();
+        var owner = token.tokenInfo().owner();
+        var other = new DelegationToken(new TokenInformation("other", owner, owner, List.of(), 10, 500, 300),
+                new byte[]{5, 6});
+        describeTokens(other, token);
+        var result = mock(ExpireDelegationTokenResult.class);
+        when(admin.expireDelegationToken(eq(token.hmac()), any())).thenReturn(result);
+        when(result.expiryTimestamp()).thenReturn(KafkaFuture.completedFuture(199L));
+
+        var response = service.expireDelegationToken(expiration("IMMEDIATE", "", "target"));
+        assertEquals(ResponseData.SUCCESS_CODE, response.getCode());
+        assertEquals(199L, response.getData());
+        var json = JsonMapper.builder().build().writeValueAsString(response);
+        assertFalse(json.contains("hmac"));
+        assertFalse(json.contains(token.hmacAsBase64String()));
+        verify(admin).describeDelegationToken(argThat(o -> o.owners().equals(List.of(owner)) && o.timeoutMs() == 2300));
+        verify(admin).expireDelegationToken(eq(token.hmac()), argThat(o -> o.expiryTimePeriodMs() == -1 && o.timeoutMs() == 2300));
+        verifyNoMoreInteractions(admin);
+    }
+
+    @Test void delayedExpirationForwardsPositiveMsAndReturnsControllerTime() {
+        var owner = targetToken().tokenInfo().owner();
+        long now = System.currentTimeMillis();
+        var token = new DelegationToken(new TokenInformation("target", owner, owner, List.of(),
+                now, now + 120000, now + 60000), new byte[]{4, 5});
+        describeTokens(token);
+        var result = mock(ExpireDelegationTokenResult.class);
+        when(admin.expireDelegationToken(eq(token.hmac()), any())).thenReturn(result);
+        when(result.expiryTimestamp()).thenReturn(KafkaFuture.completedFuture(now + 30025));
+        var request = new ExpireDelegationTokenDTO("31", "target", owner.toString(), now, now + 60000,
+                now + 120000, "DELAYED", "30000", null);
+        assertEquals(now + 30025, service.expireDelegationToken(request).getData());
+        verify(admin).expireDelegationToken(eq(token.hmac()), argThat(o -> o.expiryTimePeriodMs() == 30000 && o.timeoutMs() == 2300));
+        verify(admin, never()).renewDelegationToken(any(), any());
+    }
+
+    @Test void invalidModeOrMissingConfirmationCannotDefaultToImmediateExpiration() {
+        var invalid = new ArrayList<>(List.of(
+                expiration(null, "", "target"), expiration("", "", "target"), expiration("OTHER", "", "target"),
+                expiration("IMMEDIATE", null, "target"), expiration("IMMEDIATE", "100", "target"),
+                expiration("IMMEDIATE", "-1", "target"), expiration("IMMEDIATE", "", "other"),
+                expiration("IMMEDIATE", "", null), expiration("IMMEDIATE", "", "target "),
+                new ExpireDelegationTokenDTO("32", "target", "User:alice", 1L, 3L, 5L, "IMMEDIATE", "", "target"),
+                new ExpireDelegationTokenDTO("31", "target", "User:alice", 1L, null, 5L, "IMMEDIATE", "", "target")));
+        invalid.forEach(r -> assertEquals(ResponseData.FAILED_CODE, service.expireDelegationToken(r).getCode()));
+        verifyNoInteractions(admin);
+    }
+
+    @Test void delayedExpirationRejectsEmptyNonPositiveOverflowAndExtension() {
+        long expiry = System.currentTimeMillis() + 300000;
+        for (String delay : Arrays.asList(null, "", " ", "0", "-1", "+1", "1.5", "1e3", "9223372036854775808",
+                "9223372036854775807", "300000", "300001")) {
+            var request = new ExpireDelegationTokenDTO("31", "target", "User:orders:west", 10L, expiry,
+                    expiry + 500000, "DELAYED", delay, null);
+            assertEquals(ResponseData.FAILED_CODE, service.expireDelegationToken(request).getCode(), delay);
+        }
+        assertTrue(service.expireDelegationToken(expiration("DELAYED", "1", "")).getMsg().contains("剩余有效期"));
+        verifyNoInteractions(admin);
+    }
+
+    @Test void changedOrInvisibleTokenCannotBeRemoved() {
+        var request = expiration("IMMEDIATE", "", "target");
+        describeTokens();
+        assertTrue(service.expireDelegationToken(request).getMsg().contains("刷新"));
+        var owner = targetToken().tokenInfo().owner();
+        describeTokens(new DelegationToken(new TokenInformation("target", owner, owner, List.of(), 10, 500, 301), null));
+        assertTrue(service.expireDelegationToken(request).getMsg().contains("刷新"));
+        verify(admin, never()).expireDelegationToken(any(), any());
+    }
+
+    @Test void expirationErrorsAreSanitizedAndTimeoutDoesNotRetry() {
+        describeTokens(targetToken());
+        var result = mock(ExpireDelegationTokenResult.class);
+        when(admin.expireDelegationToken(any(), any())).thenReturn(result);
+        var sensitive = targetToken().hmacAsBase64String();
+        Map<Exception, String> errors = Map.of(
+                new DelegationTokenOwnerMismatchException(sensitive), "所有者或指定续期人",
+                new DelegationTokenNotFoundException(sensitive), "不存在",
+                new DelegationTokenExpiredException(sensitive), "已过期",
+                new TimeoutException(sensitive), "刷新列表");
+        errors.forEach((error, reason) -> {
+            var failed = new KafkaFutureImpl<Long>();
+            failed.completeExceptionally(error);
+            when(result.expiryTimestamp()).thenReturn(failed);
+            var response = service.expireDelegationToken(expiration("IMMEDIATE", "", "target"));
+            assertEquals(ResponseData.FAILED_CODE, response.getCode());
+            assertNull(response.getData());
+            assertTrue(response.getMsg().contains(reason));
+            assertFalse(response.toString().contains(sensitive));
+        });
+        verify(admin, times(errors.size())).expireDelegationToken(any(), any());
     }
 
     @Test void visibleTokensUseConnectionTimeoutAndNoOwnerRestriction() {

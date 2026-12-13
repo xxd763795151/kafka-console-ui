@@ -1,6 +1,6 @@
 # Kafka 4.4.0 升级计划与开发进度
 
-**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置和 Delegation Token 查询与申请。下一项建议支持 Delegation Token 续期。**
+**阶段 5 进行中，已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置和 Delegation Token 查询、申请、续期与主动失效。下一项建议支持集群特性级别更新预检。**
 
 目标是让管理台直接使用 Kafka 4.4.0 客户端，完成现有功能适配后，再逐步开放 4.4 集群的管理能力。项目采用一套 Kafka 依赖，迁移时直接替换 3.5.0。现有接口与用户数据按原有用途回归验证。每个新增功能可独立交付。
 
@@ -19,7 +19,7 @@
 | 2 · 原有功能回归与打包 | 已完成回归，有一项环境限制 | 在 4.4.0 KRaft 集群验证现有读写流程、权限、多 Broker 重分配与跨集群位点同步。从 ZIP 启动并验证页面与内嵌依赖。Windows 删除 Topic 的限制见下文。 |
 | 3 · 集群能力与组只读视图 | 已完成 | 已从发行包验证集群特性与仲裁、四类组的查询与详情，以及空组、Kafka 权限不足和特性关闭时的结果。 |
 | 4 · Share 与 Streams 操作 | 已完成 | Share 组配置、位点初始化与重置、按 Topic 删除位点、空组删除和 DLQ 已验收。Streams 组已验收分区位点查询与重置、空组删除、静态成员、组级分配器及可读拓扑。 |
-| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页可查询当前 Kafka 连接账号可见的 Delegation Token，也可为自己或指定所有者申请令牌。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
+| 5 · 其他管理能力 | 进行中 | 集群页可按 Controller 查看 API 兼容性，按 Broker 查询磁盘容量、日志目录和本地副本，也可查看事务、排查和终止长事务、管理客户端遥测订阅。从事务详情或 Topic 分区详情可查询活跃生产者。Topic 分区详情可查看 ISR、ELR、最近已知 ELR 和分层存储上传位点，属性配置可设置上传延迟。ACL 授权支持 IPv4 和 IPv6 网段，按集群生效版本校验。Acl 页支持查询、申请和续期 Delegation Token，也可使令牌立即失效或在指定时长后失效。Classic 和 Consumer 组支持单独移除静态成员、移除全部成员和按分区删除已提交位点。 |
 
 ### 阶段 1 的迁移入口
 
@@ -254,6 +254,23 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 从 ZIP 内的 JAR 连接隔离 Kafka 4.4.0 节点，验证新建 H2 库、上一批账号和角色、跨集群拒绝、功能未启用和明文未认证连接。受限账号可为自己申请，获得指定所有者的授权后可代其申请并指定两名续期人。集群上限设为 1 小时，默认首次到期为 30 分钟。申请 10 分钟时两个期限均为 10 分钟，超出上限时分别为 30 分钟和 1 小时。三次 HTTP 申请的 ID 和密钥均与 Kafka 直接回读一致。
 - 浏览器验证重复续期人、无效期限、返回修改、取消、实际签发、列表刷新、密钥遮罩和关闭后重开。对照 7 条测试令牌检查查询响应和管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖连接变化、缺失字段、长整数精度、错误脱敏和超时提示。
 
+### 阶段 5 第十四批 · Delegation Token 续期
+
+- 在“Acl → Delegation Token”选择令牌，点击[续期](../../ui/src/views/acl/RenewDelegationToken.vue)。核对目标集群、令牌 ID、所有者、续期人、当前与最晚到期时间。续期时长填写十进制正整数毫秒，留空使用集群默认值。Kafka 从提交时刻重新计算有效期，受集群续期间隔和令牌最晚到期时间限制。时长短于剩余有效期可能导致提前到期，确认页会提示这一风险。
+- 列表沿用 `acl:delegation-token`，`POST /acl/delegation-tokens/renew` 单独需要 `acl:delegation-token:renew`。新库默认仅超级管理员可续期。已有库使用 `auth.reload-permission=true` 加载权限定义，再到角色管理的“Acl → Delegation Token 查询 → 续期 Delegation Token”分配权限。Kafka 连接账号必须是所有者或指定续期人，仅能查看或代为申请的账号不能续期。
+- [服务层](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)检查集群访问权限和连接 ID。[KafkaAclConsole](../../src/main/scala/kafka/console/KafkaAclConsole.scala) 在同一连接上按所有者重新查询，核对令牌 ID、所有者、签发时间和两个到期时间。匹配后才把 HMAC 传给 `renewDelegationToken`。续期接口禁用缓存，仅返回 Kafka 确认的实际到期时间。页面随后刷新列表并保留搜索条件。复核和写入是两次 Kafka 请求，并发变更或超时后应先刷新核对。
+- 从 ZIP 内的 JAR 连接两个隔离的 Kafka 4.4.0 节点，验证新库及上一批的账号、角色与集群配置。旧角色原有申请权限不能用于续期。给另一角色单独分配查询和续期后，可为授权集群上的令牌续期，申请令牌和跨集群续期均返回 403。验证了所有者、指定续期人、仅为申请人、令牌过期、信息变化、功能关闭和明文未认证连接。
+- 集群续期间隔设为 30 分钟。实测指定 3 分钟后到期时间提前，再用默认值续期时受令牌 15 分钟最大有效期限制。超长时长按 30 分钟生效。浏览器验证了时长越界、提前到期和已达上限提示、返回修改、取消、实际续期、列表刷新和无权续期。Kafka 客户端直接回读的 4 条令牌到期时间与页面及接口一致。对照 5 条测试令牌检查 29 份查询及续期响应和管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖超时、异常信息脱敏和长整数精度。
+
+### 阶段 5 第十五批 · 主动使 Delegation Token 失效
+
+- 在“Acl → Delegation Token”选择令牌，点击[失效](../../ui/src/views/acl/ExpireDelegationToken.vue)。默认选择“指定时长后失效”，填写十进制正整数毫秒。Kafka 从处理请求时起算，最多到令牌的最晚到期时间。为避免意外延长有效期，页面和服务端均要求时长短于当前剩余有效期。实际时间以 Kafka 返回值为准。
+- “立即失效”会直接移除令牌，无法撤销。确认页需输入完整的令牌 ID。[服务层](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)仅在明确选择立即失效、时长为空字符串且确认 ID 匹配时传入 `-1`。缺失模式、无效时长或确认不符均不会触发移除。
+- `POST /acl/delegation-tokens/expire` 需要 `acl:delegation-token:expire`，查看列表仍需要 `acl:delegation-token`。新库默认仅超级管理员有失效权限。已有库用 `auth.reload-permission=true` 加载权限定义，再在角色管理的“Acl → Delegation Token 查询 → 使 Delegation Token 失效”分配权限。Kafka 连接账号须为所有者或指定续期人。
+- [KafkaAclConsole](../../src/main/scala/kafka/console/KafkaAclConsole.scala) 复用续期的令牌复核逻辑。在同一连接上重新查询并匹配所有者、令牌 ID、签发时间和两个到期时间，随后用 HMAC 调用 `expireDelegationToken`。复核和写入是两次请求。页面分别展示 Kafka 操作结果和列表回读结果，核对立即失效后令牌是否消失，或延迟失效后的到期时间是否一致。遇到超时或元数据尚未同步时，“再次核对”只刷新列表。
+- 从 ZIP 内的 JAR 连接两个隔离 Kafka 4.4.0 节点。新库及上一批账号、角色和集群配置均可用。已有申请和续期权限的角色调用失效接口返回 403。仅增加查询和失效权限的另一角色可在授权集群执行失效，续期和跨集群失效仍返回 403。验证了指定续期人设置 5 分钟后失效、所有者立即移除、设置 2 秒后失效并在到期后尝试续期，以及仅为申请人、旧快照、重复移除、未启用和明文未认证连接的拒绝结果。
+- 浏览器验证了无效时长、确认 ID 不符、返回修改、取消和无权操作。对同一条测试令牌先设置 8 分钟后失效，核对到期时间后再立即移除。通过 Kafka 客户端直接核对两次移除、延迟失效、续期和未选令牌。对照 7 条测试令牌检查 44 份查询与操作响应及管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖超时和异常信息脱敏。
+
 ## 新功能清单
 
 | 归属 | 功能与关键边界 |
@@ -303,5 +320,7 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 | 2026-12-13 | 5 · 第十一批 | 完成客户端遥测订阅配置，验证匹配条件、指标前缀、上报间隔、删除、存量角色和 Kafka ACL。JDK 17 和内存 H2 下 118 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 Delegation Token 只读查询，区分可见范围、未启用与权限不足，避免展示或记录令牌密钥。 |
 | 2026-12-13 | 5 · 第十二批 | 完成 Delegation Token 只读查询，验证 Kafka 可见范围、管理台权限、集群隔离及密钥未进入响应和日志。JDK 17 和内存 H2 下 122 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持申请 Delegation Token，独立授权并核对所有者、续期人和最大有效期。密钥仅在申请成功时显示一次，不落库、不写日志。 |
 | 2026-12-13 | 5 · 第十三批 | 完成 Delegation Token 申请，验证独立授权、代申请、有效期上限和密钥仅在成功弹窗展示。JDK 17 和内存 H2 下 126 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持 Delegation Token 续期，独立授权，核对目标令牌、续期时长和最晚到期时间，回读实际到期时间。 |
+| 2026-12-13 | 5 · 第十四批 | 完成 Delegation Token 续期，验证独立授权、令牌复核、提前到期风险、集群与令牌上限和实际到期时间回读。JDK 17 和内存 H2 下 132 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持主动使 Delegation Token 失效，独立授权，区分立即失效与指定时长后失效，确认后核对令牌是否移除或到期时间是否更新。 |
+| 2026-12-13 | 5 · 第十五批 | 完成 Delegation Token 立即失效与指定时长后失效，验证独立授权、确认保护、旧快照拦截、列表回读与其他令牌保留。JDK 17 和内存 H2 下 138 项测试通过，前端类型检查和生产构建通过，已核对 ZIP、tar.gz 内的 JAR 和全部 26 个前端文件。 | 下一项建议支持集群特性级别更新预检。先用 `updateFeatures` 的 `validateOnly` 核对目标级别、特性依赖与逐项错误，回读确认生效级别未变。 |
 
 后续每完成一个可验证的工作项，更新阶段状态并补一行进度，写明实际执行的验证、结果与尚待处理的问题。

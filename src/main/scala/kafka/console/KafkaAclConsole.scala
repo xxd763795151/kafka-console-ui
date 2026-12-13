@@ -2,12 +2,13 @@ package kafka.console
 
 import java.util
 import java.util.concurrent.TimeUnit
-import java.util.{Collections, List}
+import java.util.{Collections, List, OptionalLong}
 import com.xuxd.kafka.console.beans.AclEntry
+import com.xuxd.kafka.console.beans.dto.DelegationTokenTarget
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import com.xuxd.kafka.console.utils.KafkaAdminResults
 import org.apache.commons.lang3.StringUtils
-import org.apache.kafka.clients.admin.{Admin, CreateAclsOptions, CreateDelegationTokenOptions, DescribeDelegationTokenOptions, DescribeFeaturesOptions}
+import org.apache.kafka.clients.admin.{Admin, CreateAclsOptions, CreateDelegationTokenOptions, DescribeDelegationTokenOptions, DescribeFeaturesOptions, ExpireDelegationTokenOptions, RenewDelegationTokenOptions}
 import org.apache.kafka.common.acl._
 import org.apache.kafka.common.resource.{ResourcePattern, ResourcePatternFilter, ResourceType}
 import org.apache.kafka.common.security.auth.KafkaPrincipal
@@ -34,6 +35,36 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
 
     def createDelegationToken(options: CreateDelegationTokenOptions): DelegationToken = withAdminClient { admin =>
         KafkaAdminResults.await(admin.createDelegationToken(withTimeoutMs(options)).delegationToken())
+    }
+
+    def renewDelegationToken(owner: KafkaPrincipal, target: DelegationTokenTarget,
+                             options: RenewDelegationTokenOptions): OptionalLong = withVerifiedToken(owner, target) { (admin, hmac) =>
+        val result = admin.renewDelegationToken(hmac, withTimeoutMs(options))
+        OptionalLong.of(KafkaAdminResults.await(result.expiryTimestamp()))
+    }
+
+    def expireDelegationToken(owner: KafkaPrincipal, target: DelegationTokenTarget,
+                              options: ExpireDelegationTokenOptions): OptionalLong = withVerifiedToken(owner, target) { (admin, hmac) =>
+        // 重新查询期间剩余时长可能已缩短。Kafka 的延迟失效也能延长期限，提交前再检查一次。
+        val delay = options.expiryTimePeriodMs()
+        if (delay >= 0 && delay >= target.expiryTimestamp() - System.currentTimeMillis()) OptionalLong.empty()
+        else {
+            val result = admin.expireDelegationToken(hmac, withTimeoutMs(options))
+            OptionalLong.of(KafkaAdminResults.await(result.expiryTimestamp()))
+        }
+    }
+
+    private def withVerifiedToken(owner: KafkaPrincipal, target: DelegationTokenTarget)
+                                 (change: (Admin, Array[Byte]) => OptionalLong): OptionalLong = withAdminClient { admin =>
+        // 在同一连接上复核页面快照，HMAC 仅在此处传给 Kafka。
+        val query = withTimeoutMs(new DescribeDelegationTokenOptions().owners(Collections.singletonList(owner)))
+        val tokens = KafkaAdminResults.await(admin.describeDelegationToken(query).delegationTokens())
+        val matched = tokens.stream().filter { token =>
+            val info = token.tokenInfo()
+            info.tokenId() == target.tokenId() && info.owner() == owner && info.issueTimestamp() == target.issueTimestamp() &&
+                info.expiryTimestamp() == target.expiryTimestamp() && info.maxTimestamp() == target.maxTimestamp()
+        }.findFirst()
+        if (matched.isEmpty) OptionalLong.empty() else change(admin, matched.get().hmac())
     }
 
     def getAclList(entry: AclEntry): List[AclBinding] = {
