@@ -5,6 +5,7 @@
         <h2 id="broker-nodes-heading"><DatabaseOutlined aria-hidden="true" />Broker 节点</h2>
         <div class="cluster-actions">
           <span v-if="clusterId" class="cluster-id">集群 ID <code>{{ clusterId }}</code></span>
+          <a-button size="small" @click="showClientMetrics = true" v-action:cluster:client-metrics>客户端遥测订阅</a-button>
           <a-button size="small" @click="showTransactions = true" v-action:cluster:transactions>事务查询</a-button>
         </div>
       </header>
@@ -30,6 +31,7 @@
       </a-table>
     </section>
     <ClusterDiagnostics />
+    <ClientMetrics v-if="showClientMetrics" @close="showClientMetrics = false" />
     <Transactions v-if="showTransactions" @close="showTransactions = false" />
     <BrokerLogDirs v-if="storageBrokerId != null" :key="storageBrokerId"
       :broker-id="storageBrokerId" @close="storageBrokerId = null" />
@@ -50,6 +52,7 @@ import { KafkaClusterApi } from "@/utils/api";
 import BrokerConfig from "@/views/cluster/BrokerConfig.vue";
 import BrokerLogDirs from "./BrokerLogDirs.vue";
 import ClusterDiagnostics from "./ClusterDiagnostics.vue";
+import ClientMetrics from "./ClientMetrics.vue";
 import Transactions from "./Transactions.vue";
 import notification from "ant-design-vue/lib/notification";
 
@@ -85,13 +88,14 @@ const columns = [
 
 export default defineComponent({
   name: "Cluster",
-  components: { BrokerConfig, BrokerLogDirs, ClusterDiagnostics, DatabaseOutlined, Transactions },
+  components: { BrokerConfig, BrokerLogDirs, ClusterDiagnostics, ClientMetrics, DatabaseOutlined, Transactions },
   data() {
     return {
       data: [] as NodeRecord[],
       columns,
       loading: false,
       clusterId: "",
+      showClientMetrics: false,
       showTransactions: false,
       storageBrokerId: null as number | null,
       showBrokerConfigDialog: false,

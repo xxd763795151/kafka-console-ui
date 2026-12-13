@@ -71,6 +71,9 @@ export const KafkaAclApi: Record<string, ApiConfig> = {
 };
 
 export const KafkaConfigApi: Record<string, ApiConfig> = {
+  clientMetrics: { url: '/config/client-metrics', method: 'get' },
+  saveClientMetrics: { url: '/config/client-metrics', method: 'post' },
+  deleteClientMetrics: { url: '/config/client-metrics', method: 'delete' },
   getConfig: {
     url: '/config/console',
     method: 'get',
