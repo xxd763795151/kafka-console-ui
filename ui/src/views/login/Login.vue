@@ -47,7 +47,7 @@ import request from "@/utils/request";
 import { AuthApi } from "@/utils/api";
 import notification from "ant-design-vue/lib/notification";
 import { mapMutations } from "vuex";
-import { AUTH, CLUSTER } from "@/store/mutation-types";
+import { AUTH } from "@/store/mutation-types";
 
 export default defineComponent({
   name: "Login",
@@ -94,18 +94,7 @@ export default defineComponent({
       setToken: AUTH.SET_TOKEN,
       setUsername: AUTH.SET_USERNAME,
       setPermissions: AUTH.SET_PERMISSIONS,
-      deleteClusterInfo: CLUSTER.DELETE,
     }),
-  },
-  created() {
-    request({
-      url: AuthApi.ownDataAuthority.url,
-      method: AuthApi.ownDataAuthority.method,
-    }).then((res: any) => {
-      if (!res) {
-        this.deleteClusterInfo();
-      }
-    });
   },
 });
 </script>

@@ -18,6 +18,8 @@ public interface ClusterService {
 
     ResponseData getClusterInfoList();
 
+    ResponseData getClusterOptions();
+
     ResponseData addClusterInfo(ClusterInfoDO infoDO);
 
     ResponseData deleteClusterInfo(Long id);

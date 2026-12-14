@@ -276,6 +276,10 @@ export const KafkaClusterApi: Record<string, ApiConfig> = {
     url: '/cluster/info',
     method: 'get',
   },
+  getClusterOptions: {
+    url: '/cluster/info/options',
+    method: 'get',
+  },
   getClusterInfoListForSelect: {
     url: '/cluster/info/select',
     method: 'get',
@@ -454,10 +458,6 @@ export const AuthApi: Record<string, ApiConfig> = {
   login: {
     url: '/auth/login',
     method: 'post',
-  },
-  ownDataAuthority: {
-    url: '/auth/own/data/auth',
-    method: 'get',
   },
 };
 

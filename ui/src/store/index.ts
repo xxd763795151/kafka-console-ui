@@ -42,21 +42,14 @@ const store = createStore<RootState>({
   },
   mutations: {
     [CLUSTER.SWITCH](state, clusterInfo: ClusterInfo) {
-      state.clusterInfo.id = clusterInfo.id;
-      state.clusterInfo.clusterName = clusterInfo.clusterName;
-      let enableSasl = false;
-      if (clusterInfo.properties) {
-        for (const p in clusterInfo.properties) {
-          if (enableSasl) {
-            break;
-          }
-          enableSasl = clusterInfo.properties[p].indexOf('security.protocol=SASL') !== -1;
-        }
-      }
-      state.clusterInfo.enableSasl = enableSasl;
-      setClusterInfo(clusterInfo);
+      const { id, clusterName, properties } = clusterInfo;
+      const lines = typeof properties === 'string' ? properties.split(/\r?\n/) : properties;
+      const enableSasl = clusterInfo.enableSasl ?? !!lines?.some(p => /^\s*security\.protocol\s*=\s*SASL_/.test(p));
+      state.clusterInfo = { id, clusterName, enableSasl };
+      setClusterInfo(state.clusterInfo);
     },
-    [CLUSTER.DELETE]() {
+    [CLUSTER.DELETE](state) {
+      state.clusterInfo = { id: undefined, clusterName: undefined, enableSasl: false };
       deleteClusterInfo();
     },
     [AUTH.ENABLE](state, enable: boolean) {

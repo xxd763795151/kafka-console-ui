@@ -31,6 +31,12 @@ public class ClusterController {
         return clusterService.getClusterInfoList();
     }
 
+    @Permission("op:cluster-switch:switch")
+    @GetMapping("/info/options")
+    public Object getClusterOptions() {
+        return clusterService.getClusterOptions();
+    }
+
     @Permission({"user-manage:cluster-role:add"})
     @GetMapping("/info/select")
     public Object getClusterInfoListForSelect() {

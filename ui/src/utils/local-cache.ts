@@ -4,7 +4,7 @@ export interface ClusterInfo {
   id: number | string | undefined;
   clusterName: string | undefined;
   enableSasl?: boolean;
-  properties?: Record<string, string>;
+  properties?: string[] | string;
 }
 
 export function setClusterInfo(clusterInfo: ClusterInfo): void {

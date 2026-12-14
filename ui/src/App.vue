@@ -18,11 +18,8 @@
         <router-link to="/op-page">运维</router-link>
       </nav>
       <div class="header-context">
-        <div class="current-cluster">
-          当前集群
-          <span class="cluster-name" :title="clusterName">{{ clusterName || '—' }}</span>
-        </div>
-        <a-dropdown v-if="showUsername" :trigger="['hover', 'click']">
+        <ClusterSelector v-if="$route.name && $route.name !== 'Login'" @loaded="onClustersLoaded" />
+        <a-dropdown v-if="showUsername && $route.name !== 'Login'" :trigger="['hover', 'click']">
           <button type="button" class="user-dropdown-trigger" :title="username" aria-haspopup="menu">
             <SmileOutlined />
             <span class="user-name">{{ username }}</span>
@@ -35,7 +32,8 @@
         </a-dropdown>
       </div>
     </header>
-      <router-view v-if="$route.name === 'Login' || clusterReady" class="content" />
+      <router-view v-if="showPage" :key="clusterId" class="content" />
+      <a-empty v-else-if="clusterReady" :description="clusterHint" />
     </div>
   </a-config-provider>
 </template>
@@ -43,18 +41,14 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 import { CodeOutlined, SmileOutlined } from '@ant-design/icons-vue';
-import { KafkaClusterApi } from '@/utils/api';
-import request from '@/utils/request';
+import ClusterSelector from '@/components/ClusterSelector.vue';
 import { mapMutations, mapState } from 'vuex';
 import {
   deleteToken,
   deleteUsername,
-  getClusterInfo,
   getPermissions,
-  getToken,
   getUsername,
 } from '@/utils/local-cache';
-import { notification } from 'ant-design-vue';
 import { AUTH, CLUSTER } from '@/store/mutation-types';
 import store from '@/store';
 
@@ -67,43 +61,46 @@ const themeConfig = Object.freeze({
 
 export default defineComponent({
   name: 'App',
-  components: { CodeOutlined, SmileOutlined },
+  components: { CodeOutlined, SmileOutlined, ClusterSelector },
   data() {
     return {
       clusterReady: false,
+      clusterHint: '',
       themeConfig,
     };
   },
   created() {
     this.beforeLoadFn();
-    if (!store.state.auth.enable || getToken()) {
-      this.initClusterInfo();
-    }
   },
   watch: {
-    '$route.path'(path: string, previousPath: string) {
-      if (!store.state.auth.enable) {
-        return;
-      }
-      if (path === '/login-page') {
+    '$route.name'(name) {
+      if (name === 'Login') {
         this.clusterReady = false;
-      } else if (previousPath === '/login-page' && getToken()) {
-        this.initClusterInfo();
+        if (store.state.auth.enable) this.deleteClusterInfo();
       }
     },
   },
   computed: {
+    showPage(): boolean {
+      const page = this.$route.name;
+      if (page === 'Login') return true;
+      // 没有可用集群时仍需允许配置集群和分配角色权限。
+      return this.clusterReady && (this.clusterId != null || page === 'Operation' || page === 'UserManage');
+    },
     ...mapState({
-      clusterName: (state: any) => state.clusterInfo.clusterName,
-      enableSasl: (state: any) => state.clusterInfo.enableSasl,
+      clusterId: (state: any) => state.clusterInfo.id,
       showUsername: (state: any) => state.auth.enable && state.auth.username,
       username: (state: any) => state.auth.username,
       showUserMenu: (state: any) => state.auth.enable,
     }),
   },
   methods: {
+    onClustersLoaded(hint: string) {
+      this.clusterHint = hint;
+      this.clusterReady = true;
+    },
     ...mapMutations({
-      switchCluster: CLUSTER.SWITCH,
+      deleteClusterInfo: CLUSTER.DELETE,
       setUsername: AUTH.SET_USERNAME,
       setPermissions: AUTH.SET_PERMISSIONS,
     }),
@@ -115,28 +112,6 @@ export default defineComponent({
       const perms = getPermissions();
       if (perms) {
         this.setPermissions(perms);
-      }
-    },
-    async initClusterInfo() {
-      const clusterInfo = getClusterInfo();
-      try {
-        if (clusterInfo) {
-          this.switchCluster(clusterInfo);
-          return;
-        }
-        const res: any = await request({
-          url: KafkaClusterApi.peekClusterInfo.url,
-          method: KafkaClusterApi.peekClusterInfo.method,
-        });
-        if (res.code == 0) {
-          this.switchCluster(res.data);
-        } else {
-          notification.error({ message: 'error', description: res.msg });
-        }
-      } catch {
-        // The request interceptor displays HTTP and network errors.
-      } finally {
-        this.clusterReady = true;
       }
     },
     logout() {
@@ -274,7 +249,6 @@ body,
   font-size: 13px;
 }
 
-.current-cluster,
 .user-dropdown-trigger {
   display: inline-flex;
   align-items: center;
@@ -283,19 +257,10 @@ body,
   white-space: nowrap;
 }
 
-.cluster-name,
 .user-name {
   max-width: 16ch;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.cluster-name {
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #f1f4f5;
-  color: #263947;
-  font-family: ui-monospace, Consolas, monospace;
 }
 
 .user-dropdown-trigger {

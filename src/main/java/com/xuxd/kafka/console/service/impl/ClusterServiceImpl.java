@@ -9,6 +9,7 @@ import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
 import com.xuxd.kafka.console.beans.dos.ClusterRoleRelationDO;
 import com.xuxd.kafka.console.beans.vo.BrokerApiVersionVO;
 import com.xuxd.kafka.console.beans.vo.ClusterInfoVO;
+import com.xuxd.kafka.console.beans.vo.ClusterOptionVO;
 import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.dao.ClusterRoleRelationMapper;
@@ -88,8 +89,24 @@ public class ClusterServiceImpl implements ClusterService {
         return ResponseData.create().data(visibleClusters().collect(Collectors.toList())).success();
     }
 
+    @Override
+    public ResponseData getClusterOptions() {
+        return ResponseData.create().data(visibleClusterRecords().map(ClusterOptionVO::from).toList()).success();
+    }
+
     private Stream<ClusterInfoVO> visibleClusters() {
         // 如果开启权限管理，当前用户没有集群切换->集群信息的编辑权限，隐藏集群的属性信息，避免ACL属性暴露出来
+        Credentials credentials = CredentialsContext.get();
+        return visibleClusterRecords().map(e -> {
+            ClusterInfoVO vo = ClusterInfoVO.from(e);
+            if (credentials != null && credentials.isHideClusterProperty()) {
+                vo.setProperties(Collections.emptyList());
+            }
+            return vo;
+        });
+    }
+
+    private Stream<ClusterInfoDO> visibleClusterRecords() {
         Credentials credentials = CredentialsContext.get();
         boolean enableClusterAuthority = credentials != null && authConfig.isEnableClusterAuthority();
         final Set<Long> clusterInfoIdSet = new HashSet<>();
@@ -104,15 +121,8 @@ public class ClusterServiceImpl implements ClusterService {
                     stream().map(ClusterRoleRelationDO::getClusterInfoId).
                     collect(Collectors.toSet()));
         }
-        return clusterInfoMapper.selectList(null).stream().
-                        filter(e -> !enableClusterAuthority || clusterInfoIdSet.contains(e.getId())).
-                        map(e -> {
-                            ClusterInfoVO vo = ClusterInfoVO.from(e);
-                            if (credentials != null && credentials.isHideClusterProperty()) {
-                                vo.setProperties(Collections.emptyList());
-                            }
-                            return vo;
-                        });
+        return clusterInfoMapper.selectList(null).stream()
+                .filter(e -> !enableClusterAuthority || clusterInfoIdSet.contains(e.getId()));
     }
 
     @Override

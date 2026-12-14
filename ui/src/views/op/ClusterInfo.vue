@@ -29,7 +29,7 @@
           bordered
           :rowKey="(record: any) => record.id"
         >
-          <template #bodyCell="{ column, text, record }">
+          <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'properties'">
               <div
                 v-for="(p, idx) in parseProperties(record.properties)"
@@ -184,7 +184,9 @@ export default defineComponent({
                 .filter((s) => s.length > 0);
             }
           }
-        } catch (e) {}
+        } catch {
+          // 兼容早期版本保存的纯文本属性。
+        }
         return str
           .split(/\r?\n|,/)
           .map((s) => s.trim().replace(/^["']+|["']+$/g, ""))
@@ -216,6 +218,9 @@ export default defineComponent({
         loading.value = false;
         if (res.code == 0) {
           message.success(res.msg);
+          if (store.state.clusterInfo.id === record.id) {
+            store.commit(CLUSTER.DELETE);
+          }
           getClusterInfoList();
         } else {
           notification.error({
