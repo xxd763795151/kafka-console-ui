@@ -82,6 +82,22 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 
 在新增集群的时候，除了集群地址还可以输入集群的其它属性配置，比如请求超时，ACL配置等。如果开启了ACL，切换到该集群的时候，导航栏上便会出现ACL菜单，支持进行相关操作（目前是基于SASL_SCRAM认证授权管理支持的最完善，其它的我也没验证过，虽然是我开发的，但是我也没具体全部验证这一块功能，授权部分应该是通用的）
 
+## 常用配置说明
+
+发行包配置文件位于 `config/application.yml`（源码路径为 `src/main/resources/application.yml`），修改配置后重启生效。使用 Docker 运行时，也可以通过 Spring Boot 环境变量覆盖（例如 `-e SERVER_SERVLET_CONTEXT_PATH=/kc`、`-e AUTH_ENABLE=true`）。
+
+| 配置项 | 默认值 | 说明及使用建议 |
+| --- | --- | --- |
+| `server.servlet.context-path` | `/` | 应用上下文路径，支持自定义为单级或多级前缀（如 `/kc`、`/ops/kc`）。修改后需通过对应前缀访问（如 `http://127.0.0.1:7766/kc/`），根路径 `/` 不会自动跳转；同一份发行包无需重新构建前端即可直接生效。 |
+| `kafka.config.cache-admin-connection` | `true` | 是否缓存 Kafka `AdminClient` 连接。关闭时每次请求都会重新建连；开启可显著提升查询速度（尤其是开启 ACL/认证的集群）。 |
+| `kafka.config.cache-producer-connection` | `false` | 是否缓存 Kafka `Producer` 连接。频繁通过管理台发送、重发消息时可按需开启。 |
+| `kafka.config.cache-consumer-connection` | `false` | 是否缓存 Kafka `Consumer` 连接。频繁通过管理台检索消息时可按需开启。 |
+| `auth.enable` | `false` | 是否开启登录认证与角色权限控制。设置为 `true` 后需先登录才能访问管理台，且导航栏会显示“用户”菜单（初始账号说明见下方[登录认证和权限](#登录认证和权限)）。 |
+| `auth.expire-hours` | `24` | 登录 Token 有效期（单位：小时），开启 `auth.enable` 后生效。 |
+| `auth.hide-cluster-property` | `true` | 是否隐藏集群属性信息。开启登录认证后，若当前用户没有“集群切换 → 编辑”权限，则无法查看集群的附加属性；对接开启 ACL 的集群时建议保持开启，避免暴露认证凭据。 |
+| `auth.enable-cluster-authority` | `false` | 是否启用集群级数据权限。开启后仅允许查看分配给当前用户角色的集群；关闭时即使配置了集群角色关系也不生效，所有用户均可看到全部集群。 |
+| `log.print-controller-log` | `true` | 是否打印操作日志（新增、删除、编辑类接口），日志会记录操作人（开启认证时）、请求参数、响应值及耗时。 |
+
 ## 技术栈版本要求
 * JDK版本：最低要求 JDK 17
 * Node版本：最低要求 Node v24.13.0
