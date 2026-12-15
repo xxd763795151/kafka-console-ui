@@ -49,7 +49,7 @@ public class ContextSetFilter implements Filter {
                          FilterChain chain) throws IOException, ServletException {
         try {
             HttpServletRequest request = (HttpServletRequest) req;
-            String uri = request.getRequestURI();
+            String uri = RequestPathUtil.getPathWithinContext(request);
             if (!excludes.contains(uri)) {
                 String headerId = request.getHeader(Header.ID);
                 String specificId = request.getHeader(Header.SPECIFIC_ID);

@@ -4,8 +4,24 @@ import { VueAxios } from './axios';
 import { getClusterInfo } from '@/utils/local-cache';
 import router from '@/router';
 
+function resolveApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (typeof window === 'undefined' || !window.location?.pathname) {
+    return '/';
+  }
+  const { pathname } = window.location;
+  if (pathname.endsWith('/')) {
+    return pathname;
+  }
+  const lastSlash = pathname.lastIndexOf('/');
+  return lastSlash >= 0 ? pathname.slice(0, lastSlash + 1) : '/';
+}
+
 const request: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/',
+  baseURL: resolveApiBaseUrl(),
   timeout: 120000,
 });
 

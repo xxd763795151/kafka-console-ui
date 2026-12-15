@@ -41,12 +41,12 @@ public class AuthFilter implements Filter {
         HttpServletResponse response = (HttpServletResponse) servletResponse;
         String accessToken = request.getHeader(TOKEN_HEADER);
 
-        String requestURI = request.getRequestURI();
-        if (isResourceRequest(requestURI)) {
+        String requestPath = RequestPathUtil.getPathWithinContext(request);
+        if (isResourceRequest(requestPath)) {
             filterChain.doFilter(servletRequest, servletResponse);
             return;
         }
-        if (requestURI.startsWith(AUTH_URI_PREFIX)) {
+        if (isAuthRequest(requestPath)) {
             filterChain.doFilter(servletRequest, servletResponse);
             return;
         }
@@ -70,7 +70,11 @@ public class AuthFilter implements Filter {
         }
     }
 
-    private boolean isResourceRequest(String requestURI) {
-        return requestURI.contains(".") || requestURI.equals("/");
+    private boolean isResourceRequest(String requestPath) {
+        return requestPath.contains(".") || requestPath.equals("/");
+    }
+
+    private boolean isAuthRequest(String requestPath) {
+        return requestPath.equals(AUTH_URI_PREFIX) || requestPath.startsWith(AUTH_URI_PREFIX + "/");
     }
 }

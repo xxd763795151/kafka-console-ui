@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class ContextSetFilterTest {
@@ -45,6 +46,40 @@ class ContextSetFilterTest {
 
         assertThat(response.getCharacterEncoding()).isEqualTo(StandardCharsets.UTF_8.name());
         assertThat(response.getContentAsString()).contains("该集群找不到信息，请切换一个有效集群");
+        verifyNoInteractions(chain);
+    }
+
+    @Test
+    void shouldBypassExcludedEndpointsUnderCustomContextPath() throws Exception {
+        ContextSetFilter filter = new ContextSetFilter();
+
+        for (String[] pair : new String[][]{
+                {"/kc", "/kc/cluster/info/select"},
+                {"/kc", "/kc/config/console"},
+                {"/ops/kc", "/ops/kc/cluster/info/peek"}
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", pair[1]);
+            request.setContextPath(pair[0]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            FilterChain chain = mock(FilterChain.class);
+
+            filter.doFilter(request, response, chain);
+
+            verify(chain).doFilter(request, response);
+        }
+    }
+
+    @Test
+    void shouldRequireClusterHeaderForNonExcludedEndpointsUnderCustomContextPath() throws Exception {
+        ContextSetFilter filter = new ContextSetFilter();
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/kc/topic/list");
+        request.setContextPath("/kc");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getContentAsString()).contains("没有集群信息，请先切换集群");
         verifyNoInteractions(chain);
     }
 }

@@ -1,7 +1,7 @@
 server:
   port: 7766
   servlet:
-    # 不要修改context-path
+    # 应用上下文路径，默认 /，支持自定义为如 /kc 或 /ops/kc（修改后需通过对应前缀访问，如 http://localhost:7766/kc/）
     context-path: /
 
 kafka:
