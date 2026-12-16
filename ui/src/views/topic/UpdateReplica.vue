@@ -33,7 +33,7 @@
           />
           <strong>
             |说明：broker之间副本同步带宽限制，默认值为-1表示不限制，不是-1表示限制，该值并不表示流速，至于流速配置，在
-            <span style="color: red">运维->配置限流</span> 处进行操作.</strong
+            <span style="color: var(--console-danger-inline)">运维->配置限流</span> 处进行操作.</strong
           >
         </div>
         <a-table
@@ -58,7 +58,7 @@
         </a-table>
         <p>
           *正在进行即尚未完成的副本变更的任务，可以在
-          <span style="color: red">运维->副本变更详情</span>
+          <span style="color: var(--console-danger-inline)">运维->副本变更详情</span>
           处查看，也可以在那里将正在进行的任务取消。
         </p>
         <p>

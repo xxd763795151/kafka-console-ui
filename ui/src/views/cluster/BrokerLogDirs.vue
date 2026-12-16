@@ -191,7 +191,7 @@ const replicaColumns = [
   font-variant-numeric: tabular-nums;
 }
 .note, .space span, h3 span, .mobile-label {
-  color: #526373;
+  color: var(--console-text-secondary);
   font-size: 13px;
   font-weight: 400;
 }
@@ -199,9 +199,9 @@ const replicaColumns = [
 .directories { width: 100%; border-spacing: 0; text-align: left; }
 .directories th, .directories td {
   padding: 9px 8px;
-  border-bottom: 1px solid #edf0f2;
+  border-bottom: 1px solid var(--console-border-divider);
 }
-.directories thead th { font-weight: 600; background: #fafafa; white-space: nowrap; }
+.directories thead th { font-weight: 600; background: var(--console-bg-table-head-alt); white-space: nowrap; }
 .directories tbody th { font-weight: 400; }
 .directories td { white-space: nowrap; }
 .directories .failed { white-space: normal; overflow-wrap: anywhere; }
@@ -209,18 +209,18 @@ const replicaColumns = [
 .space { justify-content: space-between; }
 .track {
   margin-top: 5px;
-  background: #e5eded;
+  background: var(--console-track-bg);
 }
 .track, .track div { height: 5px; border-radius: 3px; }
-.track div { background: #0f766e; }
+.track div { background: var(--console-brand-strong); }
 .storage code { overflow-wrap: anywhere; font-size: 13px; }
-.online { color: #0f766e; }
-.cordoned { color: #935700; }
-.failed { color: #bb3030; }
+.online { color: var(--console-brand); }
+.cordoned { color: var(--console-warning-alt); }
+.failed { color: var(--console-danger-muted); }
 .loading { padding: 42px; text-align: center; }
 .toolbar { margin: 22px 0 12px; }
-.hint { background: transparent; color: #526373; border: 0; padding: 0 2px; cursor: help; }
-h3 { margin: 0 auto 0 0; font-size: 16px; color: #182a38; }
+.hint { background: transparent; color: var(--console-text-secondary); border: 0; padding: 0 2px; cursor: help; }
+h3 { margin: 0 auto 0 0; font-size: 16px; color: var(--console-text-primary); }
 .path-filter, .toolbar .ant-input-affix-wrapper { width: min(100%, 240px); }
 @media (max-width: 900px) {
   .directories, .directories tbody, .mobile-label { display: block; }
@@ -230,7 +230,7 @@ h3 { margin: 0 auto 0 0; font-size: 16px; color: #182a38; }
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
     gap: 8px 12px;
     padding: 12px 0;
-    border-bottom: 1px solid #dce3e7;
+    border-bottom: 1px solid var(--console-border);
   }
   .directories td, .directories th { padding: 0; border: 0; white-space: normal; }
   .directories .failed { grid-column: 1 / -1; }

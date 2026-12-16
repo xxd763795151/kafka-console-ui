@@ -69,9 +69,9 @@ dl {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
   gap: 12px;
   padding: 14px;
-  background: #f5f9f8;
+  background: var(--console-bg-tint);
   border-radius: 8px;
 }
-dt { color: #526373; font-size: 13px; }
+dt { color: var(--console-text-secondary); font-size: 13px; }
 dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
 </style>

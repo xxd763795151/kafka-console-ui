@@ -1,0 +1,175 @@
+:root {
+  --console-bg-page: #ffffff;
+  --console-bg-surface: #ffffff;
+  --console-bg-elevated: #ffffff;
+  --console-bg-subtle: #f1f4f5;
+  --console-bg-tint: #f5f9f8;
+  --console-bg-soft: #f8fbfb;
+  --console-bg-muted: #fafcfd;
+  --console-bg-code: #f5f7f8;
+  --console-bg-token: #f3f6f8;
+  --console-bg-search: #fbfbfb;
+  --console-bg-table-head: #f4f7f8;
+  --console-bg-table-head-alt: #fafafa;
+  --console-bg-role: #faf9f9;
+
+  --console-border: #dce3e7;
+  --console-border-control: #d9d9d9;
+  --console-border-login: #dcdfe6;
+  --console-border-subtle: #e4eaee;
+  --console-border-divider: #edf0f2;
+  --console-border-divider-alt: #edf0f3;
+  --console-border-dashed: #e9e9e9;
+  --console-border-cell: #e5e1e1;
+  --console-border-fieldset: #333333;
+
+  --console-text-primary: #182a38;
+  --console-text-login-title: #303133;
+  --console-text-strong: #263947;
+  --console-text-body: #2c3e50;
+  --console-text-nav: #425466;
+  --console-text-secondary: #526373;
+  --console-text-muted: #617280;
+  --console-text-subtle: #667085;
+  --console-text-faint: #63717c;
+  --console-text-alpha-high: rgba(0, 0, 0, 0.88);
+  --console-text-alpha-mid: rgba(0, 0, 0, 0.65);
+  --console-text-alpha-low: rgba(0, 0, 0, 0.45);
+
+  --console-brand: #0f766e;
+  --console-brand-deep: #0f665e;
+  --console-brand-strong: #0f766e;
+  --console-brand-bg: #e1f5f1;
+  --console-track-bg: #e5eded;
+
+  --console-success: #008000;
+  --console-success-dark: #006400;
+  --console-warning: #ad4e00;
+  --console-warning-alt: #935700;
+  --console-warning-bg: #fff3d6;
+  --console-warning-text: #80520d;
+
+  --console-danger: #cf1322;
+  --console-danger-soft: #b42318;
+  --console-danger-muted: #bb3030;
+  --console-danger-bright: #ff4d4f;
+  --console-danger-inline: #ff0000;
+  --console-danger-bg: #fff2f0;
+  --console-danger-border: #ffccc7;
+
+  --console-danger-btn-bg: #ff4d4f;
+  --console-danger-btn-hover: #ff7875;
+  --console-danger-btn-active: #d9363e;
+
+  --console-login-shadow: 0 0 25px #909399;
+}
+
+/* 冷深岩青（Cool Slate + Luminous Teal） */
+:root[data-theme='dark'] {
+  --console-bg-page: #0f1419;
+  --console-bg-surface: #161d24;
+  --console-bg-elevated: #1e2833;
+  --console-bg-subtle: #1d2731;
+  --console-bg-tint: #19232c;
+  --console-bg-soft: #1a232d;
+  --console-bg-muted: #1b2530;
+  --console-bg-code: #121920;
+  --console-bg-token: #121920;
+  --console-bg-search: #161d24;
+  --console-bg-table-head: #1b242d;
+  --console-bg-table-head-alt: #1b242d;
+  --console-bg-role: #19222b;
+
+  --console-border: #2a3642;
+  --console-border-control: #2d3b48;
+  --console-border-login: #2a3642;
+  --console-border-subtle: #263340;
+  --console-border-divider: #212c37;
+  --console-border-divider-alt: #212c37;
+  --console-border-dashed: #2a3642;
+  --console-border-cell: #24303c;
+  --console-border-fieldset: #3a4a59;
+
+  --console-text-primary: #e6edf3;
+  --console-text-login-title: #e6edf3;
+  --console-text-strong: #d7e2ec;
+  --console-text-body: #d7e2ec;
+  --console-text-nav: #b8c7d4;
+  --console-text-secondary: #9aaab8;
+  --console-text-muted: #7c8e9e;
+  --console-text-subtle: #899aa9;
+  --console-text-faint: #8495a5;
+  --console-text-alpha-high: #e6edf3;
+  --console-text-alpha-mid: #9aaab8;
+  --console-text-alpha-low: #7c8e9e;
+
+  --console-brand: #2dd4bf;
+  --console-brand-deep: #2dd4bf;
+  --console-brand-strong: #0f8f85;
+  --console-brand-bg: #123332;
+  --console-track-bg: #23313d;
+
+  --console-success: #34d399;
+  --console-success-dark: #34d399;
+  --console-warning: #fbbf24;
+  --console-warning-alt: #fbbf24;
+  --console-warning-bg: #2c2212;
+  --console-warning-text: #fbbf24;
+
+  --console-danger: #f87171;
+  --console-danger-soft: #f87171;
+  --console-danger-muted: #f87171;
+  --console-danger-bright: #f87171;
+  --console-danger-inline: #f87171;
+  --console-danger-bg: #2c1618;
+  --console-danger-border: #6b2529;
+
+  --console-danger-btn-bg: #cf3442;
+  --console-danger-btn-hover: #e04b58;
+  --console-danger-btn-active: #b02533;
+
+  --console-login-shadow: 0 12px 36px rgba(0, 0, 0, 0.52);
+}
+
+html,
+body,
+#app {
+  background-color: var(--console-bg-page);
+  color: var(--console-text-body);
+}
+
+:root[data-theme='dark'] hr {
+  border-color: var(--console-border-divider);
+}
+
+/* Ant Design Vue 4 静态 message / notification 在 ConfigProvider 外挂载，深色模式需显式同步配色 */
+:root[data-theme='dark'] .ant-message .ant-message-notice-content {
+  background-color: var(--console-bg-elevated);
+  color: var(--console-text-primary);
+  border: 1px solid var(--console-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme='dark'] .ant-notification .ant-notification-notice {
+  background-color: var(--console-bg-elevated);
+  color: var(--console-text-secondary);
+  border: 1px solid var(--console-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+
+:root[data-theme='dark'] .ant-notification .ant-notification-notice-message {
+  color: var(--console-text-primary);
+}
+
+:root[data-theme='dark'] .ant-notification .ant-notification-notice-description {
+  color: var(--console-text-secondary);
+}
+
+:root[data-theme='dark'] .ant-notification .ant-notification-notice-close {
+  color: var(--console-text-muted);
+}
+
+:root[data-theme='dark'] .ant-notification .ant-notification-notice-close:hover {
+  color: var(--console-text-primary);
+  background-color: rgba(148, 163, 184, 0.14);
+}

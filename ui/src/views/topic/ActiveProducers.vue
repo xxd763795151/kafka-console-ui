@@ -63,6 +63,6 @@ const columns = [
 <style scoped>
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0; }
 code { overflow-wrap: anywhere; }
-p { color: #526373; font-size: 13px; }
+p { color: var(--console-text-secondary); font-size: 13px; }
 .ant-input-affix-wrapper { max-width: 300px; margin-bottom: 12px; }
 </style>

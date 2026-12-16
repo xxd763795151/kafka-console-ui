@@ -407,8 +407,8 @@ const columns = [
 
 .ant-advanced-search-form {
   padding: 20px 24px 16px;
-  background: #fbfbfb;
-  border: 1px solid #d9d9d9;
+  background: var(--console-bg-search);
+  border: 1px solid var(--console-border-control);
   border-radius: 6px;
 }
 
@@ -441,7 +441,7 @@ const columns = [
 }
 
 .filter-hint {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--console-text-alpha-low);
   font-size: 13px;
 }
 
@@ -468,14 +468,14 @@ const columns = [
 }
 
 .cell-error {
-  color: #ff4d4f;
+  color: var(--console-danger-bright);
   word-break: break-word;
 }
 
 .hr {
   height: 1px;
   border: none;
-  border-top: 1px dashed #dce3e7;
+  border-top: 1px dashed var(--console-border);
   margin: 4px 0 16px;
 }
 </style>

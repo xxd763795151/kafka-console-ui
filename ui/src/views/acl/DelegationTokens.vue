@@ -101,9 +101,9 @@ const columns = [
 .tokens { min-width: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
 .toolbar .ant-input-affix-wrapper { flex: 1 1 220px; max-width: 420px; }
-.scope, .muted { color: #526373; font-size: 13px; }
+.scope, .muted { color: var(--console-text-secondary); font-size: 13px; }
 .scope { margin: 0 0 12px; }
-.scope strong { margin-right: 10px; color: #0f766e; }
+.scope strong { margin-right: 10px; color: var(--console-brand); }
 code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

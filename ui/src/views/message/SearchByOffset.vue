@@ -189,8 +189,8 @@ export default defineComponent({
 
 .ant-advanced-search-form {
   padding: 24px;
-  background: #fbfbfb;
-  border: 1px solid #d9d9d9;
+  background: var(--console-bg-search);
+  border: 1px solid var(--console-border-control);
   border-radius: 6px;
 }
 
@@ -209,9 +209,9 @@ export default defineComponent({
 
 #search-offset-form-advanced-search .search-result-list {
   margin-top: 16px;
-  border: 1px dashed #e9e9e9;
+  border: 1px dashed var(--console-border-dashed);
   border-radius: 6px;
-  background-color: #fafafa;
+  background-color: var(--console-bg-table-head-alt);
   min-height: 200px;
   text-align: center;
   padding-top: 80px;

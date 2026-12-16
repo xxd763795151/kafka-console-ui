@@ -132,14 +132,14 @@ const configRows = computed(() => {
 .panel {
   min-width: 0;
   padding: 18px 20px;
-  border: 1px solid #dce3e7;
+  border: 1px solid var(--console-border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--console-bg-surface);
 }
 
 .panel h2 {
   margin: 0 0 16px;
-  color: #182a38;
+  color: var(--console-text-primary);
   font-size: 17px;
   font-weight: 600;
 }
@@ -159,7 +159,7 @@ const configRows = computed(() => {
 }
 
 .setting + .setting {
-  border-top: 1px solid #edf0f2;
+  border-top: 1px solid var(--console-border-divider);
 }
 
 .setting dd {
@@ -172,7 +172,7 @@ const configRows = computed(() => {
 
 .setting summary,
 .details-link {
-  color: #0f766e;
+  color: var(--console-brand);
   cursor: pointer;
 }
 
@@ -182,7 +182,7 @@ const configRows = computed(() => {
   margin: 6px 0 0;
   padding: 10px;
   border-radius: 6px;
-  background: #f5f7f8;
+  background: var(--console-bg-code);
   white-space: pre-wrap;
   text-align: left;
 }
@@ -198,19 +198,19 @@ const configRows = computed(() => {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 5px;
-  background: #f1f4f5;
-  color: #526373;
+  background: var(--console-bg-subtle);
+  color: var(--console-text-secondary);
   font-size: 13px;
 }
 
 .flag.enabled {
-  background: #e1f5f1;
-  color: #0f766e;
+  background: var(--console-brand-bg);
+  color: var(--console-brand);
 }
 
 .muted,
 .version-help {
-  color: #617280;
+  color: var(--console-text-muted);
 }
 
 .version-help {

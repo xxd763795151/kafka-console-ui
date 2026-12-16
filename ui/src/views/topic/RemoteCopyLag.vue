@@ -100,7 +100,7 @@ async function submit(reset?: TopicConfigEntry) {
 .settings, .threshold { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
 .threshold { gap: 5px; }
 .settings p { margin: 0; }
-.settings code, .detail { color: #667085; font-size: 13px; }
+.settings code, .detail { color: var(--console-text-subtle); font-size: 13px; }
 .detail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-.error { color: #cf1322; }
+.error { color: var(--console-danger); }
 </style>

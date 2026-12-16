@@ -147,13 +147,13 @@ onBeforeUnmount(() => {
 <style scoped>
 .application { overflow-wrap: anywhere; }
 label { display: block; font-weight: 500; margin: 14px 0 6px; }
-.hint { color: #526373; font-size: 13px; margin: 5px 0 12px; }
+.hint { color: var(--console-text-secondary); font-size: 13px; margin: 5px 0 12px; }
 dl { display: grid; grid-template-columns: 100px 1fr; gap: 8px 12px; margin: 16px 0; }
-dt { color: #526373; }
+dt { color: var(--console-text-secondary); }
 dd { margin: 0; white-space: pre-wrap; }
 .secret, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .secret strong { margin-right: auto; }
-.value { display: block; background: #f3f6f8; padding: 10px; margin-top: 8px; user-select: all; }
+.value { display: block; background: var(--console-bg-token); padding: 10px; margin-top: 8px; user-select: all; }
 .ant-alert { margin-top: 12px; }
 footer { justify-content: flex-end; margin-top: 20px; }
 </style>

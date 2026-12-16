@@ -151,6 +151,6 @@ function formatTime(timestamp: number) {
 .toolbar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .toolbar { justify-content: space-between; margin: 12px 0; }
 code, :deep(.ant-table-cell) { overflow-wrap: anywhere; }
-.hint, .muted { color: #526373; }
+.hint, .muted { color: var(--console-text-secondary); }
 .hint { font-size: 13px; margin: 10px 0; }
 </style>

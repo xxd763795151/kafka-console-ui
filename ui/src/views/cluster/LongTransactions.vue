@@ -110,11 +110,11 @@ const columns = [
 .filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 16px 0 10px; }
 .filters .ant-input-affix-wrapper { flex: 1 1 210px; }
 .filters label { white-space: nowrap; }
-.summary, .hint, small { color: #526373; font-size: 13px; }
+.summary, .hint, small { color: var(--console-text-secondary); font-size: 13px; }
 .summary { margin: 0 0 12px; }
 .hint { margin: 12px 0 0; }
 .ant-alert { margin-bottom: 12px; }
-.expired { color: #ad4e00; }
+.expired { color: var(--console-warning); }
 small { display: block; margin-top: 3px; }
 code { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

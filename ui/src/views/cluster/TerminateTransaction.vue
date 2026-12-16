@@ -107,7 +107,7 @@ async function terminate() {
 .loading { min-height: 98px; }
 code { display: block; font-size: 15px; margin: 10px 0 14px; white-space: pre-wrap; }
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; margin: 16px 0; }
-dt { color: #526373; font-size: 13px; }
+dt { color: var(--console-text-secondary); font-size: 13px; }
 dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
 label { display: block; margin: 16px 0 6px; }
 </style>

@@ -177,20 +177,20 @@ const replicaColumns = computed(() => canRemoveVoter.value
   gap: 8px;
 }
 .metrics dt, .api-purpose {
-  color: #526373;
+  color: var(--console-text-secondary);
   font-size: 13px;
 }
 .metrics dd {
   margin: 0;
-  color: #263947;
+  color: var(--console-text-strong);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .api-panel {
-  border-color: #dce3e7;
+  border-color: var(--console-border);
   border-radius: 10px;
-  background: #f5f9f8;
+  background: var(--console-bg-tint);
 }
 .api-panel :deep(.ant-collapse-header) {
   align-items: center;
@@ -200,11 +200,11 @@ const replicaColumns = computed(() => canRemoveVoter.value
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #182a38;
+  color: var(--console-text-primary);
   font-size: 16px;
   font-weight: 600;
 }
-.api-heading .anticon { color: #0f766e; }
+.api-heading .anticon { color: var(--console-brand); }
 .api-purpose { display: block; margin: 4px 0 0 25px; }
 @media (max-width: 1050px) {
   .diagnostics { grid-template-columns: minmax(0, 1fr); }

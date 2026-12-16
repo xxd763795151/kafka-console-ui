@@ -101,19 +101,20 @@ export default defineComponent({
 
 <style scoped>
 .login-box {
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--console-border-login);
+  background-color: var(--console-bg-surface);
   width: 350px;
   height: 300px;
   margin: 120px auto;
   padding: 35px 35px 15px 35px;
   -webkit-border-radius: 5px;
   -moz-border-radius: 5px;
-  box-shadow: 0 0 25px #909399;
+  box-shadow: var(--console-login-shadow);
 }
 
 .login-title {
   text-align: center;
   margin: 0 auto 40px auto;
-  color: #303133;
+  color: var(--console-text-login-title);
 }
 </style>

@@ -73,5 +73,5 @@ async function save(restore: boolean) {
 
 <style scoped>
 .modal-alert { margin-bottom: 12px; }
-.assignor-tip { margin: 12px 0; color: rgba(0, 0, 0, 0.65); }
+.assignor-tip { margin: 12px 0; color: var(--console-text-alpha-mid); }
 </style>

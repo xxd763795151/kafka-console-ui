@@ -98,6 +98,6 @@ async function save(name: string, restore = false) {
 
 <style scoped>
 .modal-alert { margin-bottom: 12px; }
-.dlq-tip { margin: 0 0 12px; color: rgba(0, 0, 0, 0.65); }
+.dlq-tip { margin: 0 0 12px; color: var(--console-text-alpha-mid); }
 .dlq-link { margin-left: 8px; }
 </style>

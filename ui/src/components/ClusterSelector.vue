@@ -216,8 +216,8 @@ onBeforeUnmount(() => {
   padding: 0 8px 0 10px;
   border: 0;
   border-radius: 6px;
-  background: #f1f4f5;
-  color: #263947;
+  background: var(--console-bg-subtle);
+  color: var(--console-text-strong);
   font:
     14px ui-monospace,
     Consolas,
@@ -246,13 +246,13 @@ button.cluster-tag,
 button.cluster-tag:hover,
 .cluster-tag[aria-expanded='true'],
 .cluster-option[aria-pressed='true'] {
-  color: #0f766e;
-  background: #e1f5f1;
+  color: var(--console-brand);
+  background: var(--console-brand-bg);
 }
 
 .search-icon,
 .empty {
-  color: #617280;
+  color: var(--console-text-muted);
 }
 
 .cluster-list {
@@ -271,7 +271,7 @@ button.cluster-tag:hover,
   padding: 5px 9px;
   border: 0;
   border-radius: 5px;
-  color: #263947;
+  color: var(--console-text-strong);
   background: transparent;
   text-align: left;
   overflow-wrap: anywhere;
@@ -282,12 +282,12 @@ button.cluster-tag:hover,
 }
 
 .cluster-option:hover {
-  background: #f1f4f5;
+  background: var(--console-bg-subtle);
 }
 
 button.cluster-tag:focus-visible,
 .cluster-option:focus-visible {
-  outline: 2px solid #0f766e;
+  outline: 2px solid var(--console-brand);
   outline-offset: -2px;
 }
 

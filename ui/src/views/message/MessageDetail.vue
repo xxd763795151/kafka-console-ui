@@ -116,7 +116,7 @@
           >
             <template #status="text">
               <span v-if="text == 'consumed'">已消费</span
-              ><span v-else style="color: red">未消费</span>
+              ><span v-else style="color: var(--console-danger-inline)">未消费</span>
             </template>
           </a-table>
         </div>

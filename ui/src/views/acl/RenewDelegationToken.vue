@@ -98,6 +98,6 @@ function close() {
 
 <style scoped>
 label { display: block; margin-bottom: 6px; font-weight: 500; }
-p { margin: 6px 0 12px; font-size: 13px; color: #526373; }
+p { margin: 6px 0 12px; font-size: 13px; color: var(--console-text-secondary); }
 footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 </style>

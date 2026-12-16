@@ -425,15 +425,15 @@ function close() {
 </script>
 
 <style scoped>
-.context, .note, .preview, .summary dt { color: #526373; }
+.context, .note, .preview, .summary dt { color: var(--console-text-secondary); }
 .context { margin: 0 0 10px; font-weight: 500; }
-.intro { margin: 10px 0 14px; color: #263947; line-height: 1.6; }
+.intro { margin: 10px 0 14px; color: var(--console-text-strong); line-height: 1.6; }
 .field { margin-top: 12px; }
 .field label, .confirm-label, .endpoints-header span {
   display: block;
   margin-bottom: 6px;
   font-weight: 500;
-  color: #182a38;
+  color: var(--console-text-primary);
 }
 .confirm-label { margin-top: 14px; }
 .identity-grid {
@@ -452,9 +452,9 @@ function close() {
 .endpoint-item {
   padding: 8px;
   margin-bottom: 8px;
-  border: 1px solid #edf0f3;
+  border: 1px solid var(--console-border-divider-alt);
   border-radius: 6px;
-  background: #fafcfd;
+  background: var(--console-bg-muted);
 }
 .endpoint-row {
   display: grid;
@@ -464,16 +464,16 @@ function close() {
 }
 .preview { margin: 6px 0 0; font-size: 12px; }
 .note { margin: 6px 0 0; font-size: 13px; }
-.invalid { margin: 6px 0 0; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
+.invalid { margin: 6px 0 0; color: var(--console-danger-soft); font-size: 13px; overflow-wrap: anywhere; }
 .id { user-select: all; }
 .summary {
   display: grid;
   gap: 8px;
   margin: 12px 0;
   padding: 12px 14px;
-  border: 1px solid #e4eaee;
+  border: 1px solid var(--console-border-subtle);
   border-radius: 8px;
-  background: #f8fbfb;
+  background: var(--console-bg-soft);
 }
 .summary div {
   display: grid;
@@ -481,16 +481,16 @@ function close() {
   gap: 8px;
   align-items: baseline;
 }
-.summary dd { margin: 0; color: #182a38; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.summary dd { margin: 0; color: var(--console-text-primary); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .endpoint-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .warning-list { margin: 0; padding-left: 18px; }
 .warning-list li + li { margin-top: 4px; }
 .result-card {
   margin-top: 12px;
   padding: 12px 14px;
-  border: 1px solid #e4eaee;
+  border: 1px solid var(--console-border-subtle);
   border-radius: 8px;
-  background: #fafcfd;
+  background: var(--console-bg-muted);
 }
 .result-line {
   display: flex;

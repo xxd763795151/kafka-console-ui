@@ -4,6 +4,7 @@ import router from './router';
 import store from './store';
 import Antd from 'ant-design-vue';
 import 'ant-design-vue/dist/reset.css';
+import '@/styles/theme.css';
 import request, { VueAxios } from './utils/request';
 import { setupActionDirective } from '@/directives/action';
 import { message } from 'ant-design-vue';

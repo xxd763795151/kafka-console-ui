@@ -15,11 +15,11 @@
         <template #bodyCell="{ column, text, record }">
           <template v-if="column.dataIndex === 'client'">
             <span v-if="text">{{ text }}</span
-            ><span v-else style="color: red">默认配置</span>
+            ><span v-else style="color: var(--console-danger-inline)">默认配置</span>
           </template>
           <template v-else-if="column.dataIndex === 'user'">
             <span v-if="text">{{ text }}</span
-            ><span v-else style="color: red">默认配置</span>
+            ><span v-else style="color: var(--console-danger-inline)">默认配置</span>
           </template>
           <template v-else-if="column.key === 'operation'">
             <a-popconfirm

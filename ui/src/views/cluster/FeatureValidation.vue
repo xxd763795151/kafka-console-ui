@@ -134,19 +134,19 @@ function close() {
 </script>
 
 <style scoped>
-.context, .note, .headings, small { color: #526373; }
+.context, .note, .headings, small { color: var(--console-text-secondary); }
 .note, .invalid, .ant-alert { margin-top: 10px; overflow-wrap: anywhere; }
-.invalid { color: #b42318; }
+.invalid { color: var(--console-danger-soft); }
 .edit-row, .result-row {
   display: grid;
   align-items: center;
   grid-template-columns: minmax(0, 1fr) 74px 78px 96px 62px;
   gap: 8px;
   padding: 9px 6px;
-  border-bottom: 1px solid #edf0f3;
+  border-bottom: 1px solid var(--console-border-divider-alt);
   font-variant-numeric: tabular-nums;
 }
-.headings { background: #f5f9f8; font-size: 13px; }
+.headings { background: var(--console-bg-tint); font-size: 13px; }
 .result-row { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px 16px; }
 .result-row .invalid { grid-column: 1 / -1; margin: 0; }
 code { overflow-wrap: anywhere; font-size: 13px; }

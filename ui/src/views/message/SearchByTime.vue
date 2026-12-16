@@ -382,8 +382,8 @@ export default defineComponent({
 
 .ant-advanced-search-form {
   padding: 24px;
-  background: #fbfbfb;
-  border: 1px solid #d9d9d9;
+  background: var(--console-bg-search);
+  border: 1px solid var(--console-border-control);
   border-radius: 6px;
 }
 
@@ -402,9 +402,9 @@ export default defineComponent({
 
 #search-time-form-advanced-search .search-result-list {
   margin-top: 16px;
-  border: 1px dashed #e9e9e9;
+  border: 1px dashed var(--console-border-dashed);
   border-radius: 6px;
-  background-color: #fafafa;
+  background-color: var(--console-bg-table-head-alt);
   min-height: 200px;
   text-align: center;
   padding-top: 80px;
@@ -430,7 +430,7 @@ export default defineComponent({
 }
 .hint {
   font-size: smaller;
-  color: green;
+  color: var(--console-success);
 }
 .ant-advanced-search-form {
   padding-bottom: 0px;
@@ -438,6 +438,6 @@ export default defineComponent({
 .hr {
   height: 1px;
   border: none;
-  border-top: 1px dashed #dce3e7;
+  border-top: 1px dashed var(--console-border);
 }
 </style>

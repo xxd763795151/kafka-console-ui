@@ -133,6 +133,6 @@ async function submit() {
   overflow-wrap: anywhere;
 }
 .host-error {
-  color: var(--ant-color-error, #cf1322);
+  color: var(--console-danger);
 }
 </style>

@@ -89,6 +89,6 @@ export default defineComponent({
 
 <style scoped>
 .empty-tip {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--console-text-alpha-low);
 }
 </style>

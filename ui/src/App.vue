@@ -19,6 +19,7 @@
       </nav>
       <div class="header-context">
         <ClusterSelector v-if="$route.name && $route.name !== 'Login'" @loaded="onClustersLoaded" />
+        <ThemeToggle />
         <a-dropdown v-if="showUsername && $route.name !== 'Login'" :trigger="['hover', 'click']">
           <button type="button" class="user-dropdown-trigger" :title="username" aria-haspopup="menu">
             <SmileOutlined />
@@ -42,6 +43,7 @@
 import { defineComponent } from 'vue';
 import { CodeOutlined, SmileOutlined } from '@ant-design/icons-vue';
 import ClusterSelector from '@/components/ClusterSelector.vue';
+import ThemeToggle from '@/components/ThemeToggle.vue';
 import { mapMutations, mapState } from 'vuex';
 import {
   deleteToken,
@@ -51,22 +53,15 @@ import {
 } from '@/utils/local-cache';
 import { AUTH, CLUSTER } from '@/store/mutation-types';
 import store from '@/store';
-
-const themeConfig = Object.freeze({
-  token: {
-    colorPrimary: '#0f766e',
-    colorInfo: '#0f766e',
-  },
-});
+import { antdThemeConfig } from '@/utils/theme';
 
 export default defineComponent({
   name: 'App',
-  components: { CodeOutlined, SmileOutlined, ClusterSelector },
+  components: { CodeOutlined, SmileOutlined, ClusterSelector, ThemeToggle },
   data() {
     return {
       clusterReady: false,
       clusterHint: '',
-      themeConfig,
     };
   },
   created() {
@@ -81,6 +76,9 @@ export default defineComponent({
     },
   },
   computed: {
+    themeConfig() {
+      return antdThemeConfig.value;
+    },
     showPage(): boolean {
       const page = this.$route.name;
       if (page === 'Login') return true;
@@ -124,30 +122,24 @@ export default defineComponent({
 </script>
 
 <style>
-html,
-body,
-#app {
-  background-color: #fff;
-}
-
 .operation-btn.ant-btn-dangerous,
 .operation-btn[danger] {
-  background-color: #ff4d4f;
-  border-color: #ff4d4f;
+  background-color: var(--console-danger-btn-bg);
+  border-color: var(--console-danger-btn-bg);
   color: #fff;
   text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.12);
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.05);
 }
 .operation-btn.ant-btn-dangerous:hover,
 .operation-btn[danger]:hover {
-  background-color: #ff7875;
-  border-color: #ff7875;
+  background-color: var(--console-danger-btn-hover);
+  border-color: var(--console-danger-btn-hover);
   color: #fff;
 }
 .operation-btn.ant-btn-dangerous:active,
 .operation-btn[danger]:active {
-  background-color: #d9363e;
-  border-color: #d9363e;
+  background-color: var(--console-danger-btn-active);
+  border-color: var(--console-danger-btn-active);
   color: #fff;
 }
 
@@ -155,7 +147,7 @@ body,
   font-family: Avenir, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #2c3e50;
+  color: var(--console-text-body);
   width: 100%;
   height: 100%;
 }
@@ -177,8 +169,8 @@ body,
   min-height: 56px;
   padding: 8px 24px;
   margin-bottom: 1%;
-  background: #fff;
-  border-bottom: 1px solid #dce3e7;
+  background: var(--console-bg-surface);
+  border-bottom: 1px solid var(--console-border);
 }
 
 .console-brand {
@@ -186,7 +178,7 @@ body,
   align-items: center;
   gap: 10px;
   margin: 0;
-  color: #182a38;
+  color: var(--console-text-primary);
   font-size: 18px;
   font-weight: 600;
   white-space: nowrap;
@@ -198,7 +190,7 @@ body,
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  background: #0f766e;
+  background: var(--console-brand-strong);
   color: #fff;
 }
 
@@ -216,7 +208,7 @@ body,
 .console-nav a {
   padding: 6px 10px;
   border-radius: 6px;
-  color: #425466;
+  color: var(--console-text-nav);
   font-size: 15px;
   font-weight: 400;
   line-height: 22px;
@@ -226,18 +218,18 @@ body,
 
 .console-nav a:hover,
 .user-dropdown-trigger:hover {
-  background: #f1f4f5;
+  background: var(--console-bg-subtle);
 }
 
 .console-nav a.router-link-exact-active {
-  background: #e1f5f1;
-  color: #0f766e;
+  background: var(--console-brand-bg);
+  color: var(--console-brand);
   font-weight: 600;
 }
 
 .console-nav a:focus-visible,
 .user-dropdown-trigger:focus-visible {
-  outline: 2px solid #0f766e;
+  outline: 2px solid var(--console-brand);
   outline-offset: 2px;
 }
 
@@ -245,7 +237,7 @@ body,
   min-width: 0;
   justify-content: flex-end;
   gap: 4px 12px;
-  color: #526373;
+  color: var(--console-text-secondary);
   font-size: 13px;
 }
 

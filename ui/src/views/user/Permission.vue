@@ -8,7 +8,7 @@
       >
         <template #bodyCell="{ column, text }">
           <template v-if="column.dataIndex === 'type'">
-            <span v-if="text == 0" style="color: darkgreen">菜单</span>
+            <span v-if="text == 0" style="color: var(--console-success-dark)">菜单</span>
             <span v-else>按钮</span>
           </template>
         </template>

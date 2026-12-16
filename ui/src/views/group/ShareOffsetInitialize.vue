@@ -166,7 +166,7 @@ async function initialize() {
 .csv-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .csv-actions input { max-width: 100%; }
 .csv-examples { display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; }
-.csv-examples code { color: rgba(0, 0, 0, 0.88); overflow-wrap: anywhere; }
+.csv-examples code { color: var(--console-text-alpha-high); overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .csv-examples { grid-template-columns: 1fr; }
 }

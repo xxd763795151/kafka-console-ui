@@ -18,7 +18,7 @@ defineProps<{ connectionId: string; clusterName?: string; token: TokenRow; chang
 
 <style scoped>
 dl { display: grid; grid-template-columns: 100px 1fr; gap: 8px 12px; margin: 16px 0; }
-dt, :slotted(dt) { color: #526373; }
+dt, :slotted(dt) { color: var(--console-text-secondary); }
 dd, :slotted(dd) { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
 code { user-select: all; }
 </style>

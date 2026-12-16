@@ -151,7 +151,7 @@ function close() {
 
 <style scoped>
 label { display: block; font-weight: 500; margin: 14px 0 6px; }
-p { color: #526373; font-size: 13px; margin: 6px 0 12px; }
+p { color: var(--console-text-secondary); font-size: 13px; margin: 6px 0 12px; }
 .ant-alert { margin-top: 12px; }
 footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 </style>

@@ -79,7 +79,7 @@ const ranges = computed(() => {
   padding: 0;
   border: 0;
   background: none;
-  color: #0f766e;
+  color: var(--console-brand);
   cursor: pointer;
 }
 
@@ -95,7 +95,7 @@ const ranges = computed(() => {
   max-width: 48%;
   padding: 0 6px;
   border-radius: 4px;
-  background: #e1f5f1;
+  background: var(--console-brand-bg);
   font-variant-numeric: tabular-nums;
 }
 

@@ -126,14 +126,14 @@ function formatRange({ minVersion, maxVersion }: ApiDetail) {
 .filters {
   gap: 2px;
   padding: 3px;
-  background: #f1f4f5;
+  background: var(--console-bg-subtle);
   border-radius: 7px;
 }
 .filters button,
 .version-hint {
   border: 0;
   background: transparent;
-  color: #526373;
+  color: var(--console-text-secondary);
   cursor: pointer;
 }
 .filters button {
@@ -141,8 +141,8 @@ function formatRange({ minVersion, maxVersion }: ApiDetail) {
   border-radius: 5px;
 }
 .filters button[aria-pressed='true'] {
-  color: #0f665e;
-  background: #fff;
+  color: var(--console-brand-deep);
+  background: var(--console-bg-surface);
   font-weight: 600;
 }
 .version-hint { padding: 0 2px; }
@@ -150,21 +150,21 @@ function formatRange({ minVersion, maxVersion }: ApiDetail) {
   height: min(52vh, 480px);
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid #dce3e7;
+  border: 1px solid var(--console-border);
   border-radius: 8px;
 }
 table { width: 100%; border-spacing: 0; }
 th, td {
   padding: 7px 10px;
-  border-bottom: 1px solid #edf0f2;
+  border-bottom: 1px solid var(--console-border-divider);
   text-align: left;
 }
 thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #f4f7f8;
-  color: #425466;
+  background: var(--console-bg-table-head);
+  color: var(--console-text-nav);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -173,13 +173,13 @@ thead th {
   font-variant-numeric: tabular-nums;
 }
 .api-name { font-weight: 500; overflow-wrap: anywhere; }
-.status { color: #526373; }
+.status { color: var(--console-text-secondary); }
 .unavailable {
   display: inline-block;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #fff3d6;
-  color: #80520d;
+  background: var(--console-warning-bg);
+  color: var(--console-warning-text);
 }
 .mobile-label, .api-name small { display: none; }
 .legacy { padding: 10px; overflow-wrap: anywhere; }
@@ -194,14 +194,14 @@ thead th {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 3px 8px;
     padding: 8px 10px;
-    border-bottom: 1px solid #edf0f2;
+    border-bottom: 1px solid var(--console-border-divider);
   }
   th, td { padding: 0; border: 0; }
   .api-name { grid-area: 1 / 1; }
   .status { grid-area: 1 / 2; text-align: right; }
   .broker-range { grid-area: 2 / 1; }
   .client-version { grid-area: 2 / 2; text-align: right; }
-  .mobile-label, .api-name small { display: inline; color: #526373; }
+  .mobile-label, .api-name small { display: inline; color: var(--console-text-secondary); }
   .status, .broker-range, .client-version { font-size: 12px; }
 }
 </style>

@@ -142,8 +142,8 @@ async function deleteOffsets() {
 </script>
 <style scoped>
 .modal-alert { margin-bottom: 12px; }
-.state-tip { margin: 0 0 12px; color: rgba(0, 0, 0, 0.65); }
-.invalid-tip { margin: 12px 0 0; color: #ff4d4f; }
+.state-tip { margin: 0 0 12px; color: var(--console-text-alpha-mid); }
+.invalid-tip { margin: 12px 0 0; color: var(--console-danger-bright); }
 .reset-action { margin-top: 12px; }
 .reset-results { margin-top: 16px; }
 .topic-delete { display: flex; gap: 8px; margin-top: 16px; }

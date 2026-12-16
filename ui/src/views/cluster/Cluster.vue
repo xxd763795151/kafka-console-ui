@@ -216,9 +216,9 @@ main.cluster-page {
 .cluster-page .cluster-panel {
   min-width: 0;
   padding: var(--panel-padding);
-  border: 1px solid #dce3e7;
+  border: 1px solid var(--console-border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--console-bg-surface);
 }
 .cluster-page .panel-heading {
   display: flex;
@@ -233,12 +233,12 @@ main.cluster-page {
   align-items: center;
   gap: 9px;
   margin: 0;
-  color: #182a38;
+  color: var(--console-text-primary);
   font-size: 17px;
   font-weight: 600;
 }
 .cluster-page .panel-heading h2 .anticon {
-  color: #0f766e;
+  color: var(--console-brand);
 }
 </style>
 
@@ -247,22 +247,22 @@ main.cluster-page {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  color: #526373;
+  color: var(--console-text-secondary);
   font-size: 13px;
 }
 .cluster-id code {
   overflow-wrap: anywhere;
   padding: 2px 7px;
   border-radius: 4px;
-  background: #f1f4f5;
-  color: #263947;
+  background: var(--console-bg-subtle);
+  color: var(--console-text-strong);
 }
 .controller-yes {
-  color: #0f766e;
+  color: var(--console-brand);
   font-weight: 600;
 }
 .controller-no {
-  color: #63717c;
+  color: var(--console-text-faint);
 }
 .broker-actions, .cluster-actions {
   display: flex;

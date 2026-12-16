@@ -9,6 +9,7 @@ export interface CacheType {
   username: string;
   enableAuth: string;
   permissions: string;
+  theme: string;
 }
 
 export const ConstantEvent: ConstantEventType = {
@@ -22,4 +23,5 @@ export const Cache: CacheType = {
   username: 'login_user',
   enableAuth: 'enable_auth',
   permissions: 'permissions',
+  theme: 'console_theme',
 };

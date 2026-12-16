@@ -376,7 +376,7 @@ export default defineComponent({
 
 .role-info {
   max-width: 1000px;
-  background-color: #faf9f9;
+  background-color: var(--console-bg-role);
 }
 
 a-list-item-meta {

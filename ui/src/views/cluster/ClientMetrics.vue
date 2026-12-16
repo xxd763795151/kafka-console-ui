@@ -203,17 +203,17 @@ async function submit() {
 .subscriptions { max-height: 74vh; overflow-y: auto; padding: 0 2px; }
 .editing { max-height: max(160px, calc(100vh - 280px)); }
 .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 0 16px; }
-.cluster, .hint { margin: 8px 0; color: #526373; font-size: 13px; overflow-wrap: anywhere; }
-.cluster strong { color: #182a38; margin-left: 6px; }
+.cluster, .hint { margin: 8px 0; color: var(--console-text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.cluster strong { color: var(--console-text-primary); margin-left: 6px; }
 .toolbar, .selectors, footer { display: flex; flex-wrap: wrap; gap: 8px; }
 .toolbar { margin-bottom: 14px; }
 .toolbar .ant-input-affix-wrapper { flex: 1 1 220px; }
 .selectors .ant-btn { font-family: monospace; font-size: 12px; }
 code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.error { color: #b42318; }
+.error { color: var(--console-danger-soft); }
 label { display: block; margin: 14px 0 6px; font-weight: 500; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 16px 0; }
-dt { color: #526373; }
+dt { color: var(--console-text-secondary); }
 dd { margin: 0; min-width: 0; }
 .ant-alert { margin-top: 12px; }
 footer { justify-content: flex-end; margin-top: 18px; }

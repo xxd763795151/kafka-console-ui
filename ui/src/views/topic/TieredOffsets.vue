@@ -72,7 +72,7 @@ const columns = [
 .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .ant-input-affix-wrapper { max-width: 200px; }
 code, :deep(.ant-table-cell) { overflow-wrap: anywhere; }
-p, .unknown { color: #526373; }
+p, .unknown { color: var(--console-text-secondary); }
 p { font-size: 13px; }
-.failed { color: #ad4e00; }
+.failed { color: var(--console-warning); }
 </style>

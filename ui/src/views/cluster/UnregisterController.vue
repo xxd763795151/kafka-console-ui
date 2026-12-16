@@ -413,10 +413,10 @@ onMounted(loadSnapshot);
 </script>
 
 <style scoped>
-.context, .intro, .note, .summary dt, .meta-line { color: #526373; }
+.context, .intro, .note, .summary dt, .meta-line { color: var(--console-text-secondary); }
 .context { margin: 0 0 10px; font-weight: 500; }
 .meta-line { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 10px; font-size: 13px; }
-.meta-line strong { color: #182a38; }
+.meta-line strong { color: var(--console-text-primary); }
 .intro { margin: 0 0 12px; font-size: 13px; line-height: 1.6; }
 .registered-section { margin: 12px 0; }
 .section-header {
@@ -426,14 +426,14 @@ onMounted(loadSnapshot);
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
-  color: #182a38;
+  color: var(--console-text-primary);
   font-size: 13px;
 }
 .mono-cell { font: 12px ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 .field { margin-top: 12px; }
-.field label { display: block; margin-bottom: 6px; font-weight: 500; color: #182a38; }
-.invalid { margin: 4px 0 0; color: #cf1322; font-size: 13px; }
-.confirm-label { display: block; margin: 14px 0 6px; font-weight: 500; color: #182a38; }
+.field label { display: block; margin-bottom: 6px; font-weight: 500; color: var(--console-text-primary); }
+.invalid { margin: 4px 0 0; color: var(--console-danger); font-size: 13px; }
+.confirm-label { display: block; margin: 14px 0 6px; font-weight: 500; color: var(--console-text-primary); }
 .note { margin: 6px 0 0; font-size: 13px; }
 .id { user-select: all; }
 .summary {
@@ -441,9 +441,9 @@ onMounted(loadSnapshot);
   gap: 8px;
   margin: 12px 0;
   padding: 12px 14px;
-  border: 1px solid #e4eaee;
+  border: 1px solid var(--console-border-subtle);
   border-radius: 8px;
-  background: #f8fbfb;
+  background: var(--console-bg-soft);
 }
 .summary div {
   display: grid;
@@ -451,23 +451,23 @@ onMounted(loadSnapshot);
   gap: 8px;
   align-items: baseline;
 }
-.summary dd { margin: 0; color: #182a38; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.summary dd { margin: 0; color: var(--console-text-primary); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .tag-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .warning-list { margin: 0; padding-left: 18px; }
 .warning-list li + li { margin-top: 4px; }
 .risk-ack {
   margin-top: 12px;
   padding: 10px 12px;
-  border: 1px solid #ffccc7;
+  border: 1px solid var(--console-danger-border);
   border-radius: 6px;
-  background: #fff2f0;
+  background: var(--console-danger-bg);
 }
 .result-card {
   margin-top: 12px;
   padding: 12px 14px;
-  border: 1px solid #e4eaee;
+  border: 1px solid var(--console-border-subtle);
   border-radius: 8px;
-  background: #fafcfd;
+  background: var(--console-bg-muted);
 }
 .result-line {
   display: flex;

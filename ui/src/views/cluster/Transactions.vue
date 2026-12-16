@@ -92,7 +92,7 @@ const columns = [
 .toolbar { display: flex; align-items: center; gap: 10px; margin: 12px 0 16px; }
 .toolbar .ant-select { width: 190px; flex-shrink: 0; }
 .ant-alert { margin-bottom: 12px; }
-.ongoing { color: #0f766e; font-weight: 600; }
+.ongoing { color: var(--console-brand); font-weight: 600; }
 code { overflow-wrap: anywhere; white-space: pre-wrap; }
 @media (max-width: 600px) {
   .toolbar { flex-wrap: wrap; }

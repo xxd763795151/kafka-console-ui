@@ -445,7 +445,7 @@ const columns = [
 
 <style scoped>
 .color-font {
-  color: #0f766e;
+  color: var(--console-brand);
 }
 .group-title, .topic-header-main, .delete-confirm, .delete-results {
   overflow-wrap: anywhere;
@@ -468,7 +468,7 @@ const columns = [
   max-height: 24vh;
   overflow: auto;
 }
-.result-error { color: #b42318; }
+.result-error { color: var(--console-danger-soft); }
 .topic-section {
   margin-bottom: 16px;
 }
@@ -487,6 +487,6 @@ const columns = [
 }
 .reset-tip {
   margin-top: 8px;
-  color: #ff4d4f;
+  color: var(--console-danger-bright);
 }
 </style>

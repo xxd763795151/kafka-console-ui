@@ -204,7 +204,7 @@ export default defineComponent({
 
 <style scoped>
 .color-font {
-  color: #0f766e;
+  color: var(--console-brand);
 }
 #resetPartitionOffsetModal .ant-input-number {
   width: 100% !important;

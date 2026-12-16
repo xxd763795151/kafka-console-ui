@@ -145,11 +145,11 @@ function close() {
 .id { user-select: all; }
 code, .cluster, .error { overflow-wrap: anywhere; }
 .level, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
-.level { padding: 12px 0; border-bottom: 1px solid #edf0f3; }
+.level { padding: 12px 0; border-bottom: 1px solid var(--console-border-divider-alt); }
 .level code { margin-right: auto; }
-.error { width: 100%; color: #b42318; }
+.error { width: 100%; color: var(--console-danger-soft); }
 .ant-alert { margin-top: 10px; }
 label { display: block; margin: 16px 0 6px; }
-.note { font-size: 13px; color: #526373; margin: 6px 0; }
+.note { font-size: 13px; color: var(--console-text-secondary); margin: 6px 0; }
 footer { justify-content: flex-end; gap: 8px; margin-top: 18px; }
 </style>

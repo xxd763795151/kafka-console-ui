@@ -264,10 +264,10 @@ onMounted(loadPreview);
 </script>
 
 <style scoped>
-.context, .note, .summary dt { color: #526373; }
+.context, .note, .summary dt { color: var(--console-text-secondary); }
 .context { margin: 0 0 10px; font-weight: 500; }
 .loading-box { height: 96px; }
-.confirm-label { display: block; margin: 14px 0 6px; font-weight: 500; color: #182a38; }
+.confirm-label { display: block; margin: 14px 0 6px; font-weight: 500; color: var(--console-text-primary); }
 .note { margin: 6px 0 0; font-size: 13px; }
 .id { user-select: all; }
 .summary {
@@ -275,9 +275,9 @@ onMounted(loadPreview);
   gap: 8px;
   margin: 12px 0;
   padding: 12px 14px;
-  border: 1px solid #e4eaee;
+  border: 1px solid var(--console-border-subtle);
   border-radius: 8px;
-  background: #f8fbfb;
+  background: var(--console-bg-soft);
 }
 .summary div {
   display: grid;
@@ -285,7 +285,7 @@ onMounted(loadPreview);
   gap: 8px;
   align-items: baseline;
 }
-.summary dd { margin: 0; color: #182a38; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.summary dd { margin: 0; color: var(--console-text-primary); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .node-id-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .endpoint-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .warning-list { margin: 0; padding-left: 18px; }
@@ -293,9 +293,9 @@ onMounted(loadPreview);
 .result-card {
   margin-top: 12px;
   padding: 12px 14px;
-  border: 1px solid #e4eaee;
+  border: 1px solid var(--console-border-subtle);
   border-radius: 8px;
-  background: #fafcfd;
+  background: var(--console-bg-muted);
 }
 .result-line {
   display: flex;

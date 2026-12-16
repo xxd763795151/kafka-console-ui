@@ -55,7 +55,7 @@
         <hr />
         <h4>说明：</h4>
         该限流表示topic的副本的在不同broker之间数据同步占用带宽的限制，该配置是一个topic级别的配置项。如未配置速率，即使配置了这个限流也不会进行实际的限流操作。配置速率在
-        <span style="color: red">运维->配置限流</span> 处进行操作.
+        <span style="color: var(--console-danger-inline)">运维->配置限流</span> 处进行操作.
         <h4>如何检查是否对哪些分区启用限流：</h4>
         topic的限流是通过下面这两项配置的：
         <ul>
