@@ -12,7 +12,9 @@
 点击[查看菜单页面](./document/overview/概览.md)，预览各个页面。
 
 ## 集群迁移支持说明
-当前主分支及日后版本不再提供消息同步、集群迁移的解决方案，如有需要，查看：[集群迁移说明](./document/datasync/集群迁移.md)
+当前主分支及日后版本不再提供消息同步、集群迁移及跨集群消费位点对齐/同步功能，如有需要，查看：[集群迁移说明](./document/datasync/集群迁移.md)。
+
+跨集群位点对齐及同步对应的四个 HTTP 接口已移除：`POST /op/sync/min/offset/alignment`、`GET /op/sync/alignment/list`、`DELETE /op/sync/alignment` 和 `POST /op/sync/consumer/offset`。新初始化的 H2 数据库不再创建 `T_MIN_OFFSET_ALIGNMENT` 表；升级已有数据库时会保留旧表与历史记录，应用不再读写也不会自动删表。单集群消费位点查询与重置、消费组管理、跨集群单条消息转发及控制台数据导入导出不受影响。
 ## ACL说明
 最新代码运行即可看到acl菜单，将权限管理和认证的用户管理（SASL_SCRAM)进行了分离。分离之后，支持只开启SASL_SCRAM认证的时候（未开启鉴权），用户变更操作。或者使用其它认证机制下的权限管理操作（可视化的权限管理），但是可视化的认证用户管理目前只支持Scram。
 

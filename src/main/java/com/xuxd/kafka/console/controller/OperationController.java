@@ -9,12 +9,12 @@ import com.xuxd.kafka.console.beans.TopicPartition;
 import com.xuxd.kafka.console.beans.dto.BrokerThrottleDTO;
 import com.xuxd.kafka.console.beans.dto.ProposedAssignmentDTO;
 import com.xuxd.kafka.console.beans.dto.ReplicationDTO;
-import com.xuxd.kafka.console.beans.dto.SyncDataDTO;
 import com.xuxd.kafka.console.service.OperationService;
-import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * kafka-console-ui.
@@ -28,31 +28,6 @@ public class OperationController {
 
     @Autowired
     private OperationService operationService;
-
-    @ControllerLog("同步消费位点")
-    @PostMapping("/sync/consumer/offset")
-    public Object syncConsumerOffset(@RequestBody SyncDataDTO dto) {
-        dto.getProperties().put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, dto.getAddress());
-        return operationService.syncConsumerOffset(dto.getGroupId(), dto.getTopic(), dto.getProperties());
-    }
-
-    @ControllerLog("重新位点对齐")
-    @PostMapping("/sync/min/offset/alignment")
-    public Object minOffsetAlignment(@RequestBody SyncDataDTO dto) {
-        dto.getProperties().put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, dto.getAddress());
-        return operationService.minOffsetAlignment(dto.getGroupId(), dto.getTopic(), dto.getProperties());
-    }
-
-    @GetMapping("/sync/alignment/list")
-    public Object getAlignmentList() {
-        return operationService.getAlignmentList();
-    }
-
-    @ControllerLog("deleteAlignment")
-    @DeleteMapping("/sync/alignment")
-    public Object deleteAlignment(@RequestParam("id") Long id) {
-        return operationService.deleteAlignmentById(id);
-    }
 
     @ControllerLog("优先副本leader")
     @Permission({"topic:partition-detail:preferred", "op:replication-preferred"})
@@ -105,7 +80,7 @@ public class OperationController {
     @PostMapping("/console/import")
     public Object importData(@RequestPart(value = "file", required = false) MultipartFile file) throws Exception {
         if (file != null && !file.isEmpty()) {
-            String fileContent = new String(file.getBytes());
+            String fileContent = new String(file.getBytes(), StandardCharsets.UTF_8);
             ObjectMapper objectMapper = new ObjectMapper();
             ConsoleData data = objectMapper.readValue(fileContent, ConsoleData.class);
             return operationService.importData(data);

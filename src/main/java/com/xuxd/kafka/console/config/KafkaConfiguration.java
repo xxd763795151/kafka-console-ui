@@ -44,9 +44,8 @@ public class KafkaConfiguration {
     }
 
     @Bean
-    public OperationConsole operationConsole(KafkaConfig config, TopicConsole topicConsole,
-                                             ConsumerConsole consumerConsole) {
-        return new OperationConsole(config, topicConsole, consumerConsole);
+    public OperationConsole operationConsole(KafkaConfig config, TopicConsole topicConsole) {
+        return new OperationConsole(config, topicConsole);
     }
 
     @Bean

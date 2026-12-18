@@ -61,38 +61,6 @@
           </p>
         </a-card>
       </div>
-      <div class="content-module" v-show="false">
-        <a-card title="数据同步" style="width: 100%; text-align: left">
-          <p v-show="true">
-            <a-button type="primary" @click="openDataSyncSchemeDialog">
-              数据同步方案
-            </a-button>
-            <label>说明：</label>
-            <span>新老集群迁移、数据同步解决方案</span>
-          </p>
-          <p>
-            <a-button type="primary" @click="openMinOffsetAlignmentDialog">
-              最小位移对齐
-            </a-button>
-            <label>说明：</label>
-            <span
-              >同步消费位点时需要获取两端集群中订阅分区的最小位移进行消费位点计算，如需后面同步消费位点，在进行数据同步前，先进行最小位移对齐，
-              点击右侧查看：</span
-            ><a href="javascript:;" @click="openOffsetAlignmentInfoDialog"
-              >对齐信息</a
-            >
-          </p>
-          <p>
-            <a-button type="primary" @click="openSyncConsumerOffsetDialog">
-              同步消费位点
-            </a-button>
-            <label>说明：</label>
-            <span
-              >同步其它集群中指定消费组与订阅的topic的消费位点到当前集群上，该消费组在当前集群已存在，且双方订阅的topic分区信息一致</span
-            >
-          </p>
-        </a-card>
-      </div>
       <div class="content-module">
         <a-card title="控制台数据" style="width: 100%; text-align: left">
           <p v-action:op:console-import>
@@ -107,29 +75,10 @@
           </p>
         </a-card>
       </div>
-      <SyncConsumerOffset
-        :visible="syncData.showSyncConsumerOffsetDialog"
-        @closeSyncConsumerOffsetDialog="closeSyncConsumerOffsetDialog"
-      >
-      </SyncConsumerOffset>
-      <MinOffsetAlignment
-        :visible="syncData.showMinOffsetAlignmentDialog"
-        @closeMinOffsetAlignmentDialog="closeMinOffsetAlignmentDialog"
-      >
-      </MinOffsetAlignment>
-      <OffsetAlignmentTable
-        :visible="syncData.showOffsetAlignmentInfoDialog"
-        @closeOffsetAlignmentInfoDialog="closeOffsetAlignmentInfoDialog"
-      ></OffsetAlignmentTable>
       <ElectPreferredLeader
         :visible="replicationManager.showElectPreferredLeaderDialog"
         @closeElectPreferredLeaderDialog="closeElectPreferredLeaderDialog"
       ></ElectPreferredLeader>
-      <DataSyncScheme
-        :visible="syncData.showDataSyncSchemeDialog"
-        @closeDataSyncSchemeDialog="closeDataSyncSchemeDialog"
-      >
-      </DataSyncScheme>
       <ConfigThrottle
         :visible="brokerManager.showConfigThrottleDialog"
         @closeConfigThrottleDialog="closeConfigThrottleDialog"
@@ -168,11 +117,7 @@
 import { defineComponent, reactive, ref } from "vue";
 import { message } from "ant-design-vue";
 import notification from "ant-design-vue/lib/notification";
-import SyncConsumerOffset from "@/views/op/SyncConsumerOffset.vue";
-import MinOffsetAlignment from "@/views/op/MinOffsetAlignment.vue";
-import OffsetAlignmentTable from "@/views/op/OffsetAlignmentTable.vue";
 import ElectPreferredLeader from "@/views/op/ElectPreferredLeader.vue";
-import DataSyncScheme from "@/views/op/DataSyncScheme.vue";
 import ConfigThrottle from "@/views/op/ConfigThrottle.vue";
 import RemoveThrottle from "@/views/op/RemoveThrottle.vue";
 import CurrentReassignments from "@/views/op/CurrentReassignments.vue";
@@ -184,11 +129,7 @@ import { KafkaOpApi } from "@/utils/api";
 export default defineComponent({
   name: "Operation",
   components: {
-    SyncConsumerOffset,
-    MinOffsetAlignment,
-    OffsetAlignmentTable,
     ElectPreferredLeader,
-    DataSyncScheme,
     ConfigThrottle,
     RemoveThrottle,
     CurrentReassignments,
@@ -196,13 +137,6 @@ export default defineComponent({
     ReplicaReassign,
   },
   setup() {
-    const syncData = reactive({
-      showSyncConsumerOffsetDialog: false,
-      showMinOffsetAlignmentDialog: false,
-      showOffsetAlignmentInfoDialog: false,
-      showDataSyncSchemeDialog: false,
-    });
-
     const replicationManager = reactive({
       showElectPreferredLeaderDialog: false,
       showCurrentReassignmentsDialog: false,
@@ -221,30 +155,6 @@ export default defineComponent({
     const loading = ref(false);
     const fileInput = ref<HTMLInputElement | null>(null);
 
-    const openSyncConsumerOffsetDialog = () => {
-      syncData.showSyncConsumerOffsetDialog = true;
-    };
-    const closeSyncConsumerOffsetDialog = () => {
-      syncData.showSyncConsumerOffsetDialog = false;
-    };
-    const openMinOffsetAlignmentDialog = () => {
-      syncData.showMinOffsetAlignmentDialog = true;
-    };
-    const closeMinOffsetAlignmentDialog = () => {
-      syncData.showMinOffsetAlignmentDialog = false;
-    };
-    const openOffsetAlignmentInfoDialog = () => {
-      syncData.showOffsetAlignmentInfoDialog = true;
-    };
-    const closeOffsetAlignmentInfoDialog = () => {
-      syncData.showOffsetAlignmentInfoDialog = false;
-    };
-    const openDataSyncSchemeDialog = () => {
-      syncData.showDataSyncSchemeDialog = true;
-    };
-    const closeDataSyncSchemeDialog = () => {
-      syncData.showDataSyncSchemeDialog = false;
-    };
     const openElectPreferredLeaderDialog = () => {
       replicationManager.showElectPreferredLeaderDialog = true;
     };
@@ -374,20 +284,11 @@ export default defineComponent({
     };
 
     return {
-      syncData,
       replicationManager,
       brokerManager,
       clusterManager,
       loading,
       fileInput,
-      openSyncConsumerOffsetDialog,
-      closeSyncConsumerOffsetDialog,
-      openMinOffsetAlignmentDialog,
-      closeMinOffsetAlignmentDialog,
-      openOffsetAlignmentInfoDialog,
-      closeOffsetAlignmentInfoDialog,
-      openDataSyncSchemeDialog,
-      closeDataSyncSchemeDialog,
       openElectPreferredLeaderDialog,
       closeElectPreferredLeaderDialog,
       openConfigThrottleDialog,

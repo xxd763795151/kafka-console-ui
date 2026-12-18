@@ -307,22 +307,6 @@ export const KafkaClusterApi: Record<string, ApiConfig> = {
 };
 
 export const KafkaOpApi: Record<string, ApiConfig> = {
-  syncConsumerOffset: {
-    url: '/op/sync/consumer/offset',
-    method: 'post',
-  },
-  minOffsetAlignment: {
-    url: '/op/sync/min/offset/alignment',
-    method: 'post',
-  },
-  getOffsetAlignmentList: {
-    url: '/op/sync/alignment/list',
-    method: 'get',
-  },
-  deleteAlignment: {
-    url: '/op/sync/alignment',
-    method: 'delete',
-  },
   electPreferredLeader: {
     url: '/op/replication/preferred',
     method: 'post',

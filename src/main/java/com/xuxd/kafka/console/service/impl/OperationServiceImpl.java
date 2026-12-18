@@ -3,28 +3,24 @@ package com.xuxd.kafka.console.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
 import com.xuxd.kafka.console.beans.ConsoleData;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dos.*;
 import com.xuxd.kafka.console.beans.vo.CurrentReassignmentVO;
-import com.xuxd.kafka.console.beans.vo.OffsetAlignmentVO;
 import com.xuxd.kafka.console.dao.*;
 import com.xuxd.kafka.console.service.OperationService;
-import com.xuxd.kafka.console.utils.GsonUtil;
 import kafka.console.OperationConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.kafka.clients.admin.PartitionReassignment;
 import org.apache.kafka.common.TopicPartition;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import scala.Tuple2;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -38,11 +34,7 @@ import java.util.stream.Collectors;
 @Service
 public class OperationServiceImpl implements OperationService {
 
-    private Gson gson = GsonUtil.INSTANCE.get();
-
     private final OperationConsole operationConsole;
-
-    private MinOffsetAlignmentMapper minOffsetAlignmentMapper;
 
     private final ClusterInfoMapper clusterInfoMapper;
 
@@ -54,93 +46,18 @@ public class OperationServiceImpl implements OperationService {
 
     private final KafkaUserMapper kafkaUserMapper;
 
-    public OperationServiceImpl(ObjectProvider<MinOffsetAlignmentMapper> minOffsetAlignmentMapper,
-                                OperationConsole operationConsole,
+    public OperationServiceImpl(OperationConsole operationConsole,
                                 ClusterInfoMapper clusterInfoMapper,
                                 ClusterRoleRelationMapper clusterRoleRelationMapper,
                                 SysRoleMapper sysRoleMapper,
                                 SysUserMapper sysUserMapper,
                                 KafkaUserMapper kafkaUserMapper) {
-        this.minOffsetAlignmentMapper = minOffsetAlignmentMapper.getIfAvailable();
         this.operationConsole = operationConsole;
         this.clusterInfoMapper = clusterInfoMapper;
         this.clusterRoleRelationMapper = clusterRoleRelationMapper;
         this.sysRoleMapper = sysRoleMapper;
         this.sysUserMapper = sysUserMapper;
         this.kafkaUserMapper = kafkaUserMapper;
-    }
-
-    @Override
-    public ResponseData syncConsumerOffset(String groupId, String topic, Properties thatProps) {
-        QueryWrapper<MinOffsetAlignmentDO> wrapper = new QueryWrapper<>();
-        wrapper.eq("group_id", groupId);
-        wrapper.eq("topic", topic);
-        MinOffsetAlignmentDO alignmentDO = minOffsetAlignmentMapper.selectOne(wrapper);
-        if (alignmentDO == null) {
-            return ResponseData.create().failed("No min offset info.");
-        }
-
-        Map<String, Object> thisOffset = gson.fromJson(alignmentDO.getThisOffset(), Map.class);
-        Map<String, Object> thatOffset = gson.fromJson(alignmentDO.getThatOffset(), Map.class);
-
-        Map<TopicPartition, Object> thisMinOffset = new HashMap<>(), thatMinOffset = new HashMap<>();
-        thisOffset.forEach((k, v) -> {
-            thisMinOffset.put(new TopicPartition(topic, Integer.valueOf(k)), Long.valueOf(v.toString()));
-        });
-        thatOffset.forEach((k, v) -> {
-            thatMinOffset.put(new TopicPartition(topic, Integer.valueOf(k)), Long.valueOf(v.toString()));
-        });
-
-        Tuple2<Object, String> tuple2 = operationConsole.syncConsumerOffset(groupId, topic, thatProps, thisMinOffset, thatMinOffset);
-
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
-    }
-
-    @Override
-    public ResponseData minOffsetAlignment(String groupId, String topic, Properties thatProps) {
-
-        Tuple2<Map<TopicPartition, Object>, Map<TopicPartition, Object>> tuple2 = operationConsole.checkAndFetchOffset(groupId, topic, thatProps);
-        Map<TopicPartition, Object> thisMaxOffset = tuple2._1();
-        Map<TopicPartition, Object> thatMinOffset = tuple2._2();
-
-        JsonObject thisJson = new JsonObject(), thatJson = new JsonObject();
-        thisMaxOffset.forEach((k, v) -> {
-            thisJson.addProperty(String.valueOf(k.partition()), v.toString());
-        });
-        thatMinOffset.forEach((k, v) -> {
-            thatJson.addProperty(String.valueOf(k.partition()), v.toString());
-        });
-
-        MinOffsetAlignmentDO alignmentDO = new MinOffsetAlignmentDO();
-        alignmentDO.setGroupId(groupId);
-        alignmentDO.setTopic(topic);
-
-        QueryWrapper<MinOffsetAlignmentDO> wrapper = new QueryWrapper<>();
-        wrapper.eq("group_id", groupId);
-        wrapper.eq("topic", topic);
-        if (minOffsetAlignmentMapper.selectCount(wrapper) > 0) {
-            minOffsetAlignmentMapper.delete(wrapper);
-        }
-
-        alignmentDO.setThisOffset(thisJson.toString());
-        alignmentDO.setThatOffset(thatJson.toString());
-        minOffsetAlignmentMapper.insert(alignmentDO);
-        return ResponseData.create().success();
-    }
-
-    @Override
-    public ResponseData getAlignmentList() {
-        QueryWrapper wrapper = new QueryWrapper();
-        wrapper.orderByDesc("update_time");
-        List<MinOffsetAlignmentDO> alignmentDOS = minOffsetAlignmentMapper.selectList(wrapper);
-
-        return ResponseData.create().data(alignmentDOS.stream().map(OffsetAlignmentVO::from)).success();
-    }
-
-    @Override
-    public ResponseData deleteAlignmentById(Long id) {
-        minOffsetAlignmentMapper.deleteById(id);
-        return ResponseData.create().success();
     }
 
     @Override
@@ -226,7 +143,7 @@ public class OperationServiceImpl implements OperationService {
         consoleData.setKafkaUserList(kafkaUserList);
 
         String jsonContent = objectMapper.writeValueAsString(consoleData);
-        byte[] jsonBytes = jsonContent.getBytes();
+        byte[] jsonBytes = jsonContent.getBytes(StandardCharsets.UTF_8);
 
         String filename = "kafka-console-ui-export.json";
 
