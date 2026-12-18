@@ -6,17 +6,19 @@ import com.xuxd.kafka.console.beans.vo.ConsumerDetailVO;
 import com.xuxd.kafka.console.beans.vo.ConsumerGroupVO;
 import com.xuxd.kafka.console.beans.vo.ConsumerMemberVO;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.service.TopicConsumerService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import java.text.ParseException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import kafka.console.ConsumerConsole;
 import kafka.console.TopicConsole;
@@ -47,12 +49,11 @@ public class ConsumerServiceImpl implements ConsumerService {
     @Autowired
     private ConsumerConsole consumerConsole;
 
-    private TopicSubscribedInfo topicSubscribedInfo = new TopicSubscribedInfo();
-
     @Autowired
     private TopicConsole topicConsole;
 
-    private ReentrantLock lock = new ReentrantLock();
+    @Autowired
+    private TopicConsumerService topicConsumerService;
 
     @Override public ResponseData getConsumerGroupList(List<String> groupIds, Set<GroupState> states) {
         String simulateGroup = "inner_xxx_not_exit_group_###" + System.currentTimeMillis();
@@ -167,22 +168,40 @@ public class ConsumerServiceImpl implements ConsumerService {
     }
 
     @Override public ResponseData getTopicSubscribedByGroups(String topic) {
-        Set<String> groups = this.getSubscribedGroups(topic).getData();
-
-        Map<String, Object> res = new HashMap<>();
-        Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail = consumerConsole.getConsumerDetail(groups);
-        List<ConsumerDetailVO> collect = consumerDetail.stream().filter(c -> topic.equals(c.topicPartition().topic())).map(ConsumerDetailVO::from).collect(Collectors.toList());
-        Map<String, List<ConsumerDetailVO>> map = collect.stream().collect(Collectors.groupingBy(ConsumerDetailVO::getGroupId));
-
-        map.forEach((groupId, list) -> {
-            Map<String, Object> sorting = new HashMap<>();
-            Collections.sort(list);
-            sorting.put("data", list);
-            sorting.put("lag", list.stream().map(ConsumerDetailVO::getLag).reduce(Long::sum));
-            res.put(groupId, sorting);
-        });
-
-        return ResponseData.create().data(res).success();
+        var detailResponse = topicConsumerService.getTopicConsumerDetail(topic, false);
+        if (detailResponse.getCode() != ResponseData.SUCCESS_CODE) {
+            return detailResponse;
+        }
+        var detail = detailResponse.getData();
+        Map<String, Object> res = new LinkedHashMap<>();
+        if (detail != null) {
+            for (var group : detail.groups()) {
+                List<ConsumerDetailVO> rows = new ArrayList<>(group.data().size());
+                for (var row : group.data()) {
+                    ConsumerDetailVO vo = new ConsumerDetailVO();
+                    vo.setTopic(row.topic());
+                    vo.setPartition(row.partition());
+                    vo.setGroupId(row.groupId());
+                    vo.setConsumerOffset(row.consumerOffset());
+                    vo.setLogEndOffset(row.logEndOffset() == null ? -1L : row.logEndOffset());
+                    vo.setLag(row.lag() == null ? -1L : row.lag());
+                    vo.setConsumerId(row.consumerId());
+                    vo.setClientId(row.clientId());
+                    vo.setHost(row.host());
+                    rows.add(vo);
+                }
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("data", rows);
+                entry.put("lag", group.lag());
+                entry.put("lagComplete", group.lagComplete());
+                if (group.warning() != null) {
+                    entry.put("warning", group.warning());
+                }
+                res.put(group.groupId(), entry);
+            }
+        }
+        var response = ResponseData.create().data(res);
+        return detail != null && detail.warning() != null ? response.success(detail.warning()) : response.success();
     }
 
     @Override public ResponseData getOffsetPartition(String groupId) {
@@ -195,52 +214,6 @@ public class ConsumerServiceImpl implements ConsumerService {
     }
 
     @Override public ResponseData<Set<String>> getSubscribedGroups(String topic) {
-        if (topicSubscribedInfo.isNeedRefresh(topic) && !lock.isLocked()) {
-            try {
-                lock.lock();
-                Set<String> groupIdList = consumerConsole.getConsumerGroupIdList(Collections.emptySet());
-                Map<String, Set<String>> cache = new HashMap<>();
-                Map<String, List<TopicPartition>> subscribeTopics = consumerConsole.listSubscribeTopics(groupIdList);
-
-                subscribeTopics.forEach((groupId, tl) -> {
-                    tl.forEach(topicPartition -> {
-                        String t = topicPartition.topic();
-                        if (!cache.containsKey(t)) {
-                            cache.put(t, new HashSet<>());
-                        }
-                        cache.get(t).add(groupId);
-                    });
-                });
-
-                topicSubscribedInfo.refresh(cache);
-            } finally {
-                lock.unlock();
-            }
-        }
-
-        Set<String> groups = topicSubscribedInfo.getSubscribedGroups(topic);
-        return ResponseData.create(Set.class).data(groups).success();
-    }
-
-    class TopicSubscribedInfo {
-        long lastTime = System.currentTimeMillis();
-
-        long refreshThreshold = 120 * 1000;
-
-        Map<String, Set<String>> cache = new HashMap<>();
-
-        public void refresh(Map<String, Set<String>> newCache) {
-            cache = newCache;
-            lastTime = System.currentTimeMillis();
-        }
-
-        public Set<String> getSubscribedGroups(String topic) {
-            return cache.getOrDefault(topic, Collections.emptySet());
-        }
-
-        public boolean isNeedRefresh(String topic) {
-            return System.currentTimeMillis() - lastTime > refreshThreshold || !cache.containsKey(topic);
-        }
-
+        return topicConsumerService.getSubscribedGroups(topic);
     }
 }

@@ -36,6 +36,9 @@ public final class KafkaAdminResults {
         if (error instanceof GroupIdNotFoundException) {
             return "组不存在或已删除";
         }
+        if (error instanceof UnknownTopicOrPartitionException) {
+            return "Topic 或分区不存在";
+        }
         if (error instanceof TimeoutException) {
             return "Kafka 请求超时";
         }

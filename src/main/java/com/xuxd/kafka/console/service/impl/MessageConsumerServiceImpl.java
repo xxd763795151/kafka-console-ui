@@ -3,7 +3,6 @@ package com.xuxd.kafka.console.service.impl;
 import com.google.common.base.Ticker;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.google.common.collect.MapMaker;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.vo.MessageDetailVO;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
@@ -11,33 +10,25 @@ import com.xuxd.kafka.console.config.KafkaConfig;
 import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.MessageConsumerService;
-import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.ClientCacheKey;
 import kafka.console.KafkaConsole;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.concurrent.*;
 
+import static com.xuxd.kafka.console.service.impl.ConsumerBatchQueries.*;
 import static java.util.concurrent.TimeUnit.*;
 
 @Service
 public class MessageConsumerServiceImpl extends KafkaConsole implements MessageConsumerService {
-    private static final int MAX_GROUPS = 1000;
-    private static final int BATCH_SIZE = 20;
-    private static final int PARTITIONS_PER_BATCH = 50;
-    private static final int MAX_CONCURRENT = 2;
-    private static final int TIMEOUT_MS = 10_000;
-
     private final KafkaConfig config;
     private final ClusterRoleRelationService clusterRoles;
-    private final ConcurrentMap<Long, Semaphore> slots = new MapMaker().weakValues().makeMap();
+    private final ConsumerQuerySlots slots;
     private final Cache<String, Preview> previews;
     private final Ticker clock;
 
@@ -52,14 +43,20 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
     private record Preview(Scope scope, List<String> groups, long remainingNanos) {}
 
     @Autowired
-    public MessageConsumerServiceImpl(KafkaConfig config, ClusterRoleRelationService clusterRoles) {
-        this(config, clusterRoles, Ticker.systemTicker());
+    public MessageConsumerServiceImpl(KafkaConfig config, ClusterRoleRelationService clusterRoles, ConsumerQuerySlots slots) {
+        this(config, clusterRoles, slots, Ticker.systemTicker());
     }
 
     MessageConsumerServiceImpl(KafkaConfig config, ClusterRoleRelationService clusterRoles, Ticker clock) {
+        this(config, clusterRoles, new ConsumerQuerySlots(), clock);
+    }
+
+    MessageConsumerServiceImpl(KafkaConfig config, ClusterRoleRelationService clusterRoles,
+                               ConsumerQuerySlots slots, Ticker clock) {
         super(config);
         this.config = config;
         this.clusterRoles = clusterRoles;
+        this.slots = slots;
         this.clock = clock;
         previews = CacheBuilder.newBuilder().ticker(clock).maximumSize(128).expireAfterWrite(60, SECONDS).build();
     }
@@ -102,9 +99,9 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
 
     private ResponseData<Result> execute(Query query, boolean legacy) {
         var context = ContextConfigHolder.CONTEXT_CONFIG.get();
-        var permit = slots.computeIfAbsent(context.getClusterInfoId(), id -> new Semaphore(MAX_CONCURRENT));
+        var permit = slots.tryAcquire(context.getClusterInfoId());
         var response = ResponseData.create(Result.class);
-        if (!permit.tryAcquire()) {
+        if (permit == null) {
             return response.failed("当前集群的消费状态查询繁忙，请稍后重试");
         }
         try {
@@ -129,11 +126,10 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
             return withAdminClient(admin -> {
                 var ids = selected;
                 if (ids == null) {
-                    var visible = listGroups(admin, deadline);
-                    if (visible.size() > MAX_GROUPS) {
-                        return response.failed("可见消费组共 " + visible.size() + " 个，超过查询上限 " + MAX_GROUPS + "，请指定消费组");
+                    ids = listConsumerGroups(admin, deadline, clock);
+                    if (ids.size() > MAX_GROUPS) {
+                        return response.failed("可见消费组共 " + ids.size() + " 个，超过查询上限 " + MAX_GROUPS + "，请指定消费组");
                     }
-                    ids = visible.stream().sorted().toList();
                     if (!legacy && ids.size() >= config.getConsumerConfirmThreshold()) {
                         String token = UUID.randomUUID().toString();
                         previews.put(token, new Preview(Scope.current(tp, query.offset()), ids, deadline - clock.read()));
@@ -149,24 +145,8 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
         }
     }
 
-    private Set<String> listGroups(Admin admin, long deadline) {
-        var options = ListGroupsOptions.forConsumerGroups().timeoutMs(timeout(deadline));
-        // all() 在任一 Broker 失败时整体失败，避免用不完整的数量跳过二次确认。
-        Set<String> ids = new HashSet<>();
-        for (var group : await(admin.listGroups(options).all(), deadline)) {
-            ids.add(group.groupId());
-        }
-        checkRemaining(deadline);
-        return ids;
-    }
-
     private List<TopicPartition> topicPartitions(Admin admin, TopicPartition tp, long deadline) {
-        var options = new DescribeTopicsOptions().timeoutMs(timeout(deadline));
-        var topic = await(admin.describeTopics(List.of(tp.topic()), options).topicNameValues().get(tp.topic()), deadline);
-        var partitions = new ArrayList<TopicPartition>();
-        for (var info : topic.partitions()) {
-            partitions.add(new TopicPartition(tp.topic(), info.partition()));
-        }
+        var partitions = new ArrayList<>(describeTopicPartitions(admin, tp.topic(), deadline, clock));
         // 首批包含消息所在分区。一旦确认该组与 Topic 相关，就无需再查后面的分区。
         int current = partitions.indexOf(tp);
         if (current < 0) throw new UnknownTopicOrPartitionException();
@@ -179,11 +159,12 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
         if (groups.isEmpty()) return new Result(0, null, List.of(), null);
         var partitions = filterByTopic ? topicPartitions(admin, tp, deadline) : List.of(tp);
         var progress = groups.stream().map(GroupProgress::new).toList();
+        int batchSize = groupBatchSize(partitions.size());
         String stopped = null;
         // 旧 Broker 可能被客户端自动降级成逐组请求，同一时刻只提交一批。
         try {
-            for (int i = 0; i < progress.size(); i += BATCH_SIZE) {
-                var batch = progress.subList(i, Math.min(i + BATCH_SIZE, progress.size()));
+            for (int i = 0; i < progress.size(); i += batchSize) {
+                var batch = progress.subList(i, Math.min(i + batchSize, progress.size()));
                 readBatch(admin, batch, partitions, tp, deadline);
             }
         } catch (RuntimeException e) {
@@ -213,13 +194,15 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
                 if (!group.done) requests.put(group.id, spec);
             }
             if (requests.isEmpty()) return;
-            var result = admin.listConsumerGroupOffsets(requests, new ListConsumerGroupOffsetsOptions().timeoutMs(timeout(deadline)));
+            var result = admin.listConsumerGroupOffsets(requests,
+                    new ListConsumerGroupOffsetsOptions().timeoutMs(timeoutMs(deadline, clock)));
             for (var group : groups) {
                 if (group.done) continue;
                 try {
-                    var offsets = await(result.partitionsToOffsetAndMetadata(group.id), deadline);
+                    var offsets = await(result.partitionsToOffsetAndMetadata(group.id), deadline, clock);
                     group.accept(offsets, slice, tp, end == partitions.size());
                 } catch (RuntimeException e) {
+                    if (Thread.currentThread().isInterrupted()) throw e;
                     group.error = reason(e);
                     group.done = true;
                 }
@@ -263,37 +246,5 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
             if (error != null) return new Row(id, "failed", null, error);
             return new Row(id, "no_commit", null, null);
         }
-    }
-
-    private int timeout(long deadline) {
-        return Math.min(checkRemaining(deadline), ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs());
-    }
-
-    private int checkRemaining(long deadline) {
-        if (Thread.currentThread().isInterrupted()) throw new CompletionException(new InterruptedException());
-        long remaining = NANOSECONDS.toMillis(deadline - clock.read());
-        if (remaining <= 0) throw new CompletionException(new TimeoutException());
-        return (int) remaining;
-    }
-
-    private <T> T await(KafkaFuture<T> future, long deadline) {
-        try {
-            // 某个组耗尽时间后，同批其他已完成的结果仍可读取。
-            return future.get(Math.max(0, deadline - clock.read()), NANOSECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new CompletionException(e);
-        } catch (ExecutionException | TimeoutException e) {
-            throw new CompletionException(e);
-        }
-    }
-
-    private static String reason(Throwable e) {
-        while ((e instanceof CompletionException || e instanceof ExecutionException) && e.getCause() != null) {
-            e = e.getCause();
-        }
-        if (e instanceof InterruptedException) return "查询已中断";
-        if (e instanceof TimeoutException) return "查询超时";
-        return KafkaAdminResults.reason(e);
     }
 }

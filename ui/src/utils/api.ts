@@ -261,6 +261,10 @@ export const KafkaConsumerApi: Record<string, ApiConfig> = {
     url: '/consumer/topic/subscribed',
     method: 'get',
   },
+  getTopicConsumerDetail: {
+    url: '/consumer/topic/subscribed/detail',
+    method: 'get',
+  },
   getOffsetPartition: {
     url: '/consumer/offset/partition',
     method: 'get',

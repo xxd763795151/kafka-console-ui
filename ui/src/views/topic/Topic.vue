@@ -401,8 +401,8 @@ export default defineComponent({
     }
 
     function openConsumedDetailDialog(topic: string) {
-      showConsumedDetailDialog.value = true;
       selectDetail.resourceName = topic;
+      showConsumedDetailDialog.value = true;
     }
 
     function closeConsumedDetailDialog() {

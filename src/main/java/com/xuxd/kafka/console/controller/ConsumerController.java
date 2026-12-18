@@ -9,6 +9,7 @@ import com.xuxd.kafka.console.beans.dto.ResetOffsetDTO;
 import com.xuxd.kafka.console.service.ConsumerMemberService;
 import com.xuxd.kafka.console.service.ConsumerOffsetService;
 import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.service.TopicConsumerService;
 import com.xuxd.kafka.console.utils.GroupOffsets;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.commons.collections.CollectionUtils;
@@ -43,6 +44,9 @@ public class ConsumerController {
 
     @Autowired
     private ConsumerOffsetService offsetService;
+
+    @Autowired
+    private TopicConsumerService topicConsumerService;
 
     @PostMapping("/group/list")
     public Object getGroupList(@RequestBody(required = false) QueryConsumerGroupDTO dto) {
@@ -175,6 +179,13 @@ public class ConsumerController {
     @GetMapping("/topic/subscribed")
     public Object getTopicSubscribedByGroups(@RequestParam("topic") String topic) {
         return consumerService.getTopicSubscribedByGroups(topic);
+    }
+
+    @Permission({"topic:consumer-detail"})
+    @GetMapping("/topic/subscribed/detail")
+    public Object getTopicConsumerDetail(@RequestParam("topic") String topic,
+                                         @RequestParam(value = "refresh", defaultValue = "false") boolean refresh) {
+        return topicConsumerService.getTopicConsumerDetail(topic, refresh);
     }
 
     @Permission("group:offset-partition")
