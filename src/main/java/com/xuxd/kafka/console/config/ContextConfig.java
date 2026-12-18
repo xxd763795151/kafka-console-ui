@@ -1,5 +1,7 @@
 package com.xuxd.kafka.console.config;
 
+import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
+import com.xuxd.kafka.console.utils.ConvertUtil;
 import java.util.Properties;
 import org.apache.kafka.clients.CommonClientConfigs;
 
@@ -22,6 +24,15 @@ public class ContextConfig {
     private int requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS;
 
     private Properties properties = new Properties();
+
+    public static ContextConfig from(ClusterInfoDO cluster) {
+        ContextConfig context = new ContextConfig();
+        context.setClusterInfoId(cluster.getId());
+        context.setClusterName(cluster.getClusterName());
+        context.setBootstrapServer(cluster.getAddress());
+        context.setProperties(ConvertUtil.toProperties(cluster.getProperties()));
+        return context;
+    }
 
     public String getBootstrapServer() {
         return bootstrapServer;
@@ -65,10 +76,6 @@ public class ContextConfig {
     }
 
     @Override public String toString() {
-        return "KafkaContextConfig{" +
-            "bootstrapServer='" + bootstrapServer + '\'' +
-            ", requestTimeoutMs=" + requestTimeoutMs +
-            ", properties=" + properties +
-            '}';
+        return "KafkaContextConfig{clusterInfoId=" + clusterInfoId + '}';
     }
 }

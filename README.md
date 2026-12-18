@@ -31,7 +31,7 @@ v1.0.6版本之前，如果kafka集群启用了ACL，但是控制台没看到Acl
 请前往 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载对应版本的安装包。
 
 ## 快速使用
-> **使用 Windows 原生 Kafka Broker 时，请避免在重要集群上删除 Topic。** 在 Windows 11 的 Kafka 4.4.0 单节点测试中，管理台和 Kafka 命令行均收到删除成功的答复，随后 Broker 重命名分区目录失败并退出。该风险与 Broker 的运行环境有关。详见[发行包回归记录](./document/develop/Kafka-4.4.0升级计划与进度.md#130-发布前回归)。
+> **使用 Windows 原生 Kafka Broker 时，请避免在重要集群上删除 Topic。** 在 Windows 11 的 Kafka 4.4.0 单节点测试中，管理台和 Kafka 命令行均收到删除成功的答复，随后 Broker 重命名分区目录失败并退出。该风险与 Broker 的运行环境有关。详见[发行包回归记录](./document/develop/archive/Kafka-4.4.0升级计划与进度.md#130-发布前回归)。
 
 ### Windows
 1. 解压缩zip安装包  
@@ -82,6 +82,10 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 
 在新增集群的时候，除了集群地址还可以输入集群的其它属性配置，比如请求超时，ACL配置等。如果开启了ACL，切换到该集群的时候，导航栏上便会出现ACL菜单，支持进行相关操作（目前是基于SASL_SCRAM认证授权管理支持的最完善，其它的我也没验证过，虽然是我开发的，但是我也没具体全部验证这一块功能，授权部分应该是通用的）
 
+连接 Kafka 时以表单中的集群地址为准，附加属性中的 `bootstrap.servers` 不会覆盖该地址。首页的默认客户端属性只显示属性名，属性值以星号显示。
+
+跨集群转发单条消息时，控制台用源集群的连接读取消息，再用目标集群的认证及超时配置发送。启用登录认证后需要“消息转发”权限，启用集群数据权限后还需同时有权访问两个集群。“相同分区”选“是”时，目标 Topic 必须存在对应分区。选“否”时，由目标 Producer 选择分区。
+
 ## 常用配置说明
 
 发行包配置文件位于 `config/application.yml`（源码路径为 `src/main/resources/application.yml`），修改配置后重启生效。使用 Docker 运行时，也可以通过 Spring Boot 环境变量覆盖（例如 `-e SERVER_SERVLET_CONTEXT_PATH=/kc`、`-e AUTH_ENABLE=true`）。
@@ -96,13 +100,13 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 | `auth.expire-hours` | `24` | 登录 Token 有效期（单位：小时），开启 `auth.enable` 后生效。 |
 | `auth.hide-cluster-property` | `true` | 是否隐藏集群属性信息。开启登录认证后，若当前用户没有“集群切换 → 编辑”权限，则无法查看集群的附加属性；对接开启 ACL 的集群时建议保持开启，避免暴露认证凭据。 |
 | `auth.enable-cluster-authority` | `false` | 是否启用集群级数据权限。开启后仅允许查看分配给当前用户角色的集群；关闭时即使配置了集群角色关系也不生效，所有用户均可看到全部集群。 |
-| `log.print-controller-log` | `true` | 是否打印操作日志（新增、删除、编辑类接口），日志会记录操作人（开启认证时）、请求参数、响应值及耗时。 |
+| `log.print-controller-log` | `true` | 是否打印操作日志。记录操作人（开启认证时）、操作名称、结果及耗时，省略请求参数、响应内容和异常详情。 |
 
 ## 技术栈版本要求
 * JDK版本：最低要求 JDK 17
 * Node版本：最低要求 Node v24.13.0
 * Spring Boot版本：4.1.0
-* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。已测功能和 Windows 联调限制见[升级计划与回归记录](./document/develop/Kafka-4.4.0升级计划与进度.md)。
+* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。已测功能和 Windows 联调限制见[升级计划与回归记录](./document/develop/archive/Kafka-4.4.0升级计划与进度.md)。
 * 前端技术栈：Vue 3 + TypeScript + Vite + Ant Design Vue 4.x
 ## 监控
 仅提供运维管理功能，监控、告警需要配合其它组件，如有需要，建议请查看：https://blog.csdn.net/x763795151/article/details/119705372

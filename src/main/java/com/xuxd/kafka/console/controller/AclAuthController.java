@@ -46,7 +46,7 @@ public class AclAuthController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aclService.getDelegationTokens());
     }
 
-    // 响应含一次性展示的 HMAC，不使用会记录响应内容的 @ControllerLog。
+    // 响应含一次性展示的 HMAC，禁止记录响应内容。
     @Permission("acl:delegation-token:create")
     @PostMapping("/delegation-tokens")
     public ResponseEntity<ResponseData<CreatedDelegationTokenVO>> createDelegationToken(

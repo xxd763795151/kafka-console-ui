@@ -69,8 +69,8 @@
                 :rules="[{ required: true, message: '请选择!' }]"
               >
                 <a-radio-group v-model:value="formState.samePartition">
-                  <a-radio value="false"> 否</a-radio>
-                  <a-radio value="true"> 是</a-radio>
+                  <a-radio :value="false"> 否</a-radio>
+                  <a-radio :value="true"> 是</a-radio>
                 </a-radio-group>
                 <span class="mar-left">和原消息保持同一个分区</span>
               </a-form-item>
@@ -108,7 +108,7 @@ interface RecordItem {
 interface FormState {
   targetClusterId?: number;
   targetTopic?: string;
-  samePartition?: string;
+  samePartition: boolean;
   [key: string]: any;
 }
 
@@ -129,7 +129,7 @@ export default defineComponent({
     const formState = reactive<FormState>({
       targetClusterId: undefined,
       targetTopic: undefined,
-      samePartition: "false",
+      samePartition: false,
     });
 
     const state = reactive({
@@ -137,7 +137,6 @@ export default defineComponent({
       data: {} as RecordItem,
       loading: false,
       showForwardDialog: false,
-      targetClusterId: -1,
       clusterList: [] as ClusterItem[],
       partition: -1,
       topicList: [] as string[],
@@ -148,6 +147,11 @@ export default defineComponent({
       (v: boolean) => {
         state.show = v;
         if (state.show) {
+          formState.targetClusterId = undefined;
+          formState.targetTopic = undefined;
+          formState.samePartition = false;
+          state.clusterList = [];
+          state.topicList = [];
           getClusterList();
         }
       }
@@ -158,8 +162,8 @@ export default defineComponent({
       request({
         url: KafkaClusterApi.getClusterInfoList.url,
         method: KafkaClusterApi.getClusterInfoList.method,
+        params: { optionsOnly: true },
       }).then((res: any) => {
-        state.loading = false;
         if (res.code != 0) {
           notification.error({
             message: "error",
@@ -167,17 +171,15 @@ export default defineComponent({
           });
         } else {
           state.clusterList = res.data;
-          state.targetClusterId = state.clusterList[0].id;
-          formState.targetClusterId = state.clusterList[0].id;
         }
+      }).finally(() => {
+        state.loading = false;
       });
     };
 
     const handleSubmit = async () => {
-      const params = {
-        message: Object.assign({}, props.record),
-      };
-      forward({ ...params, ...formState });
+      const { topic, partition, offset } = props.record;
+      forward({ message: { topic, partition, offset }, ...formState });
     };
 
     const handleCancel = () => {
@@ -189,6 +191,8 @@ export default defineComponent({
     };
 
     const clusterChange = (e: number) => {
+      formState.targetTopic = undefined;
+      state.topicList = [];
       getTopicNameList(e);
     };
 
@@ -199,7 +203,6 @@ export default defineComponent({
         method: KafkaMessageApi.forward.method,
         data: params,
       }).then((res: any) => {
-        state.loading = false;
         if (res.code != 0) {
           notification.error({
             message: "error",
@@ -208,6 +211,8 @@ export default defineComponent({
         } else {
           message.success(res.msg);
         }
+      }).finally(() => {
+        state.loading = false;
       });
     };
 
@@ -228,7 +233,7 @@ export default defineComponent({
           "X-Specific-Cluster-Info-Id": clusterInfoId,
         },
       }).then((res: any) => {
-        state.loading = false;
+        if (clusterInfoId !== formState.targetClusterId) return;
         if (res.code == 0) {
           state.topicList = res.data;
         } else {
@@ -237,6 +242,8 @@ export default defineComponent({
             description: res.msg,
           });
         }
+      }).finally(() => {
+        if (clusterInfoId === formState.targetClusterId) state.loading = false;
       });
     };
 

@@ -2,6 +2,7 @@ package com.xuxd.kafka.console.aspect;
 
 import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.beans.Credentials;
+import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.config.LogConfig;
 import com.xuxd.kafka.console.filter.CredentialsContext;
 import lombok.extern.slf4j.Slf4j;
@@ -9,15 +10,10 @@ import org.apache.commons.lang3.StringUtils;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
-import org.aspectj.lang.annotation.Pointcut;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
-import java.lang.reflect.Method;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.TimeUnit;
 
 /**
  * @author 晓东哥哥
@@ -28,110 +24,32 @@ import java.util.concurrent.locks.ReentrantLock;
 @Component
 public class ControllerLogAspect {
 
-    private Map<String, String> descMap = new HashMap<>();
-
-    private ReentrantLock lock = new ReentrantLock();
-
     private final LogConfig logConfig;
 
     public ControllerLogAspect(LogConfig logConfig) {
         this.logConfig = logConfig;
     }
 
-    @Pointcut("@annotation(com.xuxd.kafka.console.aspect.annotation.ControllerLog)")
-    private void pointcut() {
-
-    }
-
-    @Around("pointcut()")
-    public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
+    @Around(value = "@annotation(controllerLog)", argNames = "joinPoint,controllerLog")
+    public Object around(ProceedingJoinPoint joinPoint, ControllerLog controllerLog) throws Throwable {
         if (!logConfig.isPrintControllerLog()) {
             return joinPoint.proceed();
         }
-        StringBuilder params = new StringBuilder("[");
+
+        // 请求、响应和异常均可能包含凭据，审计只记录操作元数据。
+        Credentials credentials = CredentialsContext.get();
+        String actor = credentials == null ? "-" : StringUtils.replaceChars(credentials.getUsername(), "\r\n", "  ");
+        String operation = StringUtils.defaultIfBlank(controllerLog.value(), joinPoint.getSignature().getName());
+        long start = System.nanoTime();
+        String outcome = "异常";
         try {
-            String methodName = getMethodFullName(joinPoint.getTarget().getClass().getName(), joinPoint.getSignature().getName());
-
-            if (!descMap.containsKey(methodName)) {
-                cacheDescInfo(joinPoint);
-            }
-
-            Object[] args = joinPoint.getArgs();
-            long startTime = System.currentTimeMillis();
-            Object res = joinPoint.proceed();
-            long endTime = System.currentTimeMillis();
-
-            for (int i = 0; i < args.length; i++) {
-                params.append(args[i]);
-            }
-            params.append("]");
-
-            String resStr = "[" + (res != null ? res.toString() : "") + "]";
-
-            StringBuilder sb = new StringBuilder();
-            Credentials credentials = CredentialsContext.get();
-            if (credentials != null) {
-                sb.append("[").append(credentials.getUsername()).append("] ");
-            }
-            String shortMethodName = descMap.getOrDefault(methodName, ".-");
-            shortMethodName = shortMethodName.substring(shortMethodName.lastIndexOf(".") + 1);
-            sb.append("[").append(shortMethodName)
-                    .append("调用完成: ")
-                    .append("请求参数=").append(params).append(", ")
-                    .append("响应值=").append(resStr).append(", ")
-                    .append("耗时=").append(endTime - startTime)
-                    .append(" ms");
-            log.info(sb.toString());
-            return res;
-        } catch (Throwable e) {
-            log.error("调用方法异常， 请求参数：" + params, e);
-            throw e;
-        }
-    }
-
-    private void cacheDescInfo(ProceedingJoinPoint joinPoint) {
-        lock.lock();
-        try {
-            String methodName = joinPoint.getSignature().getName();
-            Class<?> aClass = joinPoint.getTarget().getClass();
-
-            Method method = null;
-            try {
-                Object[] args = joinPoint.getArgs();
-
-                Class<?>[] clzArr = new Class[args.length];
-                for (int i = 0; i < args.length; i++) {
-                    clzArr[i] = args[i].getClass();
-                    if (List.class.isAssignableFrom(clzArr[i])) {
-                        clzArr[i] = List.class;
-                    }
-                }
-                method = aClass.getDeclaredMethod(methodName, clzArr);
-
-            } catch (Exception e) {
-                log.warn("cacheDescInfo error: {}", e.getMessage());
-            }
-
-            String fullMethodName = getMethodFullName(aClass.getName(), methodName);
-            String desc = "[" + fullMethodName + "]";
-            if (method == null) {
-                descMap.put(fullMethodName, desc);
-                return;
-            }
-
-            ControllerLog controllerLog = method.getAnnotation(ControllerLog.class);
-            String value = controllerLog.value();
-            if (StringUtils.isBlank(value)) {
-                descMap.put(fullMethodName, desc);
-            } else {
-                descMap.put(fullMethodName, value);
-            }
+            Object result = joinPoint.proceed();
+            outcome = result instanceof ResponseData<?> response && response.getCode() != ResponseData.SUCCESS_CODE
+                    ? "失败" : "成功";
+            return result;
         } finally {
-            lock.unlock();
+            log.info("[{}] 操作={} 结果={} 耗时={} ms", actor, operation, outcome,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
         }
-    }
-
-    private String getMethodFullName(String className, String methodName) {
-        return className + "#" + methodName;
     }
 }

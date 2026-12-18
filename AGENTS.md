@@ -1,6 +1,6 @@
 # kafka-console-ui 开发约定
 
-本文件适用于整个仓库。Kafka 4.4.0 的迁移范围、验收条件和当前进度见[升级开发计划](document/develop/Kafka-4.4.0升级计划与进度.md)。本地 IDE 和运行环境的设置见[开发配置](document/develop/开发配置.md)。
+本文件适用于整个仓库。当前迭代规划、验收条件和开发进度见[演进规划与进度](document/develop/演进规划与进度.md)（已完成的 Kafka 4.4.0 升级记录归档于[历史升级计划](document/develop/archive/Kafka-4.4.0升级计划与进度.md)）。本地 IDE 和运行环境的设置见[开发配置](document/develop/开发配置.md)。
 
 ## 从哪里改
 

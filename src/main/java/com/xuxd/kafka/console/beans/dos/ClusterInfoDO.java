@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * kafka-console-ui.
@@ -12,9 +13,11 @@ import lombok.Data;
  * @date 2021-12-31 09:54:24
  **/
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @TableName("t_cluster_info")
 public class ClusterInfoDO {
 
+    @ToString.Include
     @TableId(type = IdType.AUTO)
     private Long id;
 

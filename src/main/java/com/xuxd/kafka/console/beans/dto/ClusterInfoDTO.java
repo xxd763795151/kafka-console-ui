@@ -3,6 +3,7 @@ package com.xuxd.kafka.console.beans.dto;
 import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
 import com.xuxd.kafka.console.utils.ConvertUtil;
 import lombok.Data;
+import lombok.ToString;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -12,7 +13,9 @@ import org.apache.commons.lang3.StringUtils;
  * @date 2022-01-04 20:19:03
  **/
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 public class ClusterInfoDTO {
+    @ToString.Include
     private Long id;
 
     private String clusterName;

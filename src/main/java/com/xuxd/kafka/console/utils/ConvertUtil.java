@@ -1,8 +1,8 @@
 package com.xuxd.kafka.console.utils;
 
 import com.google.common.base.Preconditions;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -55,7 +55,9 @@ public class ConvertUtil {
     }
 
     public static Properties toProperties(String jsonStr) {
-        return GsonUtil.INSTANCE.get().fromJson(jsonStr, Properties.class);
+        Properties properties = GsonUtil.INSTANCE.get().fromJson(jsonStr, Properties.class);
+        // 旧版本可能把未配置的默认属性存成 JSON null。
+        return properties == null ? new Properties() : properties;
     }
 
     public static String jsonStr2PropertiesStr(String jsonStr) {
@@ -71,6 +73,9 @@ public class ConvertUtil {
     public static List<String> jsonStr2List(String jsonStr) {
         List<String> res = new LinkedList<>();
         Map<String, Object> map = GsonUtil.INSTANCE.get().fromJson(jsonStr, Map.class);
+        if (map == null) {
+            return res;
+        }
         map.forEach((k, v) -> {
             res.add(k + "=" + v);
         });
@@ -79,14 +84,12 @@ public class ConvertUtil {
     }
 
     public static String propertiesStr2JsonStr(String propertiesStr) {
-        String res = "{}";
-        try (ByteArrayInputStream baos = new ByteArrayInputStream(propertiesStr.getBytes())) {
+        try (StringReader reader = new StringReader(propertiesStr)) {
             Properties properties = new Properties();
-            properties.load(baos);
-            res = toJsonString(properties);
+            properties.load(reader);
+            return toJsonString(properties);
         } catch (IOException e) {
-            log.error("propertiesStr2JsonStr error.", e);
+            throw new IllegalArgumentException("集群属性格式错误");
         }
-        return res;
     }
 }

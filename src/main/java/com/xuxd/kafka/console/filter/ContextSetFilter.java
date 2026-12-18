@@ -65,16 +65,13 @@ public class ContextSetFilter implements Filter {
                         writeFailedResponse(response, "该集群找不到信息，请切换一个有效集群");
                         return;
                     }
-                    ContextConfig config = new ContextConfig();
-                    config.setClusterInfoId(infoDO.getId());
-                    config.setClusterName(infoDO.getClusterName());
-
-                    config.setBootstrapServer(infoDO.getAddress());
-                    if (StringUtils.isNotBlank(infoDO.getProperties())) {
-                        config.setProperties(ConvertUtil.toProperties(infoDO.getProperties()));
+                    try {
+                        ContextConfigHolder.CONTEXT_CONFIG.set(ContextConfig.from(infoDO));
+                    } catch (RuntimeException e) {
+                        log.warn("集群 {} 的连接属性解析失败，异常类型 {}", infoDO.getId(), e.getClass().getSimpleName());
+                        writeFailedResponse(response, "集群连接属性格式错误，请检查集群配置");
+                        return;
                     }
-                    ContextConfigHolder.CONTEXT_CONFIG.set(config);
-//                    log.info("current kafka config: {}", config);
                 }
             }
             chain.doFilter(req, response);

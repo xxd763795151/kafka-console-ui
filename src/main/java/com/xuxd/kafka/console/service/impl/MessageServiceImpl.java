@@ -10,6 +10,7 @@ import com.xuxd.kafka.console.beans.vo.QuerySendStatisticsVO;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.dao.ClusterInfoMapper;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.ConsumerService;
 import com.xuxd.kafka.console.service.MessageService;
 import kafka.console.ConsumerConsole;
@@ -56,6 +57,9 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
 
     @Autowired
     private ClusterInfoMapper clusterInfoMapper;
+
+    @Autowired
+    private ClusterRoleRelationService clusterRoles;
 
     private ApplicationContext applicationContext;
 
@@ -311,43 +315,38 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
 
     @Override
     public ResponseData forward(ForwardMessage message) {
+        ContextConfig source = ContextConfigHolder.CONTEXT_CONFIG.get();
+        clusterRoles.requireClusterAccess(source.getClusterInfoId());
+        clusterRoles.requireClusterAccess(message.getTargetClusterId());
+
         ClusterInfoDO clusterInfoDO = clusterInfoMapper.selectById(message.getTargetClusterId());
         if (clusterInfoDO == null) {
             return ResponseData.create().failed("Target cluster not found.");
         }
+        ContextConfig target = ContextConfig.from(clusterInfoDO);
         SendMessage sendMessage = message.getMessage();
-        // first, search message detail
-        Map<TopicPartition, Object> offsetTable = new HashMap<>();
         TopicPartition topicPartition = new TopicPartition(sendMessage.getTopic(), sendMessage.getPartition());
-        offsetTable.put(topicPartition, sendMessage.getOffset());
-        Map<TopicPartition, ConsumerRecord<byte[], byte[]>> recordMap = messageConsole.searchBy(offsetTable);
-        ConsumerRecord<byte[], byte[]> consumerRecord = recordMap.get(topicPartition);
+        ConsumerRecord<byte[], byte[]> consumerRecord = messageConsole
+                .searchBy(Map.of(topicPartition, sendMessage.getOffset())).get(topicPartition);
         if (consumerRecord == null) {
             return ResponseData.create().failed("Source message not found.");
         }
 
-        String topic = message.getTargetTopic();
-        if (StringUtils.isEmpty(topic)) {
-            topic = sendMessage.getTopic();
-        }
-        // copy from consumer record.
+        String topic = StringUtils.defaultIfEmpty(message.getTargetTopic(), sendMessage.getTopic());
         ProducerRecord<byte[], byte[]> record = new ProducerRecord<>(topic,
                 message.isSamePartition() ? consumerRecord.partition() : null,
                 consumerRecord.key(),
                 consumerRecord.value(),
                 consumerRecord.headers());
 
-        ContextConfig config = ContextConfigHolder.CONTEXT_CONFIG.get();
-        config.setClusterInfoId(clusterInfoDO.getId());
-        config.setClusterName(clusterInfoDO.getClusterName());
-        config.setBootstrapServer(clusterInfoDO.getAddress());
-        // send.
-        Tuple2<Object, String> tuple2 = messageConsole.sendSync(record);
-        boolean success = (boolean) tuple2._1;
-        if (!success) {
-            return ResponseData.create().failed(tuple2._2);
+        try {
+            ContextConfigHolder.CONTEXT_CONFIG.set(target);
+            Tuple2<Object, String> result = messageConsole.sendSync(record);
+            return (boolean) result._1() ? ResponseData.create().success()
+                    : ResponseData.create().failed("转发失败，请检查目标集群连接、权限及分区配置");
+        } finally {
+            ContextConfigHolder.CONTEXT_CONFIG.set(source);
         }
-        return ResponseData.create().success();
     }
 
     private Map<TopicPartition, ConsumerRecord<byte[], byte[]>> searchRecordByOffset(QueryMessage queryMessage) {

@@ -4,6 +4,7 @@ import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
 import com.xuxd.kafka.console.utils.ConvertUtil;
 import java.util.List;
 import lombok.Data;
+import lombok.ToString;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -13,8 +14,10 @@ import org.apache.commons.lang3.StringUtils;
  * @date 2022-01-04 19:16:11
  **/
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 public class ClusterInfoVO {
 
+    @ToString.Include
     private Long id;
 
     private String clusterName;

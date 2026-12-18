@@ -7,7 +7,6 @@ import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.dao.KafkaUserMapper;
-import com.xuxd.kafka.console.utils.ConvertUtil;
 import com.xuxd.kafka.console.utils.SaslUtil;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +14,6 @@ import java.util.Set;
 import kafka.console.KafkaConfigConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -50,15 +48,7 @@ public class KafkaAclSchedule {
             List<ClusterInfoDO> clusterInfoDOS = clusterInfoMapper.selectList(null);
             List<Long> clusterInfoIds = new ArrayList<>();
             for (ClusterInfoDO infoDO : clusterInfoDOS) {
-                ContextConfig config = new ContextConfig();
-                config.setClusterInfoId(infoDO.getId());
-                config.setClusterName(infoDO.getClusterName());
-
-                config.setBootstrapServer(infoDO.getAddress());
-                if (StringUtils.isNotBlank(infoDO.getProperties())) {
-                    config.setProperties(ConvertUtil.toProperties(infoDO.getProperties()));
-                }
-                ContextConfigHolder.CONTEXT_CONFIG.set(config);
+                ContextConfigHolder.CONTEXT_CONFIG.set(ContextConfig.from(infoDO));
                 if (SaslUtil.isEnableSasl() && SaslUtil.isEnableScram()) {
                     log.info("Start clear cluster: {}", infoDO.getClusterName());
                     Set<String> userSet = configConsole.getUserList(null);

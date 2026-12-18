@@ -27,8 +27,8 @@ public class ClusterController {
 
     @Permission({"op:cluster-switch", "user-manage:cluster-role:add"})
     @GetMapping("/info")
-    public Object getClusterInfoList() {
-        return clusterService.getClusterInfoList();
+    public Object getClusterInfoList(@RequestParam(defaultValue = "false") boolean optionsOnly) {
+        return optionsOnly ? clusterService.getClusterOptions() : clusterService.getClusterInfoList();
     }
 
     @Permission("op:cluster-switch:switch")

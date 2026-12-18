@@ -1,5 +1,7 @@
 # Kafka 4.4.0 升级计划与开发进度
 
+> **历史归档**　Kafka 4.4.0 升级（阶段 0 至 5）与 1.3.0 发布前回归已完成。后续迭代请见[演进规划与进度](../演进规划与进度.md)。
+
 **阶段 0 至 5 的开发计划项已完成。** [1.3.0 发布前回归](#130-发布前回归)仍有一项环境限制，Windows 原生 Kafka Broker 删除 Topic 后可能退出。
 
 阶段 5 已完成 Controller API 版本明细、Broker 磁盘容量与副本日志目录、事务与活跃生产者查询、长事务排查与终止、Topic 分区 ELR 展示、分层存储上传位点查询与上传延迟配置、ACL 主机 CIDR 校验及版本提示、普通消费组成员移除、按分区删除已提交位点、客户端遥测订阅配置、Delegation Token 查询、申请、续期与主动失效、集群特性级别更新预检与确认升级、动态仲裁 Voter 增减、退役 Broker 注销，以及 Controller 注销。
@@ -8,7 +10,7 @@
 
 ## 基线
 
-- 升级前使用 Java 17、Scala 2.13.6 和 Kafka 3.5.0。阶段 1 完成后，[pom.xml](../../pom.xml) 使用 Java 17、Scala 2.13.18 和 Kafka 4.4.0。
+- 升级前使用 Java 17、Scala 2.13.6 和 Kafka 3.5.0。阶段 1 完成后，[pom.xml](../../../pom.xml) 使用 Java 17、Scala 2.13.18 和 Kafka 4.4.0。
 - 目标源码的 `gradle.properties` 声明 `version=4.4.0`。核对 API 时从该源码树的 `clients/src/main/java/org/apache/kafka/clients/admin/Admin.java`、`clients/src/main/resources/common/message/` 和 `docs/getting-started/upgrade.md` 入手。
 - 当前已有 Broker API 版本明细、普通消费组成员和位点、Topic/Broker 配置、副本重分配、ACL/SCRAM、配额和消息操作。新增功能应优先扩展对应页面。
 
@@ -27,15 +29,15 @@
 
 | 已发现的调用点 | 适配时要验证的行为 |
 | --- | --- |
-| [KafkaConsole.scala](../../src/main/scala/kafka/console/KafkaConsole.scala)、[KafkaConfigConsole.scala](../../src/main/scala/kafka/console/KafkaConfigConsole.scala) | 清理旧 ZooKeeper 类型和遗留 SCRAM 路径，核对调用方；使用 KRaft 支持的 Admin 接口回归用户查询、创建、更新和删除。 |
-| [TopicConsole.scala](../../src/main/scala/kafka/console/TopicConsole.scala)、[OperationConsole.scala](../../src/main/scala/kafka/console/OperationConsole.scala) | 旧代码依赖 Scala 版 `kafka.admin.ReassignPartitionsCommand`。分别核对方案生成、提交、取消、限流以及带日志目录的副本移动，保留现有重分配 JSON 的语义。 |
-| [BrokerApiVersion.scala](../../src/main/scala/kafka/console/BrokerApiVersion.scala)、[BrokerVersion.scala](../../src/main/scala/kafka/console/BrokerVersion.scala) | 当前探测使用底层网络类，版本推测表止于 3.8。适配节点协议范围查询；页面应明确区分协商得到的 API 范围、特性级别和推测的软件版本。 |
-| [ConsumerConsole.scala](../../src/main/scala/kafka/console/ConsumerConsole.scala)、[ConfigConsole.scala](../../src/main/scala/kafka/console/ConfigConsole.scala) 及 Java 服务和 VO | 按 4.4 签名核对消费组状态、配置资源、配额常量与 Kafka 内部包引用。先保持现有 HTTP 返回字段，再增加新组类型专属字段。 |
+| [KafkaConsole.scala](../../../src/main/scala/kafka/console/KafkaConsole.scala)、[KafkaConfigConsole.scala](../../../src/main/scala/kafka/console/KafkaConfigConsole.scala) | 清理旧 ZooKeeper 类型和遗留 SCRAM 路径，核对调用方；使用 KRaft 支持的 Admin 接口回归用户查询、创建、更新和删除。 |
+| [TopicConsole.scala](../../../src/main/scala/kafka/console/TopicConsole.scala)、[OperationConsole.scala](../../../src/main/scala/kafka/console/OperationConsole.scala) | 旧代码依赖 Scala 版 `kafka.admin.ReassignPartitionsCommand`。分别核对方案生成、提交、取消、限流以及带日志目录的副本移动，保留现有重分配 JSON 的语义。 |
+| [BrokerApiVersion.scala](../../../src/main/scala/kafka/console/BrokerApiVersion.scala)、[BrokerVersion.scala](../../../src/main/scala/kafka/console/BrokerVersion.scala) | 当前探测使用底层网络类，版本推测表止于 3.8。适配节点协议范围查询；页面应明确区分协商得到的 API 范围、特性级别和推测的软件版本。 |
+| [ConsumerConsole.scala](../../../src/main/scala/kafka/console/ConsumerConsole.scala)、[ConfigConsole.scala](../../../src/main/scala/kafka/console/ConfigConsole.scala) 及 Java 服务和 VO | 按 4.4 签名核对消费组状态、配置资源、配额常量与 Kafka 内部包引用。先保持现有 HTTP 返回字段，再增加新组类型专属字段。 |
 
 ### 阶段 1 验证结果
 
 - Maven 通过配置的仓库解析标准构件。直接依赖为 `kafka-clients`、`kafka-metadata` 和 `kafka-server-common`，分别用于客户端操作、机架感知的副本分配和公共配置及版本定义。`mvn dependency:tree "-Dincludes=org.apache.kafka:*,org.scala-lang:*,org.apache.zookeeper:*"` 显示全部 6 个 Kafka 模块均为 4.4.0，Scala 运行库为 2.13.18，依赖树不含 ZooKeeper。
-- JDK 17 下完成干净编译和测试编译。以下命令使用内存 H2，运行 5 个测试类，共 10 项通过。其中 4 项[重分配回归测试](../../src/test/java/kafka/console/ReplicaReassignmentsTest.java)覆盖 Topic 限流与 Broker 速率隔离、取消操作的部分失败、各分区副本数保留，以及部分分区失败时的目录移动。
+- JDK 17 下完成干净编译和测试编译。以下命令使用内存 H2，运行 5 个测试类，共 10 项通过。其中 4 项[重分配回归测试](../../../src/test/java/kafka/console/ReplicaReassignmentsTest.java)覆盖 Topic 限流与 Broker 速率隔离、取消操作的部分失败、各分区副本数保留，以及部分分区失败时的目录移动。
 
   ```powershell
   mvn clean test "-Dtest=ReplicaReassignmentsTest,ContextSetFilterTest,GlobalExceptionHandlerTest,DataInitTest,KafkaConsoleUiApplicationTests" "-Dspring.datasource.url=jdbc:h2:mem:kafka44;DB_CLOSE_DELAY=-1"
@@ -68,7 +70,7 @@ mvn -B -Pdeploy package "-Dtest=ClientCacheKeyTest,ReplicaReassignmentsTest,Cont
 | 构建与发行包 | Node.js 24.13.0 下执行 `npm ci` 和 `npm run build`，类型检查和生产构建通过。Vite 提示主 JS 包约 1.65 MB。JDK 17.0.12 和内存 H2 下，27 个测试类共 185 项通过，0 失败、0 错误、0 跳过。ZIP 与 tar.gz 内文件逐一比对一致，JAR 内 6 个 Kafka 模块均为 4.4.0，26 个前端文件与本次构建一致。 |
 | ZIP 启动与权限 | 用 `bin/start.ps1` 启动。浏览器登录后九个业务页面可加载，首页显示 Broker 的 77 项可用 API 和 2 项不可用 API。未登录访问集群返回 401，普通管理员查询注销操作所需的 Controller 列表返回 403。在线 Broker 注销、活跃 Controller 注销和移除最后一个 Voter 均在预览时被拦截。 |
 | 消息与消费组 | 页面留空属性创建 Topic。另一个 Topic 通过接口从 1 个分区扩至 2 个，核对副本、ISR、ELR、目录和消息 Key、中文正文及 Header。创建 Classic 与 Consumer 组，重置 Consumer 位点，核对 CSV 预览后初始化 Share 组。批量重置时有效分区成功、缺失 Topic 单独失败，源组位点保持不变。已核对事务空列表、活跃生产者以及遥测订阅创建、回读和删除。 |
-| Linux 启动脚本 | 按 README 执行 `sh bin/start.sh` 时，`dash` 将 Bash 的算术比较解析为重定向，报 `cannot open 17`，导致最低版本检查失效。改用 POSIX 整数比较后重新组装发行包，只有 [bin/start.sh](../../bin/start.sh) 变化。在 `sh` 和 Bash 下模拟 Java 8、11、16 以及无法解析的版本，均被拦截。 |
+| Linux 启动脚本 | 按 README 执行 `sh bin/start.sh` 时，`dash` 将 Bash 的算术比较解析为重定向，报 `cannot open 17`，导致最低版本检查失效。改用 POSIX 整数比较后重新组装发行包，只有 [bin/start.sh](../../../bin/start.sh) 变化。在 `sh` 和 Bash 下模拟 Java 8、11、16 以及无法解析的版本，均被拦截。 |
 
 **删除 Topic 的对照结果。** 每次使用独立的 Kafka 4.4.0 单节点 KRaft 集群。先在单分区单副本 Topic 写入一条消息，再提交删除并观察 Broker 是否持续可用。
 
@@ -89,7 +91,7 @@ mvn -B -Pdeploy package "-Dtest=ClientCacheKeyTest,ReplicaReassignmentsTest,Cont
 
 使用独立数据目录和 Kafka 4.4.0 客户端创建四种活跃组及一个空组。已读回 Consumer 的当前与目标分配、Share 的分区起始位点、Streams 的活跃任务，并验证精确组 ID、类型及状态组合筛选。在受限 Kafka 账号下，仲裁、组成员和 Share 位点查询返回授权失败。Kafka 可能按 ACL 过滤组列表，页面的空结果表示没有可见的匹配组。
 
-在第二个集群上关闭 `group.version`、`share.version` 和 `streams.version`，按对应类型筛选时均显示特性未启用。浏览器验证了仲裁和特性面板、消费组搜索、Consumer 成员弹窗、Share 位点和 Streams 任务。实测 Streams 拓扑产生了活跃任务，非空备用和预热任务的映射由[专项测试](../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)覆盖。
+在第二个集群上关闭 `group.version`、`share.version` 和 `streams.version`，按对应类型筛选时均显示特性未启用。浏览器验证了仲裁和特性面板、消费组搜索、Consumer 成员弹窗、Share 位点和 Streams 任务。实测 Streams 拓扑产生了活跃任务，非空备用和预热任务的映射由[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)覆盖。
 
 以下命令通过前端类型检查、Vite 构建、15 项定向后端测试和发行包构建。
 
@@ -103,14 +105,14 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 在“分区起始位点”填写需要重置的已有分区及目标值，确认后提交。后端在写入前重新查询组状态，只允许 Empty 组。目标位点以十进制字符串传输，支持从 0 到 64 位有符号整数最大值。页面逐分区显示结果并重新读取实际位点。
 - 启用认证时，新建库的两个内置管理员角色包含本批权限。已有库可通过 `auth.reload-permission=true` 加载新权限定义，再在角色管理中显式分配。查看配置需要 `group:share-config`，修改和恢复配置另需 `group:share-config:edit`。打开位点页面沿用 `group:consumer-detail`，提交重置另需 `group:share-offset:reset`。
 - 使用阶段 3 的 H2 表结构、用户与角色种子数据及一条既有集群记录启动发行 JAR。验证原账号登录和读取原集群，未授权读取或修改配置、重置位点均返回 403。授权后在独立 Kafka 4.4.0 KRaft 集群设置并恢复 `share.auto.offset.reset`，验证活跃组拒绝重置、空组双分区成功，以及同批有效和无效 Topic 的逐分区结果。通过浏览器实际保存、恢复配置、确认重置并读回位点。
-- `mvn -B -Pdeploy package` 配合内存 H2 和阶段 3 的定向测试集合，增加 [ShareGroupServiceTest](../../src/test/java/com/xuxd/kafka/console/service/ShareGroupServiceTest.java) 后共 18 项通过。前端类型检查、Vite 构建、ZIP 与 tar.gz 打包通过。
+- `mvn -B -Pdeploy package` 配合内存 H2 和阶段 3 的定向测试集合，增加 [ShareGroupServiceTest](../../../src/test/java/com/xuxd/kafka/console/service/ShareGroupServiceTest.java) 后共 18 项通过。前端类型检查、Vite 构建、ZIP 与 tar.gz 打包通过。
 
 ### 阶段 4 第二批 · 按 Topic 删除 Share 位点与删除空组
 
 - 在 Share 组的“分区起始位点”中可选择多个 Topic。确认框列出组名和选中的 Topic，删除范围是这些 Topic 在该组的全部分区位点。页面逐 Topic 显示 Kafka 返回的结果，并重新查询实际位点。组列表的“删除空组”另行确认，删除范围是整个组及其全部位点。
 - 两个操作提交前均通过当前集群的 Admin 重新查询 Share 组并检查 Empty 状态。删除位点需要新增的 `group:share-offset:delete` 权限，打开位点页面沿用 `group:consumer-detail`。删除空组沿用已有的 `group:del`。已有库可设置 `auth.reload-permission=true` 加载新定义，再在角色管理中分配位点删除权限。
 - 在独立 Kafka 4.4.0 KRaft 实例和内存 H2 上，以第一批的权限定义、既有账号、角色和集群记录启动发行 JAR。原账号可以查询该集群，缺少对应权限时两个删除接口均返回 403。授权后，两项操作均拒绝活跃组。成员退出后，在同一批中提交一个含两个分区的 Topic 和一个不存在的 Topic，分别返回成功和失败。重新查询仅剩另一个 Topic 的位点 3。删除空组后按组 ID 再查，结果为空。
-- 浏览器核对了 Topic 多选、删除范围提示和两个确认框的取消操作。实际删除及回读通过发行 JAR 的 HTTP 接口验证。前端通过 TypeScript 检查与 Vite 生产构建，Maven 生成可执行 JAR、ZIP 和 tar.gz。8 个测试类共 22 项通过，其中 [ShareGroupServiceTest](../../src/test/java/com/xuxd/kafka/console/service/ShareGroupServiceTest.java) 新增 4 项，覆盖无效或重复 Topic、活跃组、部分成功和空组检查后有成员加入时的 Broker 拒绝。
+- 浏览器核对了 Topic 多选、删除范围提示和两个确认框的取消操作。实际删除及回读通过发行 JAR 的 HTTP 接口验证。前端通过 TypeScript 检查与 Vite 生产构建，Maven 生成可执行 JAR、ZIP 和 tar.gz。8 个测试类共 22 项通过，其中 [ShareGroupServiceTest](../../../src/test/java/com/xuxd/kafka/console/service/ShareGroupServiceTest.java) 新增 4 项，覆盖无效或重复 Topic、活跃组、部分成功和空组检查后有成员加入时的 Broker 拒绝。
 
 ### 阶段 4 第三批 · 从普通消费组或 CSV 初始化 Share 位点
 
@@ -135,7 +137,7 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 读取和写入均先通过当前集群的 `describeStreamsGroups` 确认组类型。写入前检查 Empty 状态，按分区读取 `alterStreamsGroupOffsets` 的结果，页面随后回读已提交位点。新建库的内置管理员角色包含写入权限，已有库可用 `auth.reload-permission=true` 加载定义，再在角色管理中授权。
 - 使用发行 JAR、独立 Kafka 4.4.0 单节点、Streams 应用和内存 H2 验证。保留上一批的用户、角色及测试集群记录，旧角色可读取活跃组两个分区的位点 5、5，写入返回 403。授权后，写入仍被活跃组状态检查拒绝。停止应用后将位点改为 2、4，再提交一个有效分区和一个缺失 Topic，两者分别成功和失败，回读为 3、4。
 - 在浏览器中填写分区 0 的目标位点 5，取消确认后仍读到 3、4。再次提交并确认后，页面显示分区 0 成功，表格和接口均读回 5、4。仅有查询权限的账号可查看相同位点，页面隐藏重置按钮。
-- JDK 17 下 9 个定向测试类共 31 项通过。[StreamsGroupServiceTest](../../src/test/java/com/xuxd/kafka/console/service/StreamsGroupServiceTest.java) 覆盖组类型检查、活跃组读写、64 位位点精度和部分成功。前端类型检查、Vite 生产构建和 JAR、ZIP、tar.gz 打包通过。
+- JDK 17 下 9 个定向测试类共 31 项通过。[StreamsGroupServiceTest](../../../src/test/java/com/xuxd/kafka/console/service/StreamsGroupServiceTest.java) 覆盖组类型检查、活跃组读写、64 位位点精度和部分成功。前端类型检查、Vite 生产构建和 JAR、ZIP、tar.gz 打包通过。
 
 ### 阶段 4 第六批 · Streams 空组删除与静态成员
 
@@ -160,7 +162,7 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 页面按子拓扑和全局状态存储展示 Source、Processor、Sink、关联 Topic、状态存储及上下游节点。Broker 返回 `NOT_STORED` 时，页面提示核对 Broker 插件和客户端上报配置。返回 `ERROR` 时提示查看 Broker 日志。两种情况下均可继续查看成员和任务。
 - 在独立 Kafka 4.4.0 KRaft 集群使用三个活跃 Streams 组验证发行 JAR。浏览器能看到已上报拓扑的输入 Topic、过滤节点和输出 Topic。关闭第二组的客户端上报后，页面显示未存储。让测试插件读取第三组时返回失败，页面显示读取失败。三个组均可查看活跃任务。已核对展开前的拓扑请求数为零、展开时查询及手动刷新。内存 H2 中缺少 `group:client` 的角色直接调用拓扑接口返回 403。
 - 在另一独立实例上保留 Broker 默认配置，不安装拓扑插件。开启上报的客户端取得活跃任务，发行 JAR 的拓扑接口返回 `NOT_STORED`。
-- JDK 17 和内存 H2 下全量 45 项测试通过。[诊断服务测试](../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)覆盖全局状态存储、动态输出 Topic、节点连接和拓扑状态映射。前端类型检查、Vite 生产构建及 JAR、ZIP、tar.gz 打包通过。
+- JDK 17 和内存 H2 下全量 45 项测试通过。[诊断服务测试](../../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)覆盖全局状态存储、动态输出 Topic、节点连接和拓扑状态映射。前端类型检查、Vite 生产构建及 JAR、ZIP、tar.gz 打包通过。
 
 ### 阶段 5 第一批 · Controller API 版本明细
 
@@ -205,7 +207,7 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - “Topic → 分区详情”并排列出 ISR、ELR 和最近已知 ELR 的 Broker ID，可手动刷新。沿用 `topic:partition-detail` 权限和 `GET /topic/partition` 的 `Admin.describeTopics` 结果，新增 `elr`、`lastKnownElr` 两个字符串列表。空列表显示“无”，客户端未提供的字段显示“未报告”。空列表不能用来判断集群是否启用了 ELR。
 - 无 Leader 的分区仍显示副本和选举信息，跳过该分区的位点及消息时间查询，并禁用该行的“活跃生产者”。无法取得的位点和消息总数返回 `null`，显示“不可用”。其他分区仍可展开查看消息时间。
 - 在独立的 Kafka 4.4.0 三 Broker 集群创建三个双副本分区，设置 `min.insync.replicas=2`，分别写入 1、2、3 条消息。依次正常停止 Broker 3 和 2 后，分区 1 无 Leader，ISR 为空，ELR 为 2、3，最近已知 ELR 为 2。其余两分区仍能读取位点和时间。各分区的副本状态与 Kafka `TopicCommand` 一致。恢复两节点后，从 ZIP 解出的 JAR 页面刷新，三个分区的 ISR 均恢复为两个副本，两列 ELR 均为空，末端位点依次为 1、2、3。
-- [Topic 服务测试](../../src/test/java/com/xuxd/kafka/console/service/impl/TopicServiceImplTest.java)覆盖旧版元数据未提供 ELR、部分和全部分区无 Leader、位点缺失与零位点。浏览器使用模拟响应验证缺失字段、`null`、空列表和 Broker ID 0，并在 320、390、768、1280 和 1440 像素宽度核对表格布局。
+- [Topic 服务测试](../../../src/test/java/com/xuxd/kafka/console/service/impl/TopicServiceImplTest.java)覆盖旧版元数据未提供 ELR、部分和全部分区无 Leader、位点缺失与零位点。浏览器使用模拟响应验证缺失字段、`null`、空列表和 Broker ID 0，并在 320、390、768、1280 和 1440 像素宽度核对表格布局。
 
 ### 阶段 5 第六批 · 分层存储上传位点
 
@@ -213,136 +215,136 @@ mvn -B -Pdeploy package "-Dtest=DiagnosticsServiceTest,ClientCacheKeyTest,Replic
 - 复用当前集群的 Admin 和请求超时。通过 `Admin.listOffsets` 分两批查询 `OffsetSpec.latestTiered()` 和 `OffsetSpec.earliestPendingUpload()`，分别得到最高已上传位点和最早待上传位点。两次请求的读数可能来自不同时刻。每个分区的两项结果独立显示，位点用十进制字符串传输。Kafka 返回的未知值显示“未知”，位点 0 显示为 0。未启用分层存储、尚无上传记录或 Leader 暂时没有足够信息时都可能出现未知值。
 - 沿用管理台 `topic:partition-detail` 权限。内存 H2 中只有 Topic 列表权限的角色访问新接口返回 403，增加分区详情权限的角色可查询。受限 Kafka 连接最初收到授权提示，仅授予一个 Topic 的 `DESCRIBE` 后可查询该 Topic，其他 Topic 仍被拒绝。
 - 在两个 Kafka 4.4.0 Broker 上使用 Kafka 的 `LocalTieredStorage` 测试插件，以独立本地目录模拟远端存储。普通 Topic 的两列均为未知。分层存储 Topic 的 12 个分区与 Kafka `GetOffsetShell` 的 `latest-tiered` 和 `earliest-pending-upload` 结果一致。分区 0 的两列分别为 0、1，分区 2 最初为未知、0，追加消息并上传日志段后为 1、2。
-- 停止一个 Broker 后仅分区 1 和 11 提示无 Leader，其他分区仍可查询。恢复后刷新，失败提示消失。浏览器已验证按需加载、分页、两种筛选、切换 Topic 和 320 至 1440 像素宽度下的布局。[诊断服务测试](../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)另覆盖 64 位精度、超时、单列不支持、单分区授权失败和全部分区无 Leader。
+- 停止一个 Broker 后仅分区 1 和 11 提示无 Leader，其他分区仍可查询。恢复后刷新，失败提示消失。浏览器已验证按需加载、分页、两种筛选、切换 Topic 和 320 至 1440 像素宽度下的布局。[诊断服务测试](../../../src/test/java/com/xuxd/kafka/console/service/DiagnosticsServiceTest.java)另覆盖 64 位精度、超时、单列不支持、单分区授权失败和全部分区无 Leader。
 
 ### 阶段 5 第七批 · 分层存储上传延迟
 
-- 在“Topic → 属性配置 → 分层存储上传延迟”查看和编辑 `remote.copy.lag.ms` 与 `remote.copy.lag.bytes`。点击任一属性的“编辑”也会打开[同一窗口](../../ui/src/views/topic/RemoteCopyLag.vue)。页面提示分层存储未启用、远端复制已暂停或集群未提供配置的情况。保存延迟不会改变复制开关。
+- 在“Topic → 属性配置 → 分层存储上传延迟”查看和编辑 `remote.copy.lag.ms` 与 `remote.copy.lag.bytes`。点击任一属性的“编辑”也会打开[同一窗口](../../../ui/src/views/topic/RemoteCopyLag.vue)。页面提示分层存储未启用、远端复制已暂停或集群未提供配置的情况。保存延迟不会改变复制开关。
 - Kafka 4.4.0 内置默认值分别为 `0` 和 `-1`。已关闭且满足提交条件的日志段，按段内最大消息时间戳计算的时长或该段之后的本地数据量任一达标即可上传。任一生效值为 `0` 就无需等待。配置为 `-1` 时采用对应本地保留上限，若上限为无限则停用该条件。`local.retention.ms/bytes` 为 `-2` 时继承 `retention.ms/bytes`。启用分层存储时，正数阈值不能超过对应的有限上限。
-- `GET /config/topic` 使用 Kafka 返回的配置来源和按优先级排列的同义配置。新接口 `POST /config/topic/remote-copy-lag` 只提交变更的字段，数值使用十进制字符串。两项同时修改时，[配置服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ConfigServiceImpl.java)通过一次 `Admin.incrementalAlterConfigs` 更新同一 Topic。恢复默认沿用 `DELETE /config/topic`，仅删除选中项的 Topic 覆盖值。读写使用当前集群的 Admin 和请求超时，变更后重新读取。
+- `GET /config/topic` 使用 Kafka 返回的配置来源和按优先级排列的同义配置。新接口 `POST /config/topic/remote-copy-lag` 只提交变更的字段，数值使用十进制字符串。两项同时修改时，[配置服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/ConfigServiceImpl.java)通过一次 `Admin.incrementalAlterConfigs` 更新同一 Topic。恢复默认沿用 `DELETE /config/topic`，仅删除选中项的 Topic 覆盖值。读写使用当前集群的 Admin 和请求超时，变更后重新读取。
 - 复用 `topic:property-config` 及其 `:edit`、`:del` 权限。内存 H2 中只读角色提交修改、仅有编辑权限的角色恢复默认均返回 403。Kafka 连接缺少 `DESCRIBE_CONFIGS` 时页面显示拒绝授权并禁用编辑，授权后可直接重试。只有读取权限时保存失败，输入内容保留。
 - Kafka 4.4.0 单节点使用 `LocalTieredStorage` 测试插件和独立本地目录模拟远端存储。时间阈值设为 10 秒，约 10.8 秒后观察到首段上传。字节阈值设为 1000000，写入两条各 600000 字节的消息后首段仍待上传，追加第三条后首段上传。两项均继承无限保留时未观察到上传，时间改为 0 后最高已上传位点从未知变为 0，最早待上传位点从 0 变为 1。
-- 两个阈值分别越限时，Kafka 拒绝整批修改，原值均保留。将集群默认值改为 17000 毫秒和 1500000 字节后，逐项恢复并回读，来源均为 `DYNAMIC_DEFAULT_BROKER_CONFIG`。浏览器另验证了 320 像素窄屏、属性搜索、切换 Topic、上限等值、64 位整数精度和溢出提示。[配置服务测试](../../src/test/java/com/xuxd/kafka/console/service/ConfigServiceImplTest.java)覆盖请求参数、继承值、错误处理及普通属性回归。
+- 两个阈值分别越限时，Kafka 拒绝整批修改，原值均保留。将集群默认值改为 17000 毫秒和 1500000 字节后，逐项恢复并回读，来源均为 `DYNAMIC_DEFAULT_BROKER_CONFIG`。浏览器另验证了 320 像素窄屏、属性搜索、切换 Topic、上限等值、64 位整数精度和溢出提示。[配置服务测试](../../../src/test/java/com/xuxd/kafka/console/service/ConfigServiceImplTest.java)覆盖请求参数、继承值、错误处理及普通属性回归。
 
 ### 阶段 5 第八批 · ACL 主机 CIDR 校验及版本提示
 
-- “资源授权”的新增主体、已有主体和 “SaslScram 用户管理”的增加权限共用[授权表单](../../ui/src/views/acl/AddAuth.vue)。输入含 `/` 的主机时，`POST /acl/validate-host` 校验格式并读取当前集群的生效版本。提交 `POST /acl` 时再次校验。两接口沿用 `acl:authority:add-principal`、`acl:authority:add` 或 `acl:sasl-scram:add-auth` 权限。权限明细和删除确认显示主机原值。
-- [ACL 服务](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)使用 Kafka 4.4 控制器所用的 CIDR 解析器。IPv4 前缀长度为 0 至 32，IPv6 为 0 至 128。仅网段规则需要 `Admin.describeFeatures` 返回的 `metadata.version` 生效级别至少为 `4.4-IV1`（32）。版本过低、未报告或查询失败时不提交网段。普通地址、主机字面值和 `*` 不查版本。旧请求省略主机时仍默认 `*`，显式传入空白或 `null` 时拒绝授权。
+- “资源授权”的新增主体、已有主体和 “SaslScram 用户管理”的增加权限共用[授权表单](../../../ui/src/views/acl/AddAuth.vue)。输入含 `/` 的主机时，`POST /acl/validate-host` 校验格式并读取当前集群的生效版本。提交 `POST /acl` 时再次校验。两接口沿用 `acl:authority:add-principal`、`acl:authority:add` 或 `acl:sasl-scram:add-auth` 权限。权限明细和删除确认显示主机原值。
+- [ACL 服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)使用 Kafka 4.4 控制器所用的 CIDR 解析器。IPv4 前缀长度为 0 至 32，IPv6 为 0 至 128。仅网段规则需要 `Admin.describeFeatures` 返回的 `metadata.version` 生效级别至少为 `4.4-IV1`（32）。版本过低、未报告或查询失败时不提交网段。普通地址、主机字面值和 `*` 不查版本。旧请求省略主机时仍默认 `*`，显式传入空白或 `null` 时拒绝授权。
 - 在启用 SCRAM 和 ACL 的两个独立 Kafka 4.4.0 单节点上，从 ZIP 内的 JAR 验证 `4.4-IV0` 拒绝网段、可写入并读回普通主机和 `*`，`4.4-IV1` 可写入 IPv4 和 IPv6 网段。为受限账号授予回环网段的 Topic 描述权限后，Kafka 命令行可见该 Topic。精确删除回环网段后该 Topic 再次不可见，IPv6 规则保留。
-- 在内存 H2 上验证只读角色访问校验和新增接口均返回 403，三种授权权限均能单独校验，受限 Kafka 连接写入被拒绝。浏览器验证了三个入口、非法前缀、重新打开表单，以及新增 IPv6 拒绝规则后回读明细。[ACL 服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖版本变化、未知级别、缺失生效信息、请求超时及快捷授权。
+- 在内存 H2 上验证只读角色访问校验和新增接口均返回 403，三种授权权限均能单独校验，受限 Kafka 连接写入被拒绝。浏览器验证了三个入口、非法前缀、重新打开表单，以及新增 IPv6 拒绝规则后回读明细。[ACL 服务测试](../../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖版本变化、未知级别、缺失生效信息、请求超时及快捷授权。
 
 ### 阶段 5 第九批 · 普通消费组成员移除
 
-- 在“消费组 → 消费端”或点击成员数量打开[成员列表](../../ui/src/views/group/Member.vue)。Classic 和 Consumer 组可按实例 ID 单独移除静态成员，确认时输入实例 ID。移除全部成员覆盖所有页，确认框列出当前成员并要求输入完整组 ID。Kafka 4.4.0 的公开 Admin 接口仅支持按实例 ID 指定成员，动态成员只能随整组移除。Share 和 Streams 组保留原有只读成员视图。
+- 在“消费组 → 消费端”或点击成员数量打开[成员列表](../../../ui/src/views/group/Member.vue)。Classic 和 Consumer 组可按实例 ID 单独移除静态成员，确认时输入实例 ID。移除全部成员覆盖所有页，确认框列出当前成员并要求输入完整组 ID。Kafka 4.4.0 的公开 Admin 接口仅支持按实例 ID 指定成员，动态成员只能随整组移除。Share 和 Streams 组保留原有只读成员视图。
 - 查看成员沿用 `group:client`，`DELETE /consumer/members` 另需 `group:member:remove`。新库默认只给超级管理员分配移除权限。已有库可用 `auth.reload-permission=true` 加载新权限定义，再到角色管理的“消费组 → 消费端”分配。Kafka 连接需有该组的 `READ` 权限。
-- [成员服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ConsumerMemberServiceImpl.java)核对当前连接和确认文字，再用同一 Admin 查询组类型及成员，核对成员 ID、实例 ID、客户端 ID、主机和成员 Epoch。整组移除要求当前名单与确认时一致。空名单、重复成员或无效操作范围不会触发整组移除。操作后重新查询成员和组列表，若请求超时或部分成员失败，应先核实实际结果。
+- [成员服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/ConsumerMemberServiceImpl.java)核对当前连接和确认文字，再用同一 Admin 查询组类型及成员，核对成员 ID、实例 ID、客户端 ID、主机和成员 Epoch。整组移除要求当前名单与确认时一致。空名单、重复成员或无效操作范围不会触发整组移除。操作后重新查询成员和组列表，若请求超时或部分成员失败，应先核实实际结果。
 - 移除会影响分区分配，运行中的客户端可能重新加入。建议先暂停相关客户端。最后一次复核后，单独移除仍可能命中复用同一实例 ID 的新成员。整组移除时 Kafka 客户端会再次获取成员名单，在此期间新加入的成员也可能被移除。移除成员不删除组和已提交位点。
 - 使用内存 H2、上一批权限数据及既有测试账号和集群连接启动 ZIP 内的 JAR。只有成员查看权限的角色提交返回 403，Kafka 仅有组 `DESCRIBE` 的连接可以查看成员，提交时提示缺少 `READ`。切换连接、确认文字不匹配、成员身份变化、名单不全和重复提交均被拦截。
-- 在 Kafka 4.4.0 单节点上验证 Classic 和 Consumer 两种协议。Classic 组移除静态实例后动态成员仍在，再按整组移除。两个 Consumer 组分别验证单个静态成员移除、静态和动态成员一起移除。三个组的成员数最终均为 0，Kafka 直接回读三个组的已提交位点均保持为 3。浏览器另验证了取消、错误输入和提交后自动刷新，测试组从 2 人变为 1 人，再变为 0 人和 `Empty`。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/ConsumerMemberServiceTest.java)及[接口测试](../../src/test/java/com/xuxd/kafka/console/controller/ConsumerControllerTest.java)覆盖成员替换、Epoch 变化、请求超时参数和成员级错误提示。
+- 在 Kafka 4.4.0 单节点上验证 Classic 和 Consumer 两种协议。Classic 组移除静态实例后动态成员仍在，再按整组移除。两个 Consumer 组分别验证单个静态成员移除、静态和动态成员一起移除。三个组的成员数最终均为 0，Kafka 直接回读三个组的已提交位点均保持为 3。浏览器另验证了取消、错误输入和提交后自动刷新，测试组从 2 人变为 1 人，再变为 0 人和 `Empty`。[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/ConsumerMemberServiceTest.java)及[接口测试](../../../src/test/java/com/xuxd/kafka/console/controller/ConsumerControllerTest.java)覆盖成员替换、Epoch 变化、请求超时参数和成员级错误提示。
 
 ### 阶段 5 第十批 · 按分区删除普通消费组已提交位点
 
-- 在“消费组 → [消费详情](../../ui/src/views/group/ConsumerDetail.vue)”中跨 Topic、跨页勾选分区，点击“删除所选位点”。核对集群、组、分区和原位点，输入完整组 ID 后确认。页面逐分区显示结果，重新读取消费详情和组列表。删除位点保留 Topic 消息，下次消费可能根据客户端的 `auto.offset.reset` 配置重复消费、跳过消息或报错。
+- 在“消费组 → [消费详情](../../../ui/src/views/group/ConsumerDetail.vue)”中跨 Topic、跨页勾选分区，点击“删除所选位点”。核对集群、组、分区和原位点，输入完整组 ID 后确认。页面逐分区显示结果，重新读取消费详情和组列表。删除位点保留 Topic 消息，下次消费可能根据客户端的 `auto.offset.reset` 配置重复消费、跳过消息或报错。
 - 查看沿用 `group:consumer-detail`，`DELETE /consumer/offsets` 另需 `group:consumer-detail:delete`。新库默认只给超级管理员分配删除权限。已有库可用 `auth.reload-permission=true` 加载定义，再到角色管理的“消费组 → 消费详情”分配。Kafka 连接需有组的 `DELETE` 和对应 Topic 的 `READ` 权限。
-- [位点服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ConsumerOffsetServiceImpl.java)核对连接 ID、确认文字和实际组类型。用同一 Admin 复查选中分区的稳定已提交位点，跳过缺失或已变化的分区。对其余分区调用 `deleteConsumerGroupOffsets`，逐个读取 `partitionResult`。Kafka 按 Topic 检查订阅，组仍在订阅某个 Topic 时，其他 Topic 的位点仍可删除。复核和删除是两次独立请求，期间新提交的位点也可能被删除。建议先停止相关消费端，遇到超时先核对实际位点。
+- [位点服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/ConsumerOffsetServiceImpl.java)核对连接 ID、确认文字和实际组类型。用同一 Admin 复查选中分区的稳定已提交位点，跳过缺失或已变化的分区。对其余分区调用 `deleteConsumerGroupOffsets`，逐个读取 `partitionResult`。Kafka 按 Topic 检查订阅，组仍在订阅某个 Topic 时，其他 Topic 的位点仍可删除。复核和删除是两次独立请求，期间新提交的位点也可能被删除。建议先停止相关消费端，遇到超时先核对实际位点。
 - 在独立 Kafka 4.4.0 单节点和内存 H2 中，用上一批权限数据、既有角色、账号与集群连接启动 ZIP 内的 JAR。未授权提交返回 403，分配权限后可操作。受限 Kafka 连接分别验证缺少组 `DELETE` 和 Topic `READ` 的提示。Classic 和 Consumer 活跃组同批删除时，正在订阅的 Topic 被拒绝，旧 Topic 的指定分区成功。Kafka Admin 独立回读确认未选分区保持原值。另验证了删除最后一个位点、位点 0、`9007199254740993`、重复提交和位点变化。
-- 浏览器验证了只读角色、跨页勾选、取消、组 ID 确认和特殊字符组名。使用模拟响应核对部分成功提示、清空选择与自动刷新，实际删除通过发行包 HTTP 接口验证。[接口测试](../../src/test/java/com/xuxd/kafka/console/controller/ConsumerControllerTest.java)和[服务测试](../../src/test/java/com/xuxd/kafka/console/service/ConsumerOffsetServiceTest.java)覆盖小数分区号误截断、重复分区、请求超时及逐分区错误。发行包复测中，小数、越界或缺失分区号均阻止整批提交。
+- 浏览器验证了只读角色、跨页勾选、取消、组 ID 确认和特殊字符组名。使用模拟响应核对部分成功提示、清空选择与自动刷新，实际删除通过发行包 HTTP 接口验证。[接口测试](../../../src/test/java/com/xuxd/kafka/console/controller/ConsumerControllerTest.java)和[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/ConsumerOffsetServiceTest.java)覆盖小数分区号误截断、重复分区、请求超时及逐分区错误。发行包复测中，小数、越界或缺失分区号均阻止整批提交。
 
 ### 阶段 5 第十一批 · 客户端遥测订阅配置
 
-- 在“集群 → [客户端遥测订阅](../../ui/src/views/cluster/ClientMetrics.vue)”按名称、匹配条件或指标前缀搜索，新增或编辑订阅。匹配条件采用 `字段=正则表达式`，多个条件用逗号分隔，必须同时匹配。条件留空匹配全部客户端。指标前缀留空表示不订阅指标，`*` 表示全部指标。上报间隔可设为 100 至 3600000 毫秒，留空恢复默认 300000 毫秒。Kafka 4.4.0 合并命中订阅的指标，并取默认间隔和命中订阅间隔的最小值。
+- 在“集群 → [客户端遥测订阅](../../../ui/src/views/cluster/ClientMetrics.vue)”按名称、匹配条件或指标前缀搜索，新增或编辑订阅。匹配条件采用 `字段=正则表达式`，多个条件用逗号分隔，必须同时匹配。条件留空匹配全部客户端。指标前缀留空表示不订阅指标，`*` 表示全部指标。上报间隔可设为 100 至 3600000 毫秒，留空恢复默认 300000 毫秒。Kafka 4.4.0 合并命中订阅的指标，并取默认间隔和命中订阅间隔的最小值。
 - `/config/client-metrics` 的 GET、POST、DELETE 分别需要 `cluster:client-metrics`、`cluster:client-metrics:edit`、`cluster:client-metrics:delete`。新库普通管理员可以查看，超级管理员还可新增、编辑和删除。已有库使用 `auth.reload-permission=true` 加载定义，再到角色管理的“集群 → 客户端遥测订阅”分配权限。Kafka 连接查询需要集群级 `DESCRIBE_CONFIGS`，写入还需 `ALTER_CONFIGS`。
-- [订阅服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ClientMetricsServiceImpl.java)用 `listConfigResources` 枚举 `CLIENT_METRICS` 资源，批量读取配置，单条查询失败时保留其他结果。保存和删除前复核连接 ID 与原有覆盖项，仅对变动项执行增量 SET 或 DELETE。移除全部覆盖项须走删除流程并确认订阅名称。复核和写入是独立请求，同时修改仍可能互相覆盖，超时后应刷新核实。
+- [订阅服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/ClientMetricsServiceImpl.java)用 `listConfigResources` 枚举 `CLIENT_METRICS` 资源，批量读取配置，单条查询失败时保留其他结果。保存和删除前复核连接 ID 与原有覆盖项，仅对变动项执行增量 SET 或 DELETE。移除全部覆盖项须走删除流程并确认订阅名称。复核和写入是独立请求，同时修改仍可能互相覆盖，超时后应刷新核实。
 - 在独立 Kafka 4.4.0 单节点配置测试用遥测接收器，两个 Admin 客户端开启指标推送。订阅 `client_id=orders-.*` 且指标为 `*` 时，仅匹配的客户端约每 500 毫秒上报。改用另一客户端 ID 正则和软件版本条件，指标前缀设为 `org.apache.kafka.admin.client.network.` 后，仅另一客户端约每 900 毫秒上报两项网络指标。删除指定订阅后另一条配置保留，全部删除后两个客户端重新连接均未上报。
-- 从 ZIP 内的 JAR 连接内存 H2，沿用上一批的账号、角色、权限与预置测试集群。未授权查询和只读角色写入均返回 403。Kafka 账号缺少配置查询权限时无法列出订阅，授予只读权限后可以查看，保存和删除仍被拒绝。浏览器验证新增、条件校验、间隔下限、恢复默认、自动刷新和取消删除，实际删除通过 HTTP 接口验证。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/ClientMetricsServiceTest.java)另覆盖单条超时、同名新增、配置变化、空操作和删除保护。
+- 从 ZIP 内的 JAR 连接内存 H2，沿用上一批的账号、角色、权限与预置测试集群。未授权查询和只读角色写入均返回 403。Kafka 账号缺少配置查询权限时无法列出订阅，授予只读权限后可以查看，保存和删除仍被拒绝。浏览器验证新增、条件校验、间隔下限、恢复默认、自动刷新和取消删除，实际删除通过 HTTP 接口验证。[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/ClientMetricsServiceTest.java)另覆盖单条超时、同名新增、配置变化、空操作和删除保护。
 
 ### 阶段 5 第十二批 · Delegation Token 只读查询
 
-- 在“Acl → [Delegation Token](../../ui/src/views/acl/DelegationTokens.vue)”查看令牌 ID、所有者、申请人、续期人、签发时间、当前到期时间和最晚到期时间。按当前到期时间升序排列，使用浏览器本地时区。可按令牌 ID 或上述三类主体搜索，刷新后保留搜索条件。
+- 在“Acl → [Delegation Token](../../../ui/src/views/acl/DelegationTokens.vue)”查看令牌 ID、所有者、申请人、续期人、签发时间、当前到期时间和最晚到期时间。按当前到期时间升序排列，使用浏览器本地时区。可按令牌 ID 或上述三类主体搜索，刷新后保留搜索条件。
 - `GET /acl/delegation-tokens` 需要 `acl:delegation-token`。新库默认只给超级管理员分配。已有库使用 `auth.reload-permission=true` 加载定义，再到角色管理的“Acl → Delegation Token 查询”分配权限。启用集群授权时，查询前还会检查角色能否访问所选集群。
-- [KafkaAclConsole](../../src/main/scala/kafka/console/KafkaAclConsole.scala) 复用当前连接和请求超时，调用 `describeDelegationToken` 时不指定所有者。Kafka 连接账号可以看到自己拥有、申请或有权续期的令牌，也可以凭令牌的 `DESCRIBE` 或所有者的 `DESCRIBE_TOKENS` 权限查看。空列表仅表示当前账号没有可见令牌。页面分别提示集群未启用令牌、认证方式不支持和 Kafka 明确拒绝授权。
+- [KafkaAclConsole](../../../src/main/scala/kafka/console/KafkaAclConsole.scala) 复用当前连接和请求超时，调用 `describeDelegationToken` 时不指定所有者。Kafka 连接账号可以看到自己拥有、申请或有权续期的令牌，也可以凭令牌的 `DESCRIBE` 或所有者的 `DESCRIBE_TOKENS` 权限查看。空列表仅表示当前账号没有可见令牌。页面分别提示集群未启用令牌、认证方式不支持和 Kafka 明确拒绝授权。
 - Kafka 调用层只传递令牌元数据，接口禁用缓存。用两个隔离的 Kafka 4.4.0 节点验证启用、未启用和明文未认证连接。受限账号起初可见 0 条，分别成为所有者和续期人后可见 2 条，获得指定所有者的 `DESCRIBE_TOKENS` 权限后可见 3 条。对照测试令牌核查响应与管理台日志，均未发现 HMAC 密钥。
-- 用 ZIP 内的 JAR 分别验证新建 H2 库和上一批的账号、角色及集群配置。未登录返回 401，未分配查询权限或无权访问所选集群返回 403。浏览器验证了多名续期人、三个时间字段、搜索、无匹配提示和刷新。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖旧版响应缺少申请人、字段序列化、超时和异常信息脱敏。
+- 用 ZIP 内的 JAR 分别验证新建 H2 库和上一批的账号、角色及集群配置。未登录返回 401，未分配查询权限或无权访问所选集群返回 403。浏览器验证了多名续期人、三个时间字段、搜索、无匹配提示和刷新。[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖旧版响应缺少申请人、字段序列化、超时和异常信息脱敏。
 
 ### 阶段 5 第十三批 · 申请 Delegation Token
 
-- 在“Acl → Delegation Token → [申请令牌](../../ui/src/views/acl/CreateDelegationToken.vue)”填写所有者、续期人和最大有效期，核对目标集群与申请内容后确认。所有者留空使用当前 Kafka 连接账号。代其他主体申请需要对指定所有者的 `CREATE_TOKENS` 权限。续期人每行一个 `User:名称`，不能重复。续期人可通过 Kafka API 获取密钥，请只指定可信主体。
+- 在“Acl → Delegation Token → [申请令牌](../../../ui/src/views/acl/CreateDelegationToken.vue)”填写所有者、续期人和最大有效期，核对目标集群与申请内容后确认。所有者留空使用当前 Kafka 连接账号。代其他主体申请需要对指定所有者的 `CREATE_TOKENS` 权限。续期人每行一个 `User:名称`，不能重复。续期人可通过 Kafka API 获取密钥，请只指定可信主体。
 - 查询沿用 `acl:delegation-token`，`POST /acl/delegation-tokens` 单独需要 `acl:delegation-token:create`。新库默认仅超级管理员可申请。已有库使用 `auth.reload-permission=true` 加载定义，再到角色管理的“Acl → Delegation Token 查询 → 申请 Delegation Token”分配权限。请限制申请权限，启用管理台认证并通过 HTTPS 访问。
-- [服务层](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)核对集群访问权限和连接 ID，校验主体和有效期后，使用当前连接及超时调用 `createDelegationToken`。最大有效期按十进制正整数毫秒传递，留空使用集群默认值。Kafka 取申请值和集群上限的较小值，首次到期时间还受续期间隔限制。超时后先刷新列表核对，避免重复签发。
-- 签发成功时，[专用响应](../../src/main/java/com/xuxd/kafka/console/beans/vo/CreatedDelegationTokenVO.java)返回令牌元数据和 Base64 格式的 HMAC，禁用 HTTP 缓存。密钥默认遮罩，只能在本次成功弹窗中查看或复制，关闭后清除。管理台不把密钥写入数据库、浏览器存储或应用日志，查询接口只返回元数据。
+- [服务层](../../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)核对集群访问权限和连接 ID，校验主体和有效期后，使用当前连接及超时调用 `createDelegationToken`。最大有效期按十进制正整数毫秒传递，留空使用集群默认值。Kafka 取申请值和集群上限的较小值，首次到期时间还受续期间隔限制。超时后先刷新列表核对，避免重复签发。
+- 签发成功时，[专用响应](../../../src/main/java/com/xuxd/kafka/console/beans/vo/CreatedDelegationTokenVO.java)返回令牌元数据和 Base64 格式的 HMAC，禁用 HTTP 缓存。密钥默认遮罩，只能在本次成功弹窗中查看或复制，关闭后清除。管理台不把密钥写入数据库、浏览器存储或应用日志，查询接口只返回元数据。
 - 从 ZIP 内的 JAR 连接隔离 Kafka 4.4.0 节点，验证新建 H2 库、上一批账号和角色、跨集群拒绝、功能未启用和明文未认证连接。受限账号可为自己申请，获得指定所有者的授权后可代其申请并指定两名续期人。集群上限设为 1 小时，默认首次到期为 30 分钟。申请 10 分钟时两个期限均为 10 分钟，超出上限时分别为 30 分钟和 1 小时。三次 HTTP 申请的 ID 和密钥均与 Kafka 直接回读一致。
-- 浏览器验证重复续期人、无效期限、返回修改、取消、实际签发、列表刷新、密钥遮罩和关闭后重开。对照 7 条测试令牌检查查询响应和管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖连接变化、缺失字段、长整数精度、错误脱敏和超时提示。
+- 浏览器验证重复续期人、无效期限、返回修改、取消、实际签发、列表刷新、密钥遮罩和关闭后重开。对照 7 条测试令牌检查查询响应和管理台日志，未发现密钥。[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖连接变化、缺失字段、长整数精度、错误脱敏和超时提示。
 
 ### 阶段 5 第十四批 · Delegation Token 续期
 
-- 在“Acl → Delegation Token”选择令牌，点击[续期](../../ui/src/views/acl/RenewDelegationToken.vue)。核对目标集群、令牌 ID、所有者、续期人、当前与最晚到期时间。续期时长填写十进制正整数毫秒，留空使用集群默认值。Kafka 从提交时刻重新计算有效期，受集群续期间隔和令牌最晚到期时间限制。时长短于剩余有效期可能导致提前到期，确认页会提示这一风险。
+- 在“Acl → Delegation Token”选择令牌，点击[续期](../../../ui/src/views/acl/RenewDelegationToken.vue)。核对目标集群、令牌 ID、所有者、续期人、当前与最晚到期时间。续期时长填写十进制正整数毫秒，留空使用集群默认值。Kafka 从提交时刻重新计算有效期，受集群续期间隔和令牌最晚到期时间限制。时长短于剩余有效期可能导致提前到期，确认页会提示这一风险。
 - 列表沿用 `acl:delegation-token`，`POST /acl/delegation-tokens/renew` 单独需要 `acl:delegation-token:renew`。新库默认仅超级管理员可续期。已有库使用 `auth.reload-permission=true` 加载权限定义，再到角色管理的“Acl → Delegation Token 查询 → 续期 Delegation Token”分配权限。Kafka 连接账号必须是所有者或指定续期人，仅能查看或代为申请的账号不能续期。
-- [服务层](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)检查集群访问权限和连接 ID。[KafkaAclConsole](../../src/main/scala/kafka/console/KafkaAclConsole.scala) 在同一连接上按所有者重新查询，核对令牌 ID、所有者、签发时间和两个到期时间。匹配后才把 HMAC 传给 `renewDelegationToken`。续期接口禁用缓存，仅返回 Kafka 确认的实际到期时间。页面随后刷新列表并保留搜索条件。复核和写入是两次 Kafka 请求，并发变更或超时后应先刷新核对。
+- [服务层](../../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)检查集群访问权限和连接 ID。[KafkaAclConsole](../../../src/main/scala/kafka/console/KafkaAclConsole.scala) 在同一连接上按所有者重新查询，核对令牌 ID、所有者、签发时间和两个到期时间。匹配后才把 HMAC 传给 `renewDelegationToken`。续期接口禁用缓存，仅返回 Kafka 确认的实际到期时间。页面随后刷新列表并保留搜索条件。复核和写入是两次 Kafka 请求，并发变更或超时后应先刷新核对。
 - 从 ZIP 内的 JAR 连接两个隔离的 Kafka 4.4.0 节点，验证新库及上一批的账号、角色与集群配置。旧角色原有申请权限不能用于续期。给另一角色单独分配查询和续期后，可为授权集群上的令牌续期，申请令牌和跨集群续期均返回 403。验证了所有者、指定续期人、仅为申请人、令牌过期、信息变化、功能关闭和明文未认证连接。
-- 集群续期间隔设为 30 分钟。实测指定 3 分钟后到期时间提前，再用默认值续期时受令牌 15 分钟最大有效期限制。超长时长按 30 分钟生效。浏览器验证了时长越界、提前到期和已达上限提示、返回修改、取消、实际续期、列表刷新和无权续期。Kafka 客户端直接回读的 4 条令牌到期时间与页面及接口一致。对照 5 条测试令牌检查 29 份查询及续期响应和管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖超时、异常信息脱敏和长整数精度。
+- 集群续期间隔设为 30 分钟。实测指定 3 分钟后到期时间提前，再用默认值续期时受令牌 15 分钟最大有效期限制。超长时长按 30 分钟生效。浏览器验证了时长越界、提前到期和已达上限提示、返回修改、取消、实际续期、列表刷新和无权续期。Kafka 客户端直接回读的 4 条令牌到期时间与页面及接口一致。对照 5 条测试令牌检查 29 份查询及续期响应和管理台日志，未发现密钥。[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖超时、异常信息脱敏和长整数精度。
 
 ### 阶段 5 第十五批 · 主动使 Delegation Token 失效
 
-- 在“Acl → Delegation Token”选择令牌，点击[失效](../../ui/src/views/acl/ExpireDelegationToken.vue)。默认选择“指定时长后失效”，填写十进制正整数毫秒。Kafka 从处理请求时起算，最多到令牌的最晚到期时间。为避免意外延长有效期，页面和服务端均要求时长短于当前剩余有效期。实际时间以 Kafka 返回值为准。
-- “立即失效”会直接移除令牌，无法撤销。确认页需输入完整的令牌 ID。[服务层](../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)仅在明确选择立即失效、时长为空字符串且确认 ID 匹配时传入 `-1`。缺失模式、无效时长或确认不符均不会触发移除。
+- 在“Acl → Delegation Token”选择令牌，点击[失效](../../../ui/src/views/acl/ExpireDelegationToken.vue)。默认选择“指定时长后失效”，填写十进制正整数毫秒。Kafka 从处理请求时起算，最多到令牌的最晚到期时间。为避免意外延长有效期，页面和服务端均要求时长短于当前剩余有效期。实际时间以 Kafka 返回值为准。
+- “立即失效”会直接移除令牌，无法撤销。确认页需输入完整的令牌 ID。[服务层](../../../src/main/java/com/xuxd/kafka/console/service/impl/AclServiceImpl.java)仅在明确选择立即失效、时长为空字符串且确认 ID 匹配时传入 `-1`。缺失模式、无效时长或确认不符均不会触发移除。
 - `POST /acl/delegation-tokens/expire` 需要 `acl:delegation-token:expire`，查看列表仍需要 `acl:delegation-token`。新库默认仅超级管理员有失效权限。已有库用 `auth.reload-permission=true` 加载权限定义，再在角色管理的“Acl → Delegation Token 查询 → 使 Delegation Token 失效”分配权限。Kafka 连接账号须为所有者或指定续期人。
-- [KafkaAclConsole](../../src/main/scala/kafka/console/KafkaAclConsole.scala) 复用续期的令牌复核逻辑。在同一连接上重新查询并匹配所有者、令牌 ID、签发时间和两个到期时间，随后用 HMAC 调用 `expireDelegationToken`。复核和写入是两次请求。页面分别展示 Kafka 操作结果和列表回读结果，核对立即失效后令牌是否消失，或延迟失效后的到期时间是否一致。遇到超时或元数据尚未同步时，“再次核对”只刷新列表。
+- [KafkaAclConsole](../../../src/main/scala/kafka/console/KafkaAclConsole.scala) 复用续期的令牌复核逻辑。在同一连接上重新查询并匹配所有者、令牌 ID、签发时间和两个到期时间，随后用 HMAC 调用 `expireDelegationToken`。复核和写入是两次请求。页面分别展示 Kafka 操作结果和列表回读结果，核对立即失效后令牌是否消失，或延迟失效后的到期时间是否一致。遇到超时或元数据尚未同步时，“再次核对”只刷新列表。
 - 从 ZIP 内的 JAR 连接两个隔离 Kafka 4.4.0 节点。新库及上一批账号、角色和集群配置均可用。已有申请和续期权限的角色调用失效接口返回 403。仅增加查询和失效权限的另一角色可在授权集群执行失效，续期和跨集群失效仍返回 403。验证了指定续期人设置 5 分钟后失效、所有者立即移除、设置 2 秒后失效并在到期后尝试续期，以及仅为申请人、旧快照、重复移除、未启用和明文未认证连接的拒绝结果。
-- 浏览器验证了无效时长、确认 ID 不符、返回修改、取消和无权操作。对同一条测试令牌先设置 8 分钟后失效，核对到期时间后再立即移除。通过 Kafka 客户端直接核对两次移除、延迟失效、续期和未选令牌。对照 7 条测试令牌检查 44 份查询与操作响应及管理台日志，未发现密钥。[服务测试](../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖超时和异常信息脱敏。
+- 浏览器验证了无效时长、确认 ID 不符、返回修改、取消和无权操作。对同一条测试令牌先设置 8 分钟后失效，核对到期时间后再立即移除。通过 Kafka 客户端直接核对两次移除、延迟失效、续期和未选令牌。对照 7 条测试令牌检查 44 份查询与操作响应及管理台日志，未发现密钥。[服务测试](../../../src/test/java/com/xuxd/kafka/console/service/AclServiceImplTest.java)另覆盖超时和异常信息脱敏。
 
 ### 阶段 5 第十六批 · 集群特性级别更新预检
 
-- 在“集群 → 集群特性版本 → [更新预检](../../ui/src/views/cluster/FeatureValidation.vue)”填写一项或多项目标级别，留空的特性不参与预检。页面按当前生效级别区分升级、安全降级和停用（目标为 0）。有生效快照但未列出的特性按 0 判断方向。响应节点未报告支持范围时不能选择该特性。
+- 在“集群 → 集群特性版本 → [更新预检](../../../ui/src/views/cluster/FeatureValidation.vue)”填写一项或多项目标级别，留空的特性不参与预检。页面按当前生效级别区分升级、安全降级和停用（目标为 0）。有生效快照但未列出的特性按 0 判断方向。响应节点未报告支持范围时不能选择该特性。
 - `POST /diagnostics/features/validate` 需要 `cluster:features:validate`，新库默认仅超级管理员拥有此权限。已有库使用 `auth.reload-permission=true` 加载权限定义后，在角色管理的“集群 → 特性级别更新预检”分配。Kafka 连接账号需要集群级 `ALTER` 权限。
-- [诊断服务](../../src/main/java/com/xuxd/kafka/console/service/impl/DiagnosticsServiceImpl.java)核对集群访问权限、连接 ID、当前级别和响应节点支持范围。使用同一个 Admin 将全部目标一次提交给 `updateFeatures`，固定 `validateOnly(true)`，不执行实际变更。Controller 按整批目标检查特性依赖。页面保留逐项结果，Kafka 4.4 返回相同的整批错误时集中展示原因。
-- 预检后再次调用 `describeFeatures`，比较全部特性的生效范围。Epoch 随其他元数据推进时仍按级别判断。回读失败、Epoch 缺失或倒退时保留预检结果，提示重新核对。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/FeatureValidationTest.java)覆盖这些情况以及部分失败、结果缺项和未选特性变化。
+- [诊断服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/DiagnosticsServiceImpl.java)核对集群访问权限、连接 ID、当前级别和响应节点支持范围。使用同一个 Admin 将全部目标一次提交给 `updateFeatures`，固定 `validateOnly(true)`，不执行实际变更。Controller 按整批目标检查特性依赖。页面保留逐项结果，Kafka 4.4 返回相同的整批错误时集中展示原因。
+- 预检后再次调用 `describeFeatures`，比较全部特性的生效范围。Epoch 随其他元数据推进时仍按级别判断。回读失败、Epoch 缺失或倒退时保留预检结果，提示重新核对。[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/FeatureValidationTest.java)覆盖这些情况以及部分失败、结果缺项和未选特性变化。
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 单节点，初始 `metadata.version=21`（3.9-IV0）。单独预检 `eligible.leader.replicas.version=1` 时提示依赖级别 23，加入 `metadata.version=23` 后两项均通过。尝试预检 `kraft.version` 从 1 降到 0 时整批被拒绝。各次回读与初始级别一致。浏览器验证越界、相同级别、返回修改、联合预检、整批错误、取消与重新打开。
 - 新库及按上一批初始化的内存 H2 均已验证。原账号、角色和集群配置可用，未登录返回 401，原角色未授权返回 403。为另一角色分配预检权限后可在获准集群预检，跨集群仍返回 403。受限 Kafka 账号可查询级别，预检提示缺少 `ALTER` 权限。
 
 ### 阶段 5 第十七批 · 特性级别升级
 
-- 预检结果中的“核对升级”仅在整批通过、回读级别未变且全部为升级时出现。降级和停用仍只提供预检。[确认页](../../ui/src/views/cluster/FeatureUpgrade.vue)展示目标集群、连接 ID、Kafka 集群 ID 和逐项目标级别，提示特性升级可能无法回退。包含 `eligible.leader.replicas.version` 时另行提示：启用 ELR 时 Kafka 会移除 Broker 级的 `min.insync.replicas` 动态配置，缺失时补充集群级配置。
+- 预检结果中的“核对升级”仅在整批通过、回读级别未变且全部为升级时出现。降级和停用仍只提供预检。[确认页](../../../ui/src/views/cluster/FeatureUpgrade.vue)展示目标集群、连接 ID、Kafka 集群 ID 和逐项目标级别，提示特性升级可能无法回退。包含 `eligible.leader.replicas.version` 时另行提示：启用 ELR 时 Kafka 会移除 Broker 级的 `min.insync.replicas` 动态配置，缺失时补充集群级配置。
 - `POST /diagnostics/features/upgrade` 和只读核对 `GET /diagnostics/features/upgrade` 需要 `cluster:features:upgrade`，与预检权限分开。新库默认仅超级管理员拥有此权限。已有库使用 `auth.reload-permission=true` 加载权限定义后，在角色管理的“集群 → 特性级别更新预检 → 升级特性级别”分配。Kafka 连接账号需要集群级 `ALTER` 权限。
-- 预检通过的目标由[诊断服务](../../src/main/java/com/xuxd/kafka/console/service/impl/DiagnosticsServiceImpl.java)保存，按方案 ID、管理台账号、连接 ID 和 Kafka 集群 ID 索引，最多保留 10 分钟，只能使用一次。升级接口不接受新的目标级别，确认时须输入完整的 Kafka 集群 ID。同一集群同时只处理一个升级请求。
+- 预检通过的目标由[诊断服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/DiagnosticsServiceImpl.java)保存，按方案 ID、管理台账号、连接 ID 和 Kafka 集群 ID 索引，最多保留 10 分钟，只能使用一次。升级接口不接受新的目标级别，确认时须输入完整的 Kafka 集群 ID。同一集群同时只处理一个升级请求。
 - 提交前依次核对 Kafka 集群 ID、生效级别与预检快照一致，再以 `validateOnly(true)` 重新预检。通过后再次读取级别，未变才以同一批目标提交实际升级。Kafka 没有按 Epoch 条件写入的参数，复核和写入之间仍有短暂窗口。
-- 页面分开展示 Kafka 对请求的答复和实际回读级别。超时或其他未确认的结果提示先核对、勿重复提交。元数据尚未同步时，“再次核对”只调用只读接口，并校验集群 ID 和连接未变化。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/FeatureValidationTest.java)覆盖方案与账号、连接、集群 ID 的绑定，确认不符、方案复用、集群访问权限、级别或快照变化、重新预检失败、结果不明确的部分写入和回读失败。
+- 页面分开展示 Kafka 对请求的答复和实际回读级别。超时或其他未确认的结果提示先核对、勿重复提交。元数据尚未同步时，“再次核对”只调用只读接口，并校验集群 ID 和连接未变化。[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/FeatureValidationTest.java)覆盖方案与账号、连接、集群 ID 的绑定，确认不符、方案复用、集群访问权限、级别或快照变化、重新预检失败、结果不明确的部分写入和回读失败。
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 单节点，初始 `metadata.version=21`。新库及按上一批初始化的内存 H2 均可用。未登录返回 401，未授权账号和仅有预检权限的旧角色调用升级返回 403。为旧角色分配升级权限后，跨集群仍返回 403。确认 ID 不符、缺失、方案未知或连接变化均被拒绝，提交前各级别未变。
 - 单独将 `group.version` 从 0 升到 1 后，重复提交同一方案和升级前生成的旧方案均被拒绝，混合降级的批次不生成升级方案。随后联合升级 `eligible.leader.replicas.version=1` 和 `metadata.version=23`，Kafka 接受请求，首次回读仍为旧值。未重发请求，经只读核对接口和 Kafka 命令行确认两项均已生效，未选特性保持不变。
 - 浏览器依次将 `share.version` 升到 1 和 2。另以 `streams.version` 验证确认页：确认框为空或填写错误时不能提交，可返回预检结果，取消后刷新级别未变。将 `transaction.version` 从 0 升到 1 时，结果页显示 Kafka 已接受请求、回读级别 1 及全部生效，面板随之刷新，管理台日志中只有一次升级请求。各次回读即时一致，“再次核对”的页面按钮未出现，其只读接口已通过接口调用验证。
 
 ### 阶段 5 第十八批 · 动态仲裁增加 Voter
 
-- “集群 → KRaft 元数据仲裁”新增展示各成员的目录 ID 和 Voter 监听地址（静态仲裁或未报告目录 ID 时显示“—”），并支持打开[增加 Voter 弹窗](../../ui/src/views/cluster/AddRaftVoter.vue)。可手动填写目标 Controller 的节点 ID、22 位 Kafka UUID 目录 ID 与一个或多个监听地址，也可从当前 Observer 快速填入节点 ID 和目录 ID，页面提示 Broker 同样显示为 Observer，监听地址须人工核对。监听器名称须全部大写，IPv6 主机无需方括号，拒绝通配地址与端口冲突。
+- “集群 → KRaft 元数据仲裁”新增展示各成员的目录 ID 和 Voter 监听地址（静态仲裁或未报告目录 ID 时显示“—”），并支持打开[增加 Voter 弹窗](../../../ui/src/views/cluster/AddRaftVoter.vue)。可手动填写目标 Controller 的节点 ID、22 位 Kafka UUID 目录 ID 与一个或多个监听地址，也可从当前 Observer 快速填入节点 ID 和目录 ID，页面提示 Broker 同样显示为 Observer，监听地址须人工核对。监听器名称须全部大写，IPv6 主机无需方括号，拒绝通配地址与端口冲突。
 - 核对接口 `POST /diagnostics/quorum/voters/preview`、执行接口 `POST /diagnostics/quorum/voters` 和只读核对 `GET /diagnostics/quorum/verify` 均需要 `cluster:quorum:add-voter` 权限，新库默认仅超级管理员拥有。已有库使用 `auth.reload-permission=true` 加载定义后，在角色管理的“集群 → 动态仲裁增加 Voter”分配。Kafka 连接查询仲裁需要集群级 `DESCRIBE` 权限，提交增加 Voter 需要集群级 `ALTER` 权限。
-- [仲裁服务](../../src/main/java/com/xuxd/kafka/console/service/impl/QuorumVoterServiceImpl.java)核对集群数据权限、连接 ID、Kafka 集群 ID、生效的 `kraft.version ≥ 1`、存在活跃 Leader、节点 ID 与目录 ID 未被现有 Voter 占用、主机端口不与现有 Voter 冲突，并检查 Observer 同步状态、Leader 监听器匹配和加入后偶数 Voter 提示。核对通过后生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案，保留 10 分钟；同一集群同时只处理一个变更请求。
-- 提交前须输入完整的 Kafka 集群 ID。服务层复核集群 ID、`kraft.version ≥ 1` 和当前仲裁状态后，调用 `Admin.addRaftVoter` 并通过 `AddRaftVoterOptions.setClusterId` 携带集群 ID。结果页分开展示 Kafka 答复与实际回读状态，逐项核对目标节点是否进入 Voter 列表、目录 ID 与监听地址是否一致，并在超时或未完全匹配时提供只读“再次核对”。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/QuorumVoterServiceTest.java)覆盖静态仲裁拦截、输入与地址冲突校验、方案绑定与单次消费、Kafka 权限与超时错误映射、旧快照拒绝及只读核对。
+- [仲裁服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/QuorumVoterServiceImpl.java)核对集群数据权限、连接 ID、Kafka 集群 ID、生效的 `kraft.version ≥ 1`、存在活跃 Leader、节点 ID 与目录 ID 未被现有 Voter 占用、主机端口不与现有 Voter 冲突，并检查 Observer 同步状态、Leader 监听器匹配和加入后偶数 Voter 提示。核对通过后生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案，保留 10 分钟；同一集群同时只处理一个变更请求。
+- 提交前须输入完整的 Kafka 集群 ID。服务层复核集群 ID、`kraft.version ≥ 1` 和当前仲裁状态后，调用 `Admin.addRaftVoter` 并通过 `AddRaftVoterOptions.setClusterId` 携带集群 ID。结果页分开展示 Kafka 答复与实际回读状态，逐项核对目标节点是否进入 Voter 列表、目录 ID 与监听地址是否一致，并在超时或未完全匹配时提供只读“再次核对”。[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/QuorumVoterServiceTest.java)覆盖静态仲裁拦截、输入与地址冲突校验、方案绑定与单次消费、Kafka 权限与超时错误映射、旧快照拒绝及只读核对。
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 动态仲裁（SASL/SCRAM + ACL、`kraft.version=1`）和静态仲裁（`kraft.version=0`）实例。验证新库与按上一批初始化的内存 H2：未登录返回 401，未授权账号、普通管理员与未分配新权限的存量角色返回 403，开启集群数据权限后跨集群操作返回 403。受限 Kafka 账号缺少 `DESCRIBE` 时核对被拒绝，仅有 `DESCRIBE` 时核对通过、提交返回缺少 `ALTER` 且回读未新增；静态仲裁核对直接提示需 `kraft.version ≥ 1`。
 - 在动态仲裁中，初始节点 1 为单 Voter，节点 2、3 以 `--no-initial-controllers` 格式化并作为 Observer 追平。先通过 HTTP 接口完成节点 2 的核对、错误确认与跨账号方案拦截、正式加入、重复提交与重复核对拦截及只读核对；再通过浏览器验证只读角色隐藏入口、静态仲裁提示、表单校验、Observer 快速填入、返回修改、取消，以及将节点 3 实际加入仲裁。结果页确认三项一致并刷新仲裁表格，Kafka 自带 `MetadataQuorumCommand` 独立回读确认节点 1、2、3 均为活跃 Voter 且目录 ID 与监听地址完全匹配。浏览器在 320、768 和 1320 像素宽度核对表格与弹窗布局，调优列宽后目录 ID 与监听地址单行清晰展示。
 
 ### 阶段 5 第十九批 · 动态仲裁移除 Voter
 
-- 在“集群 → KRaft 元数据仲裁”中，具有移除权限的账号可看到“操作”列并在 Voter 行点击“移除”，打开[移除 Voter 弹窗](../../ui/src/views/cluster/RemoveRaftVoter.vue)。仅剩 1 个 Voter 时禁用按钮；Observer 行显示“—”。弹窗打开后先向后端实时核对目标节点、目录 ID 与仲裁状态。
+- 在“集群 → KRaft 元数据仲裁”中，具有移除权限的账号可看到“操作”列并在 Voter 行点击“移除”，打开[移除 Voter 弹窗](../../../ui/src/views/cluster/RemoveRaftVoter.vue)。仅剩 1 个 Voter 时禁用按钮；Observer 行显示“—”。弹窗打开后先向后端实时核对目标节点、目录 ID 与仲裁状态。
 - 核对接口 `POST /diagnostics/quorum/voters/remove/preview` 与执行接口 `POST /diagnostics/quorum/voters/remove` 需要独立的 `cluster:quorum:remove-voter` 权限，与增加 Voter 的 `cluster:quorum:add-voter` 分离；只读核对 `GET /diagnostics/quorum/verify` 接受上述任一权限。新库默认仅超级管理员拥有移除权限。已有库使用 `auth.reload-permission=true` 加载定义后，在角色管理的“集群 → 动态仲裁移除 Voter”分配。Kafka 连接查询仲裁需要集群级 `DESCRIBE` 权限，执行移除需要集群级 `ALTER` 权限。
-- [仲裁服务](../../src/main/java/com/xuxd/kafka/console/service/impl/QuorumVoterServiceImpl.java)核对集群数据权限、连接 ID、Kafka 集群 ID、生效的 `kraft.version ≥ 1`、存在活跃 Leader、目标节点在当前 Voter 列表且目录 ID 一致，并拦截移除最后一个 Voter。核对结果展示 Voter 数量与容错能力变化，按实际状态提示移除当前 Leader 引发辞职与重选、剩余单点或偶数 Voter 风险、保留 Voter 未追平导致多数派提交超时风险，以及开启 `controller.quorum.auto.join.enable=true` 时须先停机再移除的注意事项；移除 Voter 不自动注销 Controller。
-- 核对通过后生成与操作账号、连接 ID 和目标目录 ID 绑定的一次性方案（保留 10 分钟，并与增加 Voter 共用集群级变更互斥）。确认页要求输入完整的目标目录 ID。提交前复核集群 ID、`kraft.version ≥ 1` 与当前 Voter 集合，通过 `Admin.removeRaftVoter` 携带 `RemoveRaftVoterOptions.setClusterId` 提交。结果页分开展示 Kafka 答复与实际回读结果，标出是否移出 Voter 以及运行中节点是否已降级为 Observer；若遇超时或 Leader 切换导致回读延迟，可通过“再次核对”只读复核。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/QuorumVoterServiceTest.java)覆盖容错与 Leader/未追平提示、静态仲裁与末节点拦截、目录 ID 确认绑定、权限与超时错误脱敏、Leader 切换回读失败及旧快照拒绝。
+- [仲裁服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/QuorumVoterServiceImpl.java)核对集群数据权限、连接 ID、Kafka 集群 ID、生效的 `kraft.version ≥ 1`、存在活跃 Leader、目标节点在当前 Voter 列表且目录 ID 一致，并拦截移除最后一个 Voter。核对结果展示 Voter 数量与容错能力变化，按实际状态提示移除当前 Leader 引发辞职与重选、剩余单点或偶数 Voter 风险、保留 Voter 未追平导致多数派提交超时风险，以及开启 `controller.quorum.auto.join.enable=true` 时须先停机再移除的注意事项；移除 Voter 不自动注销 Controller。
+- 核对通过后生成与操作账号、连接 ID 和目标目录 ID 绑定的一次性方案（保留 10 分钟，并与增加 Voter 共用集群级变更互斥）。确认页要求输入完整的目标目录 ID。提交前复核集群 ID、`kraft.version ≥ 1` 与当前 Voter 集合，通过 `Admin.removeRaftVoter` 携带 `RemoveRaftVoterOptions.setClusterId` 提交。结果页分开展示 Kafka 答复与实际回读结果，标出是否移出 Voter 以及运行中节点是否已降级为 Observer；若遇超时或 Leader 切换导致回读延迟，可通过“再次核对”只读复核。[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/QuorumVoterServiceTest.java)覆盖容错与 Leader/未追平提示、静态仲裁与末节点拦截、目录 ID 确认绑定、权限与超时错误脱敏、Leader 切换回读失败及旧快照拒绝。
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 三 Voter 动态仲裁（`--initial-controllers`、SASL/SCRAM + ACL、`kraft.version=1`）和静态仲裁（`kraft.version=0`）实例。验证新库与按上一批初始化的内存 H2：未登录返回 401，普通管理员、未授权存量角色及仅有增加权限的角色均返回 403；仅授移除权限的角色可移除及只读核对，不能调用增加接口，开启集群数据权限后跨集群返回 403。受限 Kafka 账号缺少 `DESCRIBE` 拒绝核对，仅有 `DESCRIBE` 时核对通过、提交返回缺少 `ALTER` 且回读未移除；静态仲裁直接提示需 `kraft.version ≥ 1`。
 - 三节点动态仲裁初始 Leader 为节点 1。先经 HTTP 接口验证目录 ID 不符、误填集群 ID、跨账号消费方案被拦截，随后移除节点 2（`3 → 2`、容错 `1 → 0`），回读确认节点 2 移出 Voter 并降级为 Observer，重复提交和再次核对同一节点均被拒绝。再经浏览器验证只读账号隐藏“操作”列、点击 Leader 节点 1 时展示“当前 Leader”标记与辞职/单点风险提示并取消，随后移除节点 3（`2 → 1`），结果页确认“Voter 已移除”及“已降级为 Observer”，关闭后表格更新为 1 Voter + 2 Observer 且节点 1 的“移除”按钮自动禁用；直接调用接口尝试核对移除最后 1 个 Voter 被后端拦截。Kafka `MetadataQuorumCommand` 独立回读确认仅剩节点 1 为 Voter、节点 2 和 3 均为 Observer。浏览器在 320、768 和 1320 像素宽度验证了弹窗与表格布局。
 
 ### 阶段 5 第二十批 · 退役 Broker 注销
 
-- “集群 → [Broker 节点](../../ui/src/views/cluster/Cluster.vue)”调用 `GET /cluster?includeFenced=true` 展示在线与已隔离（离线）Broker 的状态标签，并提供手动刷新；默认不带参数的 `GET /cluster` 仍仅返回在线 Broker，保持副本重分配与变更副本页面的兼容性。已隔离 Broker 行禁用“磁盘与副本”和“日志配置”，并向具备注销权限的账号显示行内“注销”按钮；标题栏同时提供“注销退役 Broker”入口，支持从已隔离列表快速选择或手动输入 Broker ID（兼容不支持 `DescribeCluster` v2 的旧版集群）。
+- “集群 → [Broker 节点](../../../ui/src/views/cluster/Cluster.vue)”调用 `GET /cluster?includeFenced=true` 展示在线与已隔离（离线）Broker 的状态标签，并提供手动刷新；默认不带参数的 `GET /cluster` 仍仅返回在线 Broker，保持副本重分配与变更副本页面的兼容性。已隔离 Broker 行禁用“磁盘与副本”和“日志配置”，并向具备注销权限的账号显示行内“注销”按钮；标题栏同时提供“注销退役 Broker”入口，支持从已隔离列表快速选择或手动输入 Broker ID（兼容不支持 `DescribeCluster` v2 的旧版集群）。
 - 核对接口 `POST /diagnostics/brokers/unregister/preview`、执行接口 `POST /diagnostics/brokers/unregister` 与只读核对 `GET /diagnostics/brokers/verify` 均需要独立的 `cluster:broker:unregister` 权限。新库默认仅超级管理员拥有。已有库使用 `auth.reload-permission=true` 加载定义后，在角色管理的“集群 → 注销退役 Broker”分配。Kafka 连接查询集群与副本核查需要对应的 `DESCRIBE` 权限，提交注销需要集群级 `ALTER` 权限。
-- [Broker 管理服务](../../src/main/java/com/xuxd/kafka/console/service/impl/BrokerAdminServiceImpl.java)在核对时检查集群数据权限、连接 ID、Kafka 集群 ID 与节点状态，拦截在线或未注册的 Broker；随后扫描全部可见 Topic（含内部 Topic）及进行中的副本重分配，统计受影响分区、ISR、ELR、单副本、仅存 ISR/ELR 候选和重分配任务，并结合仲裁信息提示混合节点不会自动移除 Voter 或注销 Controller。核对通过后生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案（保留 10 分钟，同集群变更互斥）。
-- [注销弹窗](../../ui/src/views/cluster/UnregisterBroker.vue)要求输入完整的 Kafka 集群 ID 确认；若目标 Broker 仍承载副本、处于 ELR/重分配中、部分 Topic 无法核查或集群不支持查询已隔离列表，须额外勾选风险确认后方可提交。提交前复核集群 ID、目标仍处于已隔离状态且风险未扩大，再调用 `Admin.unregisterBroker` 并回读注册列表；结果页分开展示 Kafka 答复与实际回读状态，遇超时或元数据同步延迟时可通过“再次核对”只读复核。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/BrokerAdminServiceTest.java)覆盖 Broker ID 0、在线与未注册拦截、ELR/单副本/仅存候选/隐藏重分配检测、部分与全部核查失败、旧版协议回退、重连与风险扩大拦截、权限与超时映射及 `ClusterConsole` 回退。
+- [Broker 管理服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/BrokerAdminServiceImpl.java)在核对时检查集群数据权限、连接 ID、Kafka 集群 ID 与节点状态，拦截在线或未注册的 Broker；随后扫描全部可见 Topic（含内部 Topic）及进行中的副本重分配，统计受影响分区、ISR、ELR、单副本、仅存 ISR/ELR 候选和重分配任务，并结合仲裁信息提示混合节点不会自动移除 Voter 或注销 Controller。核对通过后生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案（保留 10 分钟，同集群变更互斥）。
+- [注销弹窗](../../../ui/src/views/cluster/UnregisterBroker.vue)要求输入完整的 Kafka 集群 ID 确认；若目标 Broker 仍承载副本、处于 ELR/重分配中、部分 Topic 无法核查或集群不支持查询已隔离列表，须额外勾选风险确认后方可提交。提交前复核集群 ID、目标仍处于已隔离状态且风险未扩大，再调用 `Admin.unregisterBroker` 并回读注册列表；结果页分开展示 Kafka 答复与实际回读状态，遇超时或元数据同步延迟时可通过“再次核对”只读复核。[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/BrokerAdminServiceTest.java)覆盖 Broker ID 0、在线与未注册拦截、ELR/单副本/仅存候选/隐藏重分配检测、部分与全部核查失败、旧版协议回退、重连与风险扩大拦截、权限与超时映射及 `ClusterConsole` 回退。
 - 从 ZIP 内的 JAR 连接隔离的 Kafka 4.4.0 四节点集群（SASL/SCRAM + ACL、`eligible.leader.replicas.version=1`），停机节点 3（无副本）与节点 4（承载双副本 ELR Topic `b4-replicated` 和单副本 Topic `b4-single`）使其进入 `fenced`。分别验证全新内存 H2 库及按上一批初始化的存量 H2 库（启用集群数据权限与 `auth.reload-permission=true`）：未登录返回 401，普通管理员与未授权存量角色返回 403，加载权限并授权后跨集群请求返回 403；仅有 `DESCRIBE` 权限的受限 Kafka 账号核对通过、提交返回缺少 `ALTER` 且回读未注销。
 - 先经 HTTP 接口核实默认 `GET /cluster` 仅返回 2 台在线节点、`includeFenced=true` 返回 2 台在线与 2 台已隔离节点，拦截在线节点 1、未注册节点 99、误填集群 ID、跨账号消费方案与未勾选风险确认的节点 4 注销，并成功注销无副本节点 3，回读及重复提交拦截均符合预期。再经浏览器验证普通管理员隐藏注销入口且已隔离行禁用磁盘与日志按钮、超级管理员经标题栏弹窗验证在线节点拦截、返回修改与取消，随后从节点 4 行打开自动核对并展示 3 个受影响分区（含 `ELR`、`单副本`、`仅存候选`），核实未勾选风险确认或集群 ID 不符时提交禁用，勾选并确认后完成注销，结果页确认移除并自动更新 Broker 表格。Kafka `ClusterTool list-endpoints --include-fenced-brokers` 独立回读确认节点 3、4 均已注销，仅剩在线节点 1、2；`TopicCommand` 核实注销不会修改副本分配，也不会自动清理 ELR 候选记录。浏览器在 320、768 和 1320 像素宽度验证了弹窗与表格布局。
 
 ### 阶段 5 第二十一批 · Controller 注销
 
-- 在“集群 → KRaft 元数据仲裁”标题栏新增“注销 Controller”入口（仅对具备权限的账号展示），点击后打开[注销 Controller 弹窗](../../ui/src/views/cluster/UnregisterController.vue)并按需调用 `GET /diagnostics/controllers/registered` 读取 `metadata.version`、活跃 Leader 和已注册 Controller 列表。未达 `4.4-IV2`（级别 33）时给出明确提示并禁用核对；直连 Controller 端点可用时列出全部已注册 Controller（标注活跃 Leader、仲裁 Voter、Observer 或已移出仲裁，并禁用活跃 Leader 的选择按钮）；直连端点受限或不可达时允许手动输入目标 ID，提交时由 Broker 转发至活跃 Controller 执行。
+- 在“集群 → KRaft 元数据仲裁”标题栏新增“注销 Controller”入口（仅对具备权限的账号展示），点击后打开[注销 Controller 弹窗](../../../ui/src/views/cluster/UnregisterController.vue)并按需调用 `GET /diagnostics/controllers/registered` 读取 `metadata.version`、活跃 Leader 和已注册 Controller 列表。未达 `4.4-IV2`（级别 33）时给出明确提示并禁用核对；直连 Controller 端点可用时列出全部已注册 Controller（标注活跃 Leader、仲裁 Voter、Observer 或已移出仲裁，并禁用活跃 Leader 的选择按钮）；直连端点受限或不可达时允许手动输入目标 ID，提交时由 Broker 转发至活跃 Controller 执行。
 - 列表接口 `GET /diagnostics/controllers/registered`、核对接口 `POST /diagnostics/controllers/unregister/preview`、执行接口 `POST /diagnostics/controllers/unregister` 与只读核对 `GET /diagnostics/controllers/verify` 均需要独立的 `cluster:controller:unregister` 权限。新库默认仅超级管理员拥有。已有库使用 `auth.reload-permission=true` 加载定义后，在角色管理的“集群 → 注销 Controller”分配。Kafka 层读取仲裁需要集群级 `DESCRIBE` 权限，直连查询已注册 Controller 与执行 `unregisterController` 均需要集群级 `ALTER` 权限。
-- [Controller 管理服务](../../src/main/java/com/xuxd/kafka/console/service/impl/ControllerAdminServiceImpl.java)单独校验生效 `metadata.version ≥ 4.4-IV2`（级别 33）、仲裁存在活跃 Leader 且目标不是当前活跃 Controller；若集群连接配置了 `bootstrap.controllers` 或自动发现 Controller 端点，核对 Controller 集群 ID 与所选集群一致并确认目标在已注册列表中（直连遇权限或网络限制时降级提醒而不阻塞经 Broker 转发的注销）。同时结合仲裁状态和 Broker 列表检查目标是否仍在 Voter 中、最近是否有仲裁拉取活动（运行中的 Standby Controller 注销后会自动重新注册）以及是否为混合节点 Broker，并生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案（保留 10 分钟，同集群变更互斥）。
-- 确认页要求输入完整的 Kafka 集群 ID；当目标仍在仲裁 Voter 中、近期有拉取活动或未能直连确认注册列表时，须额外勾选风险确认方可提交。提交前复核集群 ID、`metadata.version ≥ 4.4-IV2`、目标未切换为活跃 Leader 且风险状态未变化，再通过 Broker Admin 调用 `Admin.unregisterController` 并回读已注册 Controller 列表与仲裁状态；结果页分开展示 Kafka 答复与实际回读状态，支持只读“再次核对”。[专项测试](../../src/test/java/com/xuxd/kafka/console/service/ControllerAdminServiceTest.java)覆盖 Controller ID 0、`4.4-IV1` 与缺失版本拦截、活跃 Leader 与未注册拦截、Controller 集群 ID 不匹配、Voter/活跃拉取/混合节点风险确认、直连受限降级、提交前切主与重新入组拦截及 Kafka 错误映射。
+- [Controller 管理服务](../../../src/main/java/com/xuxd/kafka/console/service/impl/ControllerAdminServiceImpl.java)单独校验生效 `metadata.version ≥ 4.4-IV2`（级别 33）、仲裁存在活跃 Leader 且目标不是当前活跃 Controller；若集群连接配置了 `bootstrap.controllers` 或自动发现 Controller 端点，核对 Controller 集群 ID 与所选集群一致并确认目标在已注册列表中（直连遇权限或网络限制时降级提醒而不阻塞经 Broker 转发的注销）。同时结合仲裁状态和 Broker 列表检查目标是否仍在 Voter 中、最近是否有仲裁拉取活动（运行中的 Standby Controller 注销后会自动重新注册）以及是否为混合节点 Broker，并生成与操作账号、连接 ID 和集群 ID 绑定的一次性方案（保留 10 分钟，同集群变更互斥）。
+- 确认页要求输入完整的 Kafka 集群 ID；当目标仍在仲裁 Voter 中、近期有拉取活动或未能直连确认注册列表时，须额外勾选风险确认方可提交。提交前复核集群 ID、`metadata.version ≥ 4.4-IV2`、目标未切换为活跃 Leader 且风险状态未变化，再通过 Broker Admin 调用 `Admin.unregisterController` 并回读已注册 Controller 列表与仲裁状态；结果页分开展示 Kafka 答复与实际回读状态，支持只读“再次核对”。[专项测试](../../../src/test/java/com/xuxd/kafka/console/service/ControllerAdminServiceTest.java)覆盖 Controller ID 0、`4.4-IV1` 与缺失版本拦截、活跃 Leader 与未注册拦截、Controller 集群 ID 不匹配、Voter/活跃拉取/混合节点风险确认、直连受限降级、提交前切主与重新入组拦截及 Kafka 错误映射。
 - 从 ZIP 内的 JAR 连接两套隔离的 Kafka 4.4.0 SASL/ACL 集群：三节点动态仲裁集群 A（`metadata.version=4.4-IV2`、`kraft.version=1`）和单节点集群 B（`metadata.version=4.4-IV1`）。先在全新内存 H2 库验证普通管理员返回 403 且页面隐藏入口；在浏览器以超级管理员账号验证集群 A 已注册 Controller 列表、拦截活跃 Leader 1、对已停机但仍在 Voter 中的 Controller 3 展示 Voter 风险提示与勾选确认门禁、返回修改及 320/768/1320 像素布局，提交注销后结果页回读确认移除且列表更新为 `1、2`；随后切换至集群 B（`4.4-IV1`）验证页面展示版本不足错误并禁用核对。Kafka `ClusterTool list-endpoints --bootstrap-controller` 独立确认 Controller 3 已移除。
 - 将节点 3、2 依次移出仲裁 Voter 并停机节点 2，再按上一批权限初始化存量 H2 库（启用集群数据权限与 `auth.reload-permission=true`）。HTTP 接口验证未登录返回 401，拥有 Broker 注销权限（70）但无 Controller 注销权限（71）的存量角色返回 403，加载并授权后跨集群返回 403；验证集群 B（`4.4-IV1`）拦截、指向集群 B 的 `bootstrap.controllers` 跨集群 ID 拦截、受限 Kafka `reader` 账号直连降级及经 Broker 转发注销返回缺少 `ALTER`；验证活跃 Leader 1、未注册 99、错误确认与跨账号消费拦截后，以无风险确认模式注销已移出仲裁且停机的 Controller 2，回读与只读 `verify` 均确认仅剩 Controller 1，重放方案与重复核对均被拦截。Kafka `ClusterTool` 独立回读确认仅剩 Controller 1 注册。
 

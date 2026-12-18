@@ -26,7 +26,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(value = UnAuthorizedException.class)
     @ResponseBody
     public Object unAuthorizedExceptionHandler(HttpServletRequest req, Exception ex) {
-        log.error("unAuthorized: {}", ex.getMessage());
+        log.warn("操作权限校验失败");
         return ResponseData.create().failed("无权限执行此操作");
     }
 
@@ -34,7 +34,9 @@ public class GlobalExceptionHandler {
     @ResponseBody
     public Object exceptionHandler(HttpServletRequest req, Exception ex) {
 
-        log.error("exception handle: ", ex);
+        // SQL、请求绑定和 Kafka 异常的消息及 cause 可能包含原始连接配置。
+        StackTraceElement[] stack = ex.getStackTrace();
+        log.error("操作异常，类型={}，位置={}", ex.getClass().getName(), stack.length == 0 ? "-" : stack[0]);
         return ResponseData.create().failed(INTERNAL_ERROR_MESSAGE);
     }
 }

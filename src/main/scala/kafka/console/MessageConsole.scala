@@ -198,7 +198,8 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
                 remaining = deadline - System.nanoTime()
             }
         }, e => {
-            log.error("searchBy offset error.", e)
+            log.error("searchBy offset failed: {}", e.getClass.getSimpleName)
+            throw e
         }, props)
         res
     }
@@ -267,8 +268,8 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
             val metadata = producer.send(record).get()
             (true, metadata.toString())
         }, e => {
-            log.error("send error.", e)
-            (false, e.getMessage)
+            log.error("sendSync failed: {}", e.getClass.getSimpleName)
+            (false, "消息发送失败，请检查集群连接、权限及分区配置")
         }).asInstanceOf[(Boolean, String)]
     }
 

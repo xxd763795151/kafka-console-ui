@@ -8,6 +8,7 @@ import com.xuxd.kafka.console.beans.enums.AlterType;
 import com.xuxd.kafka.console.config.KafkaConfig;
 import com.xuxd.kafka.console.service.ConfigService;
 import com.xuxd.kafka.console.utils.ConvertUtil;
+import java.util.HashMap;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,15 +27,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/config")
 public class ConfigController {
 
-    private final KafkaConfig config;
-
     private final Map<String, Object> configMap;
 
     private final ConfigService configService;
 
     public ConfigController(KafkaConfig config, ConfigService configService) {
-        this.config = config;
         this.configMap = ConvertUtil.toMap(config);
+        // 首页仅展示已配置的属性名，不能把默认集群的凭据发给浏览器。
+        if (config.getProperties() != null) {
+            Map<String, String> masked = new HashMap<>();
+            config.getProperties().stringPropertyNames().forEach(key -> masked.put(key, "******"));
+            this.configMap.put("properties", masked);
+        }
         this.configService = configService;
     }
 

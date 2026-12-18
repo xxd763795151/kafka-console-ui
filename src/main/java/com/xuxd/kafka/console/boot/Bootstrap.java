@@ -57,7 +57,7 @@ public class Bootstrap implements SmartInitializingSingleton {
         infoDO.setAddress(config.getBootstrapServer().trim());
         infoDO.setProperties(ConvertUtil.toJsonString(config.getProperties()));
         clusterInfoMapper.insert(infoDO);
-        log.info("Insert default config: {}", infoDO);
+        log.info("已添加默认集群，ID={}", infoDO.getId());
     }
 
     @Override public void afterSingletonsInstantiated() {

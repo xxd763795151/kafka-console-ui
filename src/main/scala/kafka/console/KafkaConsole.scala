@@ -141,7 +141,8 @@ object KafkaConsole {
     def getProps(): Properties = {
         val context = ContextConfigHolder.CONTEXT_CONFIG.get()
         val props = brokerProperties(context.getProperties())
-        props.putIfAbsent(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, context.getBootstrapServer())
+        // 连接记录的地址优先，附加属性不能将请求重定向到其他集群。
+        props.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, context.getBootstrapServer())
         props.putIfAbsent(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, context.getRequestTimeoutMs())
         props
     }
