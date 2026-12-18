@@ -44,7 +44,10 @@
           <div v-for="{ key, label, value } in configRows" :key="key" class="setting">
             <dt :title="key">{{ label }}</dt>
             <dd>
-              <span v-if="typeof value === 'boolean'" class="flag" :class="{ enabled: value }">
+              <span v-if="key === 'cacheConsumerConnection'" class="flag">
+                {{ value ? '配置已忽略（按次独占）' : '按次独占' }}
+              </span>
+              <span v-else-if="typeof value === 'boolean'" class="flag" :class="{ enabled: value }">
                 {{ value ? '已开启' : '已关闭' }}
               </span>
               <span v-else-if="value == null || value === ''" class="muted">未配置</span>

@@ -89,8 +89,7 @@
                   :max="100000"
                 />
                 <span
-                  >条
-                  注意：这里允许最多检索10万条，但是不建议将该值设置过大，这意味着一次查询要在内存里缓存这么多的数据，可能导致内存溢出；并且更大的消息量会导致更长的检索时间</span
+                  >条（默认扫描 5,000 条，最多扫描 100,000 条；单次最多返回 5,000 条，并受列表累计字节数和查询总耗时上限约束）</span
                 >
               </a-form-item>
             </a-col>
@@ -177,14 +176,32 @@
         </a-form>
       </div>
       <p style="margin-top: 1%">
-        <strong
-          >检索消息条数：{{ data.searchNum }}，实际返回条数：{{
-            data.realNum
-          }}，允许返回的最大条数：{{
-            data.maxNum
-          }}，如果当前时间段消息量太大，可以缩小查询时间范围或指定某一个分区进行查询</strong
-        >
+        <strong>
+          已扫描消息：{{ data.searchNum }} 条<template v-if="data.scanLimit">（扫描上限 {{ data.scanLimit }} 条）</template>，
+          本次返回：{{ data.realNum }} 条（返回上限 {{ data.maxNum }} 条）
+          <template v-if="!data.truncated">，如果当前时间段消息量太大，可以缩小查询时间范围或指定某一个分区进行查询</template>
+        </strong>
       </p>
+      <a-alert
+        v-if="data.truncated"
+        class="search-alert"
+        type="warning"
+        show-icon
+        message="查询已触发限制或部分失败，当前返回行数仅为已扫描到的部分命中，不代表时间范围内的全部命中数"
+      >
+        <template #description>
+          <div v-if="data.truncationMessage">{{ data.truncationMessage }}</div>
+          <div v-if="data.failedPartitions && data.failedPartitions.length > 0">
+            失败分区明细：
+            <span
+              v-for="(fp, idx) in data.failedPartitions"
+              :key="fp.partition"
+            >
+              分区 {{ fp.partition }}（{{ fp.reason }}）<template v-if="idx < data.failedPartitions.length - 1">；</template>
+            </span>
+          </div>
+        </template>
+      </a-alert>
       <MessageList :data="data.data"></MessageList>
     </a-spin>
   </div>
@@ -213,15 +230,37 @@ interface FormState {
   [key: string]: any;
 }
 
+interface FailedPartitionItem {
+  partition: number;
+  reason: string;
+}
+
 interface SearchData {
   realNum: number;
   maxNum: number;
   searchNum: number;
+  scanLimit?: number;
+  truncated?: boolean;
+  truncationReason?: string | null;
+  truncationReasons?: string[];
+  truncationMessage?: string | null;
+  failedPartitions?: FailedPartitionItem[];
   data?: any[];
   [key: string]: any;
 }
 
-const defaultData: SearchData = { realNum: 0, maxNum: 0, searchNum: 0 };
+const defaultData: SearchData = {
+  realNum: 0,
+  maxNum: 0,
+  searchNum: 0,
+  scanLimit: 0,
+  truncated: false,
+  truncationReason: null,
+  truncationReasons: [],
+  truncationMessage: null,
+  failedPartitions: [],
+  data: [],
+};
 
 export default defineComponent({
   name: "SearchByTime",
@@ -272,9 +311,14 @@ export default defineComponent({
         data: data,
       }).then((res: any) => {
         if (res.code == 0) {
-          message.success(res.msg);
           state.data = res.data;
+          if (res.data?.truncated) {
+            message.warning("本次查询未查全，已返回部分结果");
+          } else {
+            message.success(res.msg);
+          }
         } else {
+          state.data = { ...defaultData, data: [] };
           notification.error({
             message: "error",
             description: res.msg,
@@ -439,5 +483,9 @@ export default defineComponent({
   height: 1px;
   border: none;
   border-top: 1px dashed var(--console-border);
+}
+.search-alert {
+  margin-bottom: 12px;
+  text-align: left;
 }
 </style>

@@ -13,6 +13,7 @@ import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.ConsumerService;
 import com.xuxd.kafka.console.service.MessageService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.ConsumerConsole;
 import kafka.console.MessageConsole;
 import kafka.console.TopicConsole;
@@ -79,15 +80,26 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
 
     @Override
     public ResponseData searchByTime(QueryMessage queryMessage) {
-        int maxNums = queryMessage.getFilterNumber() <= 0 ? 5000 : queryMessage.getFilterNumber();
+        ContextConfig context = ContextConfigHolder.CONTEXT_CONFIG.get();
+        int connectionTimeoutMs = context == null ? ContextConfig.DEFAULT_REQUEST_TIMEOUT_MS : context.getRequestTimeoutMs();
+        MessageSearchLimits limits = MessageSearchLimits.forRequest(queryMessage.getFilterNumber(), connectionTimeoutMs);
+        return searchByTime(queryMessage, limits);
+    }
+
+    ResponseData searchByTime(QueryMessage queryMessage, MessageSearchLimits limits) {
+        if (queryMessage.getStartTime() > queryMessage.getEndTime()) {
+            return ResponseData.create().failed("开始时间不能晚于结束时间");
+        }
 
         Object searchContent = null;
         String headerKey = null;
         String headerValue = null;
         MessageFilter filter = new MessageFilter();
-        switch (queryMessage.getFilter()) {
+        FilterType filterType = queryMessage.getFilter() == null ? FilterType.NONE : queryMessage.getFilter();
+        switch (filterType) {
             case BODY:
                 if (StringUtils.isBlank(queryMessage.getValue())) {
+                    filterType = FilterType.NONE;
                     queryMessage.setFilter(FilterType.NONE);
                 } else {
                     if (StringUtils.isBlank(queryMessage.getValueDeserializer())) {
@@ -118,6 +130,7 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
             case HEADER:
                 headerKey = queryMessage.getHeaderKey();
                 if (StringUtils.isBlank(headerKey)) {
+                    filterType = FilterType.NONE;
                     queryMessage.setFilter(FilterType.NONE);
                 } else {
                     if (StringUtils.isNotBlank(queryMessage.getHeaderValue())) {
@@ -129,7 +142,6 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
                 break;
         }
 
-        FilterType filterType = queryMessage.getFilter();
         Deserializer deserializer = deserializerDict.get(queryMessage.getValueDeserializer());
         filter.setFilterType(filterType);
         filter.setSearchContent(searchContent);
@@ -139,25 +151,47 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
 
         Set<TopicPartition> partitions = getPartitions(queryMessage);
         long startTime = System.currentTimeMillis();
-        Tuple2<List<ConsumerRecord<byte[], byte[]>>, Object> tuple2 = messageConsole.searchBy(partitions, queryMessage.getStartTime(), queryMessage.getEndTime(), maxNums, filter);
-        List<ConsumerRecord<byte[], byte[]>> records = tuple2._1();
-        log.info("search message by time, cost time: {}", (System.currentTimeMillis() - startTime));
-        List<ConsumerRecordVO> vos = records.stream().filter(record -> record.timestamp() <= queryMessage.getEndTime())
-                .map(ConsumerRecordVO::fromConsumerRecord).collect(Collectors.toList());
+        MessageSearchResult searchResult = messageConsole.searchBy(
+                partitions, queryMessage.getStartTime(), queryMessage.getEndTime(), limits, filter);
+        long costMs = System.currentTimeMillis() - startTime;
+        log.info("search message by time, scanned={}, returned={}, bytes={}, truncated={}, costMs={}",
+                searchResult.getSearchNum(), searchResult.getRecords().size(),
+                searchResult.getResultBytes(), searchResult.isTruncated(), costMs);
+        if (searchResult.isFailed()) {
+            String message = StringUtils.defaultIfBlank(searchResult.getErrorMessage(), "消息检索失败，请检查集群连接和权限");
+            return ResponseData.create().failed(message);
+        }
+
+        List<ConsumerRecordVO> vos = searchResult.getRecords();
         Map<String, Object> res = new HashMap<>();
-        vos = vos.subList(0, Math.min(maxNums, vos.size()));
-        res.put("maxNum", maxNums);
+        res.put("maxNum", limits.returnLimit());
         res.put("realNum", vos.size());
-        res.put("searchNum", tuple2._2());
+        res.put("searchNum", searchResult.getSearchNum());
+        res.put("scanLimit", limits.scanLimit());
+        res.put("maxBytes", limits.maxListBytes());
+        res.put("resultBytes", searchResult.getResultBytes());
+        res.put("timeoutMs", limits.timeoutMs());
+        res.put("costMs", costMs);
+        res.put("truncated", searchResult.isTruncated());
+        res.put("truncationReason", searchResult.primaryTruncationReason());
+        res.put("truncationReasons", new ArrayList<>(searchResult.getTruncationReasons()));
+        res.put("truncationMessage", searchResult.buildTruncationMessage(limits));
+        res.put("failedPartitions", searchResult.getFailedPartitions());
         res.put("data", vos);
         return ResponseData.create().data(res).success();
     }
 
     @Override
     public ResponseData searchByOffset(QueryMessage queryMessage) {
-        Map<TopicPartition, ConsumerRecord<byte[], byte[]>> recordMap = searchRecordByOffset(queryMessage);
-
-        return ResponseData.create().data(recordMap.values().stream().map(ConsumerRecordVO::fromConsumerRecord).collect(Collectors.toList())).success();
+        try {
+            Map<TopicPartition, ConsumerRecord<byte[], byte[]>> recordMap = searchRecordByOffset(queryMessage);
+            return ResponseData.create()
+                    .data(recordMap.values().stream().map(ConsumerRecordVO::fromConsumerRecord).collect(Collectors.toList()))
+                    .success();
+        } catch (RuntimeException ex) {
+            log.error("searchByOffset failed: {}", ex.getClass().getSimpleName());
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
+        }
     }
 
     @Override

@@ -18,7 +18,7 @@ kafka:
     cache-admin-connection: true
     # 缓存 producer的连接
     cache-producer-connection: false
-    # 缓存 consumer的连接
+    # 兼容保留配置项（已停用）：为避免并发串扰，Consumer 改为每次操作独占创建并在结束后关闭；设置为 true 时仅在启动时提示行为变化
     cache-consumer-connection: false
 
 spring:

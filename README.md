@@ -88,6 +88,8 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 
 跨集群转发单条消息时，控制台用源集群的连接读取消息，再用目标集群的认证及超时配置发送。启用登录认证后需要“消息转发”权限，启用集群数据权限后还需同时有权访问两个集群。“相同分区”选“是”时，目标 Topic 必须存在对应分区。选“否”时，由目标 Producer 选择分区。
 
+按时间检索消息时，管理台强制禁用自动提交（`enable.auto.commit=false`），并按单次扫描上限（默认 5,000 条、最高 100,000 条）、返回上限（最高 5,000 条）、列表摘要累计字节上限（1 MiB，Key 预览最多 256 字节并标明截断）以及共享查询总耗时上限（最高 15 秒，保留更短的 `request.timeout.ms`）执行保护。触及限制或部分分区失败时，页面会明确提示结果未查全及原因，不将返回行数视为全部命中数。
+
 ## 常用配置说明
 
 发行包配置文件位于 `config/application.yml`（源码路径为 `src/main/resources/application.yml`），修改配置后重启生效。使用 Docker 运行时，也可以通过 Spring Boot 环境变量覆盖（例如 `-e SERVER_SERVLET_CONTEXT_PATH=/kc`、`-e AUTH_ENABLE=true`）。
@@ -97,7 +99,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 | `server.servlet.context-path` | `/` | 应用上下文路径，支持自定义为单级或多级前缀（如 `/kc`、`/ops/kc`）。修改后需通过对应前缀访问（如 `http://127.0.0.1:7766/kc/`），根路径 `/` 不会自动跳转；同一份发行包无需重新构建前端即可直接生效。 |
 | `kafka.config.cache-admin-connection` | `true` | 是否缓存 Kafka `AdminClient` 连接。关闭时每次请求都会重新建连；开启可显著提升查询速度（尤其是开启 ACL/认证的集群）。 |
 | `kafka.config.cache-producer-connection` | `false` | 是否缓存 Kafka `Producer` 连接。频繁通过管理台发送、重发消息时可按需开启。 |
-| `kafka.config.cache-consumer-connection` | `false` | 是否缓存 Kafka `Consumer` 连接。频繁通过管理台检索消息时可按需开启。 |
+| `kafka.config.cache-consumer-connection` | `false` | 兼容保留配置项（已停用）。为避免并发检索串扰，Consumer 已改为每次操作独占创建并在结束后关闭；旧配置为 `true` 时仅在启动时输出行为变更警告，不再复用连接。 |
 | `auth.enable` | `false` | 是否开启登录认证与角色权限控制。设置为 `true` 后需先登录才能访问管理台，且导航栏会显示“用户”菜单（初始账号说明见下方[登录认证和权限](#登录认证和权限)）。 |
 | `auth.expire-hours` | `24` | 登录 Token 有效期（单位：小时），开启 `auth.enable` 后生效。 |
 | `auth.hide-cluster-property` | `true` | 是否隐藏集群属性信息。开启登录认证后，若当前用户没有“集群切换 → 编辑”权限，则无法查看集群的附加属性；对接开启 ACL 的集群时建议保持开启，避免暴露认证凭据。 |

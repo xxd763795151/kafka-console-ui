@@ -3,12 +3,14 @@ package kafka.console
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import com.xuxd.kafka.console.beans.ReplicaAssignment
 import org.apache.kafka.clients.admin._
+import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
 import org.apache.kafka.common.TopicPartition
 
+import java.time.Duration
 import java.util
 import java.util.concurrent.{ExecutionException, TimeUnit}
-import java.util.{Collections, List, Set}
+import java.util.{Collections, List, Properties, Set}
 import scala.collection.{Map, Seq}
 import scala.jdk.CollectionConverters.{CollectionHasAsScala, MapHasAsJava, MapHasAsScala, SeqHasAsJava, SetHasAsJava}
 
@@ -94,15 +96,21 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
      */
     def getTopicOffset(topic: String,
         partitions: List[TopicPartition]): (util.Map[TopicPartition, Long], util.Map[TopicPartition, Long]) = {
+        val props = new Properties()
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
+        val timeoutMs = Math.max(1L, ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs().toLong)
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
 
         withConsumerAndCatchError(consumer => {
-            val beginOffsets = consumer.beginningOffsets(partitions)
-            val endOffsets = consumer.endOffsets(partitions)
+            val beginTimeout = Duration.ofMillis(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())))
+            val beginOffsets = consumer.beginningOffsets(partitions, beginTimeout)
+            val endTimeout = Duration.ofMillis(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())))
+            val endOffsets = consumer.endOffsets(partitions, endTimeout)
             (beginOffsets, endOffsets)
         }, e => {
             log.error("getTopicOffset error, topic: " + topic, e)
             (Collections.emptyMap(), Collections.emptyMap())
-        }).asInstanceOf[(util.Map[TopicPartition, Long], util.Map[TopicPartition, Long])]
+        }, props).asInstanceOf[(util.Map[TopicPartition, Long], util.Map[TopicPartition, Long])]
     }
 
     /**

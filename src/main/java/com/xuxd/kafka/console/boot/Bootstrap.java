@@ -35,7 +35,15 @@ public class Bootstrap implements SmartInitializingSingleton {
     }
 
     private void initialize() {
+        warnDeprecatedConsumerCacheConfig();
         loadDefaultClusterConfig();
+    }
+
+    private void warnDeprecatedConsumerCacheConfig() {
+        if (config.isCacheConsumerConnection()) {
+            log.warn("配置项 kafka.config.cache-consumer-connection=true 已不再复用 Consumer 连接；"
+                    + "为避免并发查询串扰与线程安全问题，管理台现改为每次操作独占创建短生命周期 Consumer 并在结束后关闭。");
+        }
     }
 
     private void loadDefaultClusterConfig() {
