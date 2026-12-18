@@ -100,6 +100,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 | `kafka.config.cache-admin-connection` | `true` | 是否缓存 Kafka `AdminClient` 连接。关闭时每次请求都会重新建连；开启可显著提升查询速度（尤其是开启 ACL/认证的集群）。 |
 | `kafka.config.cache-producer-connection` | `false` | 是否缓存 Kafka `Producer` 连接。频繁通过管理台发送、重发消息时可按需开启。 |
 | `kafka.config.cache-consumer-connection` | `false` | 兼容保留配置项（已停用）。为避免并发检索串扰，Consumer 已改为每次操作独占创建并在结束后关闭；旧配置为 `true` 时仅在启动时输出行为变更警告，不再复用连接。 |
+| `kafka.config.consumer-confirm-threshold` | `50` | 消息详情点击“查询全部消费组”时，可见组数达到该值需二次确认。结果仅显示在当前 Topic 有提交记录的组，进度按消息所在分区判断。设为 `1` 可对所有非空查询弹窗。超过 1,000 组时请按消费组 ID 查询。 |
 | `auth.enable` | `false` | 是否开启登录认证与角色权限控制。设置为 `true` 后需先登录才能访问管理台，且导航栏会显示“用户”菜单（初始账号说明见下方[登录认证和权限](#登录认证和权限)）。 |
 | `auth.expire-hours` | `24` | 登录 Token 有效期（单位：小时），开启 `auth.enable` 后生效。 |
 | `auth.hide-cluster-property` | `true` | 是否隐藏集群属性信息。开启登录认证后，若当前用户没有“集群切换 → 编辑”权限，则无法查看集群的附加属性；对接开启 ACL 的集群时建议保持开启，避免暴露认证凭据。 |

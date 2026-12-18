@@ -25,6 +25,8 @@ public class QueryMessageDTO {
 
     private Long offset;
 
+    private boolean includeConsumers = true;
+
     private String keyDeserializer;
 
     private String valueDeserializer;
@@ -43,6 +45,7 @@ public class QueryMessageDTO {
         QueryMessage queryMessage = new QueryMessage();
         queryMessage.setTopic(topic);
         queryMessage.setPartition(partition);
+        queryMessage.setIncludeConsumers(includeConsumers);
         if (startTime != null) {
             queryMessage.setStartTime(startTime.getTime());
         }

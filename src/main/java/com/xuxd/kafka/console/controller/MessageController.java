@@ -8,6 +8,7 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.SendMessage;
 import com.xuxd.kafka.console.beans.dto.QueryMessageDTO;
 import com.xuxd.kafka.console.beans.dto.QuerySendStatisticsDTO;
+import com.xuxd.kafka.console.service.MessageConsumerService;
 import com.xuxd.kafka.console.service.MessageService;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -29,6 +30,9 @@ public class MessageController {
     @Autowired
     private MessageService messageService;
 
+    @Autowired
+    private MessageConsumerService messageConsumers;
+
     @Permission("message:search-time")
     @PostMapping("/search/time")
     public Object searchByTime(@RequestBody QueryMessageDTO dto) {
@@ -45,6 +49,12 @@ public class MessageController {
     @PostMapping("/search/detail")
     public Object searchDetail(@RequestBody QueryMessageDTO dto) {
         return messageService.searchDetail(dto.toQueryMessage());
+    }
+
+    @Permission("message:detail")
+    @PostMapping("/search/consumers")
+    public Object consumers(@RequestBody MessageConsumerService.Query query) {
+        return messageConsumers.query(query);
     }
 
     @GetMapping("/deserializer/list")

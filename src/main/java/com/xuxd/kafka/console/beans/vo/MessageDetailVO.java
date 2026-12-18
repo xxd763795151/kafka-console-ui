@@ -31,6 +31,8 @@ public class MessageDetailVO {
 
     private List<ConsumerVO> consumers;
 
+    private String consumerWarning;
+
     @Data
     public static class HeaderVO {
         String key;

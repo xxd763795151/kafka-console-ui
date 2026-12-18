@@ -11,10 +11,9 @@ import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
-import com.xuxd.kafka.console.service.ConsumerService;
+import com.xuxd.kafka.console.service.MessageConsumerService;
 import com.xuxd.kafka.console.service.MessageService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
-import kafka.console.ConsumerConsole;
 import kafka.console.MessageConsole;
 import kafka.console.TopicConsole;
 import lombok.extern.slf4j.Slf4j;
@@ -26,10 +25,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.*;
-import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationContext;
-import org.springframework.context.ApplicationContextAware;
 import org.springframework.stereotype.Service;
 import scala.Tuple2;
 
@@ -45,7 +41,7 @@ import java.util.stream.Collectors;
  **/
 @Slf4j
 @Service
-public class MessageServiceImpl implements MessageService, ApplicationContextAware {
+public class MessageServiceImpl implements MessageService {
 
     @Autowired
     private MessageConsole messageConsole;
@@ -54,15 +50,13 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
     private TopicConsole topicConsole;
 
     @Autowired
-    private ConsumerConsole consumerConsole;
+    private MessageConsumerService messageConsumers;
 
     @Autowired
     private ClusterInfoMapper clusterInfoMapper;
 
     @Autowired
     private ClusterRoleRelationService clusterRoles;
-
-    private ApplicationContext applicationContext;
 
     private Map<String, Deserializer> deserializerDict = new HashMap<>();
 
@@ -196,6 +190,7 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
 
     @Override
     public ResponseData searchDetail(QueryMessage queryMessage) {
+        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
         if (queryMessage.getPartition() == -1) {
             throw new IllegalArgumentException();
         }
@@ -234,21 +229,9 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
                 vo.getHeaders().add(headerVO);
             });
 
-            // 为了尽量保持代码好看，不直接注入另一个service层的实现类了
-            Set<String> groupIds = applicationContext.getBean(ConsumerService.class).getSubscribedGroups(record.topic()).getData();
-            Collection<ConsumerConsole.TopicPartitionConsumeInfo> consumerDetail = consumerConsole.getConsumerDetail(groupIds);
-
-            List<MessageDetailVO.ConsumerVO> consumerVOS = new LinkedList<>();
-            consumerDetail.forEach(consumerInfo -> {
-                if (consumerInfo.topicPartition().equals(new TopicPartition(record.topic(), record.partition()))) {
-                    MessageDetailVO.ConsumerVO consumerVO = new MessageDetailVO.ConsumerVO();
-                    consumerVO.setGroupId(consumerInfo.getGroupId());
-                    consumerVO.setStatus(consumerInfo.getConsumerOffset() <= record.offset() ? "unconsume" : "consumed");
-                    consumerVOS.add(consumerVO);
-                }
-            });
-
-            vo.setConsumers(consumerVOS);
+            if (queryMessage.isIncludeConsumers()) {
+                messageConsumers.populateLegacyConsumers(vo);
+            }
             return ResponseData.create().data(vo).success();
         }
         return ResponseData.create().failed("Not found message detail.");
@@ -410,8 +393,4 @@ public class MessageServiceImpl implements MessageService, ApplicationContextAwa
         return partitions;
     }
 
-    @Override
-    public void setApplicationContext(ApplicationContext context) throws BeansException {
-        this.applicationContext = context;
-    }
 }

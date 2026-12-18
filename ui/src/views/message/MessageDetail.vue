@@ -93,33 +93,31 @@
                 </a-select-option>
               </a-select>
               <span>选一个合适反序列化器，要不可能乱码了</span>
+              <a-button
+                v-if="typeof data.value === 'string' && valueDeserializer === 'String'"
+                type="link"
+                size="small"
+                @click="toggleFormat"
+              >{{ formatted == null ? "格式化 JSON" : "显示原文" }}</a-button>
             </p>
             <p>
               <label class="title">{{ dlq ? '原消息体' : '消息体' }}: </label>
               <a-textarea
                 type="textarea"
-                :value="data.value ?? (dlq ? 'null' : '')"
+                :value="formatted ?? data.value ?? (dlq ? 'null' : '')"
                 :rows="5"
                 :read-only="true"
               ></a-textarea>
             </p>
           </div>
         </div>
-        <div>
-          <h4>消费信息</h4>
-          <hr />
-          <a-table
-            :columns="columns"
-            :data-source="data.consumers"
-            bordered
-            row-key="groupId"
-          >
-            <template #status="text">
-              <span v-if="text == 'consumed'">已消费</span
-              ><span v-else style="color: var(--console-danger-inline)">未消费</span>
-            </template>
-          </a-table>
-        </div>
+        <MessageConsumerStatus
+          v-if="show && data.topic && data.partition != null && data.offset != null"
+          :key="JSON.stringify([data.topic, data.partition, data.offset])"
+          :topic="data.topic"
+          :partition="data.partition"
+          :offset="data.offset"
+        />
         <div>
           <h4>操作</h4>
           <hr />
@@ -155,24 +153,18 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, reactive, toRefs, watch } from "vue";
+import { computed, defineComponent, onUnmounted, reactive, toRefs, watch } from "vue";
+import store from "@/store";
+import { Cache } from "@/utils/constants";
+import { formatMessageJson } from "@/utils/format-message";
 import { ReloadOutlined, PlusOutlined } from "@ant-design/icons-vue";
 import request from "@/utils/request";
 import { KafkaMessageApi } from "@/utils/api";
 import notification from "ant-design-vue/lib/notification";
 import dayjs from "dayjs";
 import ForwardMessage from "@/views/message/ForwardMessage.vue";
+import MessageConsumerStatus from "@/views/message/MessageConsumerStatus.vue";
 import { message } from "ant-design-vue";
-
-interface RecordItem {
-  [key: string]: any;
-}
-
-interface ConsumerItem {
-  groupId: string;
-  status: string;
-  [key: string]: any;
-}
 
 interface DataItem {
   topic?: string;
@@ -183,27 +175,12 @@ interface DataItem {
   timestamp?: number;
   key?: string;
   value?: string;
-  consumers?: ConsumerItem[];
   [key: string]: any;
 }
 
-const columns = [
-  {
-    title: "消费组",
-    dataIndex: "groupId",
-    key: "groupId",
-  },
-  {
-    title: "消费情况",
-    dataIndex: "status",
-    key: "status",
-    customRender: ({ text }: { text: string }) => text,
-  },
-];
-
 export default defineComponent({
   name: "MessageDetail",
-  components: { ForwardMessage, ReloadOutlined, PlusOutlined },
+  components: { ForwardMessage, MessageConsumerStatus, ReloadOutlined, PlusOutlined },
   props: {
     record: {
       type: Object,
@@ -218,11 +195,11 @@ export default defineComponent({
     const state = reactive({
       show: props.visible,
       data: {} as DataItem,
+      formatted: undefined as string | undefined,
       loading: false,
       deserializerList: [] as string[],
       keyDeserializer: "String",
       valueDeserializer: "String",
-      consumerDetail: [] as any[],
       showForwardDialog: false,
     });
 
@@ -238,9 +215,13 @@ export default defineComponent({
       return { group, topic, partition, offset, deliveryCount: headers.get('__dlq.errors.delivery.count'),
         error: headers.get('__dlq.errors.message') };
     });
+    let detailRequest = 0;
     watch(
-      () => props.visible,
-      (v: boolean) => {
+      [() => props.visible, () => props.record],
+      ([v]) => {
+        detailRequest++;
+        state.data = {};
+        state.showForwardDialog = false;
         state.show = v;
         if (state.show) {
           getMessageDetail();
@@ -250,8 +231,11 @@ export default defineComponent({
     );
 
     const getMessageDetail = () => {
+      const current = ++detailRequest;
+      state.formatted = undefined;
       state.loading = true;
       const params = Object.assign({}, props.record, {
+        includeConsumers: false,
         keyDeserializer: state.keyDeserializer,
         valueDeserializer: state.valueDeserializer,
       });
@@ -260,7 +244,7 @@ export default defineComponent({
         method: KafkaMessageApi.searchDetail.method,
         data: params,
       }).then((res: any) => {
-        state.loading = false;
+        if (current !== detailRequest) return;
         if (res.code != 0) {
           notification.error({
             message: "error",
@@ -269,6 +253,10 @@ export default defineComponent({
         } else {
           state.data = res.data;
         }
+      }).catch(() => {
+        // HTTP errors are reported by the request interceptor.
+      }).finally(() => {
+        if (current === detailRequest) state.loading = false;
       });
     };
 
@@ -289,12 +277,34 @@ export default defineComponent({
     };
 
     const handleCancel = () => {
+      detailRequest++;
+      state.show = false;
+      state.showForwardDialog = false;
       state.data = {};
       emit("closeDetailDialog", { refresh: false });
     };
 
+    const clusterChanged = () => {
+      if (state.show) handleCancel();
+    };
+    watch(() => store.state.clusterInfo, clusterChanged);
+    const storageChanged = (event: StorageEvent) => {
+      if (event.key === Cache.clusterInfo || event.key === null) clusterChanged();
+    };
+    window.addEventListener("storage", storageChanged);
+    onUnmounted(() => window.removeEventListener("storage", storageChanged));
+
     const formatTime = (time: number) => {
       return time == -1 ? -1 : dayjs(time).format("YYYY-MM-DD HH:mm:ss:SSS");
+    };
+
+    const toggleFormat = () => {
+      if (state.formatted != null) {
+        state.formatted = undefined;
+      } else if (typeof state.data.value === "string") {
+        state.formatted = formatMessageJson(state.data.value);
+        if (state.formatted == null) message.info("消息体不是有效的 JSON，已保留原文");
+      }
     };
 
     const keyDeserializerChange = () => {
@@ -336,11 +346,11 @@ export default defineComponent({
     return {
       ...toRefs(state),
       dlq,
-      columns,
       getMessageDetail,
       getDeserializerList,
       handleCancel,
       formatTime,
+      toggleFormat,
       keyDeserializerChange,
       valueDeserializerChange,
       resend,

@@ -22,6 +22,8 @@ public class QueryMessage {
 
     private long offset;
 
+    private boolean includeConsumers = true;
+
     private String keyDeserializer;
 
     private String valueDeserializer;

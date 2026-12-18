@@ -20,6 +20,8 @@ kafka:
     cache-producer-connection: false
     # 兼容保留配置项（已停用）：为避免并发串扰，Consumer 改为每次操作独占创建并在结束后关闭；设置为 true 时仅在启动时提示行为变化
     cache-consumer-connection: false
+    # 在消息详情点击“查询全部消费组”时，可见组数达到该值需二次确认
+    consumer-confirm-threshold: 50
 
 spring:
   application:

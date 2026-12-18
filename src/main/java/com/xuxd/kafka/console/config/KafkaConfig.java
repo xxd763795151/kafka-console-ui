@@ -26,6 +26,19 @@ public class KafkaConfig {
 
     private boolean cacheConsumerConnection;
 
+    private int consumerConfirmThreshold = 50;
+
+    public int getConsumerConfirmThreshold() {
+        return consumerConfirmThreshold;
+    }
+
+    public void setConsumerConfirmThreshold(int consumerConfirmThreshold) {
+        if (consumerConfirmThreshold < 1) {
+            throw new IllegalArgumentException("consumer-confirm-threshold 必须为正数");
+        }
+        this.consumerConfirmThreshold = consumerConfirmThreshold;
+    }
+
     public String getBootstrapServer() {
         return bootstrapServer;
     }

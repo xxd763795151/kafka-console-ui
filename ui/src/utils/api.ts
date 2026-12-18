@@ -354,6 +354,10 @@ export const KafkaMessageApi: Record<string, ApiConfig> = {
     url: '/message/search/detail',
     method: 'post',
   },
+  consumerStatus: {
+    url: '/message/search/consumers',
+    method: 'post',
+  },
   deserializerList: {
     url: '/message/deserializer/list',
     method: 'get',
