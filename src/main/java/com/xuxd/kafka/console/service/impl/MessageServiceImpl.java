@@ -3,7 +3,6 @@ package com.xuxd.kafka.console.service.impl;
 import com.xuxd.kafka.console.beans.*;
 import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
 import com.xuxd.kafka.console.beans.dto.QuerySendStatisticsDTO;
-import com.xuxd.kafka.console.beans.enums.FilterType;
 import com.xuxd.kafka.console.beans.vo.ConsumerRecordVO;
 import com.xuxd.kafka.console.beans.vo.MessageDetailVO;
 import com.xuxd.kafka.console.beans.vo.QuerySendStatisticsVO;
@@ -31,6 +30,7 @@ import scala.Tuple2;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -58,12 +58,14 @@ public class MessageServiceImpl implements MessageService {
     @Autowired
     private ClusterRoleRelationService clusterRoles;
 
-    private Map<String, Deserializer> deserializerDict = new HashMap<>();
+    private final Map<String, Deserializer<?>> deserializerDict = new LinkedHashMap<>();
 
     {
+        deserializerDict.put("String", new StringDeserializer());
+        deserializerDict.put("Hex", (topic, data) -> data == null ? null : HexFormat.of().formatHex(data));
+        deserializerDict.put("Base64", (topic, data) -> data == null ? null : Base64.getEncoder().encodeToString(data));
         deserializerDict.put("ByteArray", new ByteArrayDeserializer());
         deserializerDict.put("Integer", new IntegerDeserializer());
-        deserializerDict.put("String", new StringDeserializer());
         deserializerDict.put("Float", new FloatDeserializer());
         deserializerDict.put("Double", new DoubleDeserializer());
         deserializerDict.put("Byte", new BytesDeserializer());
@@ -81,75 +83,50 @@ public class MessageServiceImpl implements MessageService {
     }
 
     ResponseData searchByTime(QueryMessage queryMessage, MessageSearchLimits limits) {
-        if (queryMessage.getStartTime() > queryMessage.getEndTime()) {
+        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
+        long start = System.nanoTime();
+        boolean latest = queryMessage.isLatest();
+        if (StringUtils.isBlank(queryMessage.getTopic())) {
+            return ResponseData.create().failed("请选择 Topic");
+        }
+        if (!latest && queryMessage.getStartTime() > queryMessage.getEndTime()) {
             return ResponseData.create().failed("开始时间不能晚于结束时间");
         }
-
-        Object searchContent = null;
-        String headerKey = null;
-        String headerValue = null;
-        MessageFilter filter = new MessageFilter();
-        FilterType filterType = queryMessage.getFilter() == null ? FilterType.NONE : queryMessage.getFilter();
-        switch (filterType) {
-            case BODY:
-                if (StringUtils.isBlank(queryMessage.getValue())) {
-                    filterType = FilterType.NONE;
-                    queryMessage.setFilter(FilterType.NONE);
-                } else {
-                    if (StringUtils.isBlank(queryMessage.getValueDeserializer())) {
-                        queryMessage.setValueDeserializer(defaultDeserializer);
-                    }
-                    switch (queryMessage.getValueDeserializer()) {
-                        case "String":
-                            searchContent = String.valueOf(queryMessage.getValue());
-                            filter.setContainsValue(true);
-                            break;
-                        case "Integer":
-                            searchContent = Integer.valueOf(queryMessage.getValue());
-                            break;
-                        case "Float":
-                            searchContent = Float.valueOf(queryMessage.getValue());
-                            break;
-                        case "Double":
-                            searchContent = Double.valueOf(queryMessage.getValue());
-                            break;
-                        case "Long":
-                            searchContent = Long.valueOf(queryMessage.getValue());
-                            break;
-                        default:
-                            throw new IllegalArgumentException("Message body type not support.");
-                    }
-                }
-                break;
-            case HEADER:
-                headerKey = queryMessage.getHeaderKey();
-                if (StringUtils.isBlank(headerKey)) {
-                    filterType = FilterType.NONE;
-                    queryMessage.setFilter(FilterType.NONE);
-                } else {
-                    if (StringUtils.isNotBlank(queryMessage.getHeaderValue())) {
-                        headerValue = String.valueOf(queryMessage.getHeaderValue());
-                    }
-                }
-                break;
-            default:
-                break;
+        int n = queryMessage.getLatestCount();
+        if (latest && (n < 1 || n > MessageSearchLimits.MAX_LATEST_COUNT)) {
+            return ResponseData.create().failed("每分区最近条数必须为 1 至 " + MessageSearchLimits.MAX_LATEST_COUNT);
+        }
+        MessageFilter filter;
+        try {
+            filter = MessageFilter.from(queryMessage, deserializerDict);
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed(ex.getMessage());
         }
 
-        Deserializer deserializer = deserializerDict.get(queryMessage.getValueDeserializer());
-        filter.setFilterType(filterType);
-        filter.setSearchContent(searchContent);
-        filter.setDeserializer(deserializer);
-        filter.setHeaderKey(headerKey);
-        filter.setHeaderValue(headerValue);
-
-        Set<TopicPartition> partitions = getPartitions(queryMessage);
-        long startTime = System.currentTimeMillis();
-        MessageSearchResult searchResult = messageConsole.searchBy(
-                partitions, queryMessage.getStartTime(), queryMessage.getEndTime(), limits, filter);
-        long costMs = System.currentTimeMillis() - startTime;
-        log.info("search message by time, scanned={}, returned={}, bytes={}, truncated={}, costMs={}",
-                searchResult.getSearchNum(), searchResult.getRecords().size(),
+        Set<TopicPartition> partitions = new LinkedHashSet<>();
+        if (latest && queryMessage.getPartitions() != null) {
+            for (Integer id : queryMessage.getPartitions()) {
+                if (id == null || id < 0) {
+                    return ResponseData.create().failed("分区编号无效");
+                }
+                partitions.add(new TopicPartition(queryMessage.getTopic(), id));
+            }
+            if (partitions.isEmpty()) {
+                return ResponseData.create().failed("请选择要查询的分区");
+            }
+        } else {
+            if (queryMessage.getPartition() < -1) {
+                return ResponseData.create().failed("分区编号无效");
+            }
+            // -1 在 Console 的查询截止时间内解析为目标 Topic 的全部分区。
+            partitions.add(new TopicPartition(queryMessage.getTopic(), queryMessage.getPartition()));
+        }
+        MessageSearchResult searchResult = latest
+                ? messageConsole.searchLatest(partitions, n, limits, filter)
+                : messageConsole.searchBy(partitions, queryMessage.getStartTime(), queryMessage.getEndTime(), limits, filter);
+        long costMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        log.info("search messages, latest={}, scanned={}, returned={}, bytes={}, truncated={}, costMs={}",
+                latest, searchResult.getSearchNum(), searchResult.getRecords().size(),
                 searchResult.getResultBytes(), searchResult.isTruncated(), costMs);
         if (searchResult.isFailed()) {
             String message = StringUtils.defaultIfBlank(searchResult.getErrorMessage(), "消息检索失败，请检查集群连接和权限");
@@ -171,12 +148,18 @@ public class MessageServiceImpl implements MessageService {
         res.put("truncationReasons", new ArrayList<>(searchResult.getTruncationReasons()));
         res.put("truncationMessage", searchResult.buildTruncationMessage(limits));
         res.put("failedPartitions", searchResult.getFailedPartitions());
+        res.put("regexSkipped", searchResult.getRegexSkipped());
+        if (latest) {
+            res.put("latestCount", n);
+            res.put("windows", searchResult.getWindows());
+        }
         res.put("data", vos);
         return ResponseData.create().data(res).success();
     }
 
     @Override
     public ResponseData searchByOffset(QueryMessage queryMessage) {
+        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
         try {
             Map<TopicPartition, ConsumerRecord<byte[], byte[]>> recordMap = searchRecordByOffset(queryMessage);
             return ResponseData.create()
@@ -222,10 +205,19 @@ public class MessageServiceImpl implements MessageService {
                 vo.setValue("ValueDeserializer Error: " + e.getMessage());
             }
 
+            vo.setTextEditable(record.value() != null
+                    && "String".equals(queryMessage.getKeyDeserializer())
+                    && "String".equals(queryMessage.getValueDeserializer())
+                    && matchesUtf8(record.key(), vo.getKey())
+                    && matchesUtf8(record.value(), vo.getValue()));
             record.headers().forEach(header -> {
                 MessageDetailVO.HeaderVO headerVO = new MessageDetailVO.HeaderVO();
                 headerVO.setKey(header.key());
                 headerVO.setValue(header.value() == null ? null : new String(header.value(), StandardCharsets.UTF_8));
+                if (!matchesUtf8(header.value(), headerVO.getValue())) {
+                    headerVO.setBase64(Base64.getEncoder().encodeToString(header.value()));
+                    vo.setTextEditable(false);
+                }
                 vo.getHeaders().add(headerVO);
             });
 
@@ -234,7 +226,12 @@ public class MessageServiceImpl implements MessageService {
             }
             return ResponseData.create().data(vo).success();
         }
-        return ResponseData.create().failed("Not found message detail.");
+        return ResponseData.create().failed("未找到指定分区和位点的消息");
+    }
+
+    private static boolean matchesUtf8(byte[] bytes, Object text) {
+        return bytes == null ? text == null
+                : text instanceof String value && Arrays.equals(bytes, value.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -244,36 +241,57 @@ public class MessageServiceImpl implements MessageService {
 
     @Override
     public ResponseData send(SendMessage message) {
-        messageConsole.send(message.getTopic(), message.getPartition(), message.getKey(), message.getBody(), message.getNum());
-        return ResponseData.create().success();
+        return sendWithHeader(message);
     }
 
     @Override
     public ResponseData sendWithHeader(SendMessage message) {
-        String[] headerKeys = message.getHeaders().stream().map(SendMessage.Header::getHeaderKey).toArray(String[]::new);
-        String[] headerValues = message.getHeaders().stream().map(SendMessage.Header::getHeaderValue).toArray(String[]::new);
-//        log.info("send with header:keys{},values{}",headerKeys, headerValues);
+        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
+        if (StringUtils.isBlank(message.getTopic()) || message.getPartition() < -1 || message.getNum() < 1) {
+            return ResponseData.create().failed("请检查 Topic、分区和消息数量");
+        }
+        if (message.isTombstone()) {
+            if (StringUtils.isBlank(message.getKey()) || message.getBody() != null) {
+                return ResponseData.create().failed("Tombstone 需要非空 Key，消息体必须为 null");
+            }
+        } else if (message.getBody() == null) {
+            return ResponseData.create().failed("消息体为 null 时请显式选择 Tombstone");
+        }
+        List<SendMessage.Header> headers = new ArrayList<>();
+        if (message.getHeaders() != null) {
+            for (var header : message.getHeaders()) {
+                if (header == null || (!header.isPreserveEmpty() && StringUtils.isEmpty(header.getHeaderKey())
+                        && StringUtils.isEmpty(header.getHeaderValue()))) {
+                    continue;
+                }
+                if (header.getHeaderKey() == null) {
+                    return ResponseData.create().failed("消息头名称不能为 null");
+                }
+                headers.add(header);
+            }
+        }
         Tuple2<Object, String> tuple2 = messageConsole.send(message.getTopic(),
                 message.getPartition(),
                 message.getKey(),
                 message.getBody(),
                 message.getNum(),
-                headerKeys,
-                headerValues,
+                headers.stream().map(SendMessage.Header::getHeaderKey).toArray(String[]::new),
+                headers.stream().map(SendMessage.Header::getHeaderValue).toArray(String[]::new),
                 message.isSync());
         return (boolean) tuple2._1 ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2);
     }
 
     @Override
     public ResponseData resend(SendMessage message) {
-        TopicPartition partition = new TopicPartition(message.getTopic(), message.getPartition());
-        Map<TopicPartition, Object> offsetTable = new HashMap<>(1, 1.0f);
-        offsetTable.put(partition, message.getOffset());
-        Map<TopicPartition, ConsumerRecord<byte[], byte[]>> recordMap = messageConsole.searchBy(offsetTable);
-        if (recordMap.isEmpty()) {
-            return ResponseData.create().failed("Get message failed.");
+        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
+        if (StringUtils.isBlank(message.getTopic()) || message.getPartition() < 0 || message.getOffset() < 0) {
+            return ResponseData.create().failed("请指定消息的 Topic、分区和位点");
         }
-        ConsumerRecord<byte[], byte[]> record = recordMap.get(partition);
+        TopicPartition partition = new TopicPartition(message.getTopic(), message.getPartition());
+        var record = messageConsole.searchBy(Map.of(partition, message.getOffset())).get(partition);
+        if (record == null || record.offset() != message.getOffset()) {
+            return ResponseData.create().failed("未找到原消息，已取消重发");
+        }
         ProducerRecord<byte[], byte[]> producerRecord = new ProducerRecord<>(record.topic(), record.partition(), record.key(), record.value(), record.headers());
         Tuple2<Object, String> tuple2 = messageConsole.sendSync(producerRecord);
         boolean success = (boolean) tuple2._1();

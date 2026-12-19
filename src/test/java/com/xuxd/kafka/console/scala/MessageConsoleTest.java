@@ -76,6 +76,118 @@ class MessageConsoleTest {
         ContextConfigHolder.CONTEXT_CONFIG.set(context);
     }
 
+    @Test
+    void recentWindowCountsVisibleRowsBeforeFilteringAndNeverIncludesConcurrentWrites() {
+        var p0 = new TopicPartition("orders", 0);
+        var p1 = new TopicPartition("orders", 1);
+        var empty = new TopicPartition("orders", 2);
+        stubOffsets(Map.of(p0, 10L, p1, 8L, empty, 4L), Map.of(p0, 1L, p1, 7L, empty, 4L));
+        byte[] key = "order-123".getBytes(StandardCharsets.UTF_8);
+        var first = record(p0, 7L, 400L, key, null);
+        var last = record(p0, 9L, 200L, null, key);
+        var appended = record(p0, 10L, 300L, key, key);
+        var older = record(p0, 5L, 600L, key, null);
+        var other = record(p1, 7L, 100L, key, null);
+        when(consumer.poll(any(Duration.class)))
+                .thenReturn(new ConsumerRecords<>(Map.of(p0, List.of(first, last, appended), p1, List.of(other)),
+                        Map.of(p0, new OffsetAndMetadata(11), p1, new OffsetAndMetadata(8))))
+                .thenReturn(new ConsumerRecords<>(Map.of(), Map.of(p0, new OffsetAndMetadata(7))))
+                .thenReturn(new ConsumerRecords<>(Map.of(p0, List.of(older, first, last)), Map.of(p0, new OffsetAndMetadata(10))))
+                .thenThrow(new AssertionError("must not look for a third match"));
+        var filter = new MessageFilter();
+        filter.setFilterType(FilterType.KEY);
+        filter.setSearchContent("123");
+        filter.setContainsValue(true);
+        filter.setDeserializer(new StringDeserializer());
+        var result = console.searchLatest(List.of(empty, p1, p0), 3, MessageSearchLimits.forRequest(100, 5000), filter);
+        assertFalse(result.isTruncated());
+        assertEquals(4, result.getSearchNum());
+        assertEquals(List.of("0:7", "0:5", "1:7"), result.getRecords().stream()
+                .map(row -> row.getPartition() + ":" + row.getOffset()).toList());
+        assertEquals(List.of(new MessageSearchResult.PartitionWindow(0, 3, "FILLED"),
+                new MessageSearchResult.PartitionWindow(1, 1, "EXHAUSTED"),
+                new MessageSearchResult.PartitionWindow(2, 0, "EXHAUSTED")), result.getWindows());
+        verify(consumer).seek(p0, 7L);
+        verify(consumer).seek(p0, 6L);
+        verify(consumer).seek(p0, 5L);
+        verify(consumer).seek(p1, 7L);
+        verify(consumer, never()).seek(eq(empty), anyLong());
+        verify(admin, times(2)).listOffsets(anyMap(), any(ListOffsetsOptions.class));
+    }
+
+    @Test
+    void recentWindowLimitsEmptySegmentsAndOffsetsEvenWhenThereAreNoRecordsToScan() {
+        var tp = new TopicPartition("orders", 0);
+        for (int n : List.of(1, 1000)) {
+            reset(consumer, admin);
+            stubOffsets(Map.of(tp, 20000L), Map.of(tp, 0L));
+            when(consumer.poll(any(Duration.class)))
+                    .thenReturn(new ConsumerRecords<>(Map.of(), Map.of(tp, new OffsetAndMetadata(20000L))));
+            var result = console.searchLatest(List.of(tp), n, MessageSearchLimits.forRequest(100, 5000), new MessageFilter());
+            assertEquals(0, result.getSearchNum());
+            assertEquals("LOOKBACK_LIMIT", result.getWindows().get(0).status());
+            assertEquals(Set.of(MessageSearchResult.REASON_LOOKBACK_LIMIT), result.getTruncationReasons());
+            int segments = Math.min(MessageSearchLimits.MAX_LOOKBACK_OFFSETS / n, MessageSearchLimits.MAX_LOOKBACK_SEGMENTS);
+            verify(consumer, times(segments)).poll(any(Duration.class));
+            verify(consumer).seek(tp, 20000L - (long) segments * n);
+        }
+    }
+
+    @Test
+    void recentWindowsShareScanReturnAndByteBudgetsAcrossPartitions() {
+        var a = new TopicPartition("orders", 0);
+        var b = new TopicPartition("orders", 1);
+        for (String limit : List.of("SCAN_LIMIT", "RETURN_LIMIT", "BYTE_LIMIT")) {
+            reset(consumer, admin);
+            stubOffsets(Map.of(a, 1L, b, 1L), Map.of(a, 0L, b, 0L));
+            when(consumer.poll(any(Duration.class))).thenReturn(new ConsumerRecords<>(Map.of(
+                    a, List.of(record(a, 0L, 1L, null, null)),
+                    b, List.of(record(b, 0L, 1L, null, null))), Map.of()));
+            var limits = new MessageSearchLimits(limit.equals("SCAN_LIMIT") ? 1 : 10,
+                    limit.equals("RETURN_LIMIT") ? 1 : 10, 5000, 256, limit.equals("BYTE_LIMIT") ? 70 : 1000);
+            var result = console.searchLatest(List.of(a, b), 1, limits, new MessageFilter());
+            assertEquals(Set.of(limit), result.getTruncationReasons());
+            assertEquals(1, result.getRecords().size());
+            assertEquals("FILLED", result.getWindows().get(0).status());
+            assertEquals("INCOMPLETE", result.getWindows().get(1).status());
+            verify(consumer).poll(any(Duration.class));
+        }
+    }
+
+    @Test
+    void recentWindowHonorsReadCommittedAndPartiallyFailedOffsetSnapshot() {
+        var good = new TopicPartition("orders", 0);
+        var bad = new TopicPartition("orders", 1);
+        ContextConfigHolder.CONTEXT_CONFIG.get().getProperties().setProperty("isolation.level", "read_committed");
+        var denied = new KafkaFutureImpl<ListOffsetsResult.ListOffsetsResultInfo>();
+        denied.completeExceptionally(new TopicAuthorizationException(Set.of("orders")));
+        var end = KafkaFuture.completedFuture(new ListOffsetsResult.ListOffsetsResultInfo(8, -1, Optional.empty()));
+        var start = KafkaFuture.completedFuture(new ListOffsetsResult.ListOffsetsResultInfo(0, -1, Optional.empty()));
+        when(admin.listOffsets(anyMap(), any(ListOffsetsOptions.class))).thenReturn(
+                new ListOffsetsResult(Map.of(good, end, bad, denied)), new ListOffsetsResult(Map.of(good, start)));
+        when(consumer.poll(any(Duration.class))).thenReturn(new ConsumerRecords<>(Map.of(
+                good, List.of(record(good, 7, 1, null, null))), Map.of()));
+        var result = console.searchLatest(List.of(good, bad), 1, MessageSearchLimits.forRequest(100, 5000), new MessageFilter());
+        assertEquals(1, result.getSearchNum());
+        assertEquals("Kafka 拒绝授权", result.getFailedPartitions().get(0).reason());
+        assertEquals(Set.of(MessageSearchResult.REASON_PARTIAL_PARTITION_FAILURE), result.getTruncationReasons());
+        verify(admin, times(2)).listOffsets(anyMap(), argThat(options ->
+                options.isolationLevel() == org.apache.kafka.common.IsolationLevel.READ_COMMITTED));
+    }
+
+    @Test
+    void latestBackfillRetainsScannedRowsWhenDeadlineExpires() {
+        var tp = new TopicPartition("orders", 0);
+        stubOffsets(Map.of(tp, 100L), Map.of(tp, 0L));
+        when(consumer.poll(any(Duration.class))).thenReturn(new ConsumerRecords<>(Map.of(
+                tp, List.of(record(tp, 99L, 5L, null, null))), Map.of()))
+                .thenThrow(new TimeoutException("expired"));
+        var result = console.searchLatest(List.of(tp), 3, MessageSearchLimits.forRequest(100, 5000), new MessageFilter());
+        assertEquals(Set.of(MessageSearchResult.REASON_TIMEOUT), result.getTruncationReasons());
+        assertEquals(1, result.getRecords().size());
+        assertEquals("INCOMPLETE", result.getWindows().get(0).status());
+    }
+
     @AfterEach
     void clearCluster() {
         ContextConfigHolder.CONTEXT_CONFIG.remove();

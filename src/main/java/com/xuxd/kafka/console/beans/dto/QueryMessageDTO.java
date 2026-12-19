@@ -1,8 +1,11 @@
 package com.xuxd.kafka.console.beans.dto;
 
 import com.xuxd.kafka.console.beans.QueryMessage;
+import com.xuxd.kafka.console.beans.MessageSearchLimits;
 import com.xuxd.kafka.console.beans.enums.FilterType;
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 
@@ -18,6 +21,14 @@ public class QueryMessageDTO {
     private String topic;
 
     private int partition;
+
+    private List<Integer> partitions;
+
+    private boolean latest;
+
+    private int latestCount = MessageSearchLimits.DEFAULT_LATEST_COUNT;
+
+    private boolean regex;
 
     private Date startTime;
 
@@ -45,6 +56,10 @@ public class QueryMessageDTO {
         QueryMessage queryMessage = new QueryMessage();
         queryMessage.setTopic(topic);
         queryMessage.setPartition(partition);
+        queryMessage.setPartitions(partitions);
+        queryMessage.setLatest(latest);
+        queryMessage.setLatestCount(latestCount);
+        queryMessage.setRegex(regex);
         queryMessage.setIncludeConsumers(includeConsumers);
         if (startTime != null) {
             queryMessage.setStartTime(startTime.getTime());
@@ -61,11 +76,13 @@ public class QueryMessageDTO {
         queryMessage.setValueDeserializer(valueDeserializer);
 
         if (StringUtils.isNotBlank(filter)) {
-            queryMessage.setFilter(FilterType.valueOf(filter.toUpperCase()));
+            queryMessage.setFilter(FilterType.valueOf(filter.toUpperCase(Locale.ROOT)));
         } else {
             queryMessage.setFilter(FilterType.NONE);
         }
-        if (StringUtils.isNotBlank(value)) {
+        if (regex || queryMessage.getFilter() == FilterType.KEY) {
+            queryMessage.setValue(value);
+        } else if (StringUtils.isNotBlank(value)) {
             queryMessage.setValue(value.trim());
         }
         if (StringUtils.isNotBlank(headerKey)) {

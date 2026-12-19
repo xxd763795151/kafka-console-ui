@@ -1,491 +1,286 @@
 <template>
-  <div class="tab-content">
-    <a-spin :spinning="loading">
-      <div id="search-time-form-advanced-search">
-        <a-form
-          ref="formRef"
-          class="ant-advanced-search-form"
-          :model="formState"
-          @finish="handleSearch"
-        >
-          <a-row :gutter="24">
-            <a-col :span="9">
-              <a-form-item
-                label="topic"
-                name="topic"
-                :rules="[{ required: true, message: '请选择一个topic!' }]"
-              >
-                <a-select
-                  class="topic-select"
-                  @change="handleTopicChange"
-                  show-search
-                  :filter-option="true"
-                  option-filter-prop="label"
-                  v-model:value="formState.topic"
-                  placeholder="请选择一个topic"
-                >
-                  <a-select-option v-for="v in topicList" :key="v" :value="v" :label="String(v)">
-                    {{ v }}
-                  </a-select-option>
-                </a-select>
-              </a-form-item>
-            </a-col>
-            <a-col :span="5">
-              <a-form-item label="分区">
-                <a-select
-                  class="type-select"
-                  show-search
-                  :filter-option="true"
-                  option-filter-prop="label"
-                  v-model:value="selectPartition"
-                  placeholder="请选择一个分区"
-                >
-                  <a-select-option
-                    v-for="v in partitions"
-                    :key="v"
-                    :value="v"
-                    :label="v == -1 ? '全部' : String(v)"
-                  >
-                    <span v-if="v == -1">全部</span> <span v-else>{{ v }}</span>
-                  </a-select-option>
-                </a-select>
-              </a-form-item>
-            </a-col>
-            <a-col :span="8">
-              <a-form-item
-                label="时间"
-                name="time"
-                :rules="rangeConfig.rules"
-              >
-                <a-range-picker
-                  v-model:value="formState.time"
-                  show-time
-                  format="YYYY-MM-DD HH:mm:ss"
-                />
-              </a-form-item>
-            </a-col>
-            <a-col :span="2" :style="{ textAlign: 'right' }">
-              <a-form-item>
-                <a-button type="primary" html-type="submit"> 搜索</a-button>
-              </a-form-item>
-            </a-col>
-          </a-row>
-          <hr class="hr" />
-          <a-row :gutter="24">
-            <a-col :span="24">
-              <a-form-item
-                label="最大检索数"
-                name="filterNumber"
-                :rules="[
-                  {
-                    required: true,
-                    message: '输入消息数!',
-                  },
-                ]"
-              >
-                <a-input-number
-                  v-model:value="formState.filterNumber"
-                  :min="1"
-                  :max="100000"
-                />
-                <span
-                  >条（默认扫描 5,000 条，最多扫描 100,000 条；单次最多返回 5,000 条，并受列表累计字节数和查询总耗时上限约束）</span
-                >
-              </a-form-item>
-            </a-col>
-          </a-row>
-          <hr class="hr" />
-          <a-row :gutter="24">
-            <a-col :span="5">
-              <a-form-item
-                label="消息过滤"
-                name="filter"
-              >
-                <a-select
-                  class="filter-select"
-                  :filter-option="true"
-                  option-filter-prop="label"
-                  v-model:value="formState.filter"
-                  @change="onFilterChange"
-                >
-                  <a-select-option value="none" :label="String('不启用过滤')"> 不启用过滤 </a-select-option>
-                  <a-select-option value="body" :label="String('根据消息体过滤')">
-                    根据消息体过滤
-                  </a-select-option>
-                  <a-select-option value="header" :label="String('根据消息头过滤')">
-                    根据消息头过滤
-                  </a-select-option>
-                </a-select>
-              </a-form-item>
-            </a-col>
-            <div v-show="showBodyFilter">
-              <a-col :span="8">
-                <a-form-item label="消息内容" name="value">
-                  <a-input
-                    class="msg-body"
-                    v-model:value="formState.value"
-                    placeholder="请输入消息内容"
-                  />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="消息类型" name="valueDeserializer">
-                  <a-select
-                    v-model:value="formState.valueDeserializer"
-                    class="body-type"
-                    :filter-option="true"
-                    option-filter-prop="label"
-                  >
-                    <a-select-option
-                      v-for="v in deserializerList"
-                      :key="v"
-                      :value="v"
-                      :label="String(v)"
-                    >
-                      {{ v }}
-                    </a-select-option>
-                  </a-select>
-                  <span class="hint"
-                    >String类型模糊匹配，数字类型绝对匹配，其它不支持</span
-                  >
-                </a-form-item>
-              </a-col>
-            </div>
-            <div v-show="showHeaderFilter">
-              <a-col :span="5">
-                <a-form-item label="Key" name="headerKey">
-                  <a-input
-                    v-model:value="formState.headerKey"
-                    placeholder="消息头的key"
-                  />
-                </a-form-item>
-              </a-col>
-              <a-col :span="11">
-                <a-form-item label="Value" name="headerValue">
-                  <a-input
-                    v-model:value="formState.headerValue"
-                    placeholder="消息头对应key的value"
-                  />
-                  <span class="hint"
-                    >消息头的value不是字符串类型，就不要输入value用来过滤了，可以只输入消息头的key，过滤存在该key的消息</span
-                  >
-                </a-form-item>
-              </a-col>
-            </div>
-          </a-row>
-        </a-form>
-      </div>
-      <p style="margin-top: 1%">
-        <strong>
-          已扫描消息：{{ data.searchNum }} 条<template v-if="data.scanLimit">（扫描上限 {{ data.scanLimit }} 条）</template>，
-          本次返回：{{ data.realNum }} 条（返回上限 {{ data.maxNum }} 条）
-          <template v-if="!data.truncated">，如果当前时间段消息量太大，可以缩小查询时间范围或指定某一个分区进行查询</template>
-        </strong>
-      </p>
-      <a-alert
-        v-if="data.truncated"
-        class="search-alert"
-        type="warning"
-        show-icon
-        message="查询已触发限制或部分失败，当前返回行数仅为已扫描到的部分命中，不代表时间范围内的全部命中数"
-      >
-        <template #description>
-          <div v-if="data.truncationMessage">{{ data.truncationMessage }}</div>
-          <div v-if="data.failedPartitions && data.failedPartitions.length > 0">
-            失败分区明细：
-            <span
-              v-for="(fp, idx) in data.failedPartitions"
-              :key="fp.partition"
-            >
-              分区 {{ fp.partition }}（{{ fp.reason }}）<template v-if="idx < data.failedPartitions.length - 1">；</template>
-            </span>
-          </div>
-        </template>
-      </a-alert>
-      <MessageList :data="data.data"></MessageList>
-    </a-spin>
-  </div>
+  <a-form class="search-form" layout="vertical" :model="form" :disabled="loading" @finish="search">
+    <div class="criteria">
+      <a-form-item label="Topic" name="topic" :rules="[{ required: true, message: '请选择 Topic' }]">
+        <a-select v-model:value="form.topic" show-search option-filter-prop="label" placeholder="请选择 Topic"
+          :options="topicList.map(value => ({ value, label: String(value) }))" @change="changeTopic" />
+      </a-form-item>
+      <a-form-item label="分区">
+        <a-select v-if="form.latest" mode="multiple" :value="selected" :max-tag-count="2"
+          :options="partitionOptions" placeholder="请选择分区" @change="selectPartitions" />
+        <a-select v-else v-model:value="partition" show-search option-filter-prop="label" :options="partitionOptions" />
+      </a-form-item>
+      <a-form-item label="最大扫描条数" name="filterNumber" :rules="[{ required: true, message: '请输入扫描条数' }]">
+        <a-input-number v-model:value="form.filterNumber" :min="1" :max="100000" :precision="0" />
+      </a-form-item>
+      <a-form-item label="消息过滤">
+        <a-select v-model:value="form.filter" :options="filters" @change="clearFilter" />
+      </a-form-item>
+    </div>
+
+    <div class="range">
+      <a-radio-group v-model:value="form.latest" button-style="solid" @change="syncPartitions">
+        <a-radio-button :value="false">按时间</a-radio-button>
+        <a-radio-button :value="true">每分区最近 N 条</a-radio-button>
+      </a-radio-group>
+      <template v-if="form.latest">
+        <a-input-number v-model:value="form.latestCount" aria-label="每分区最近条数" :min="1" :max="1000" :precision="0" />
+        <span class="hint">每分区最多 1,000 条，先取最近的可见消息，再过滤。分区内按位点倒序，不跨分区按时间排序。</span>
+      </template>
+      <template v-else>
+        <a-range-picker v-model:value="form.time" show-time format="YYYY-MM-DD HH:mm:ss"
+          :placeholder="['开始时间', '结束时间']" />
+        <div class="shortcuts">
+          <a-button v-for="item in shortcuts" :key="item.label" type="link" size="small"
+            @click="setRange(item.minutes)">{{ item.label }}</a-button>
+        </div>
+      </template>
+    </div>
+
+    <div v-if="form.filter === 'body' || form.filter === 'key'" class="filter">
+      <a-select v-model:value="form.format" aria-label="过滤类型" :options="formats" @change="form.regex = false" />
+      <a-input v-model:value="form.value" :maxlength="form.regex ? 256 : undefined"
+        :placeholder="filterHint" :aria-label="form.filter === 'key' ? 'Key 过滤值' : '消息体过滤值'" />
+      <a-checkbox v-if="form.filter === 'body' && form.format === 'String'" v-model:checked="form.regex">
+        正则匹配
+      </a-checkbox>
+      <span v-if="form.regex" class="hint">RE2/J，最多 256 个字符，正文超过 64 KiB 会跳过并提示。</span>
+    </div>
+    <div v-else-if="form.filter === 'header'" class="filter">
+      <a-input v-model:value="form.headerKey" placeholder="消息头 Key" />
+      <a-input v-model:value="form.headerValue" placeholder="UTF-8 值，留空仅检查 Key 是否存在" />
+    </div>
+
+    <div class="submit">
+      <span class="hint">所有分区共享扫描上限，最多扫描 100,000 条，返回 5,000 条或 1 MiB 摘要，查询最长 15 秒。</span>
+      <a-button type="primary" html-type="submit" :loading="loading || resolving" :disabled="resolving">搜索</a-button>
+    </div>
+  </a-form>
+
+  <a-alert v-if="error" type="error" show-icon :message="error" />
+  <template v-if="result">
+    <div class="result">
+      <strong>已扫描 {{ result.searchNum }} 条（上限 {{ result.scanLimit }}），返回 {{ result.realNum }} 条</strong>
+      <span class="hint">{{ result.costMs }} ms</span>
+    </div>
+    <a-alert v-if="result.truncated" type="warning" show-icon message="本次查询不完整，返回条数不代表全部命中数">
+      <template #description>
+        <div>{{ result.truncationMessage }}</div>
+        <div v-if="result.failedPartitions?.length">
+          失败分区
+          <span v-for="fp in result.failedPartitions" :key="fp.partition"> {{ fp.partition }}（{{ fp.reason }}）</span>
+        </div>
+      </template>
+    </a-alert>
+    <details v-if="result.windows" class="windows">
+      <summary>每分区最近 {{ result.latestCount }} 条 · {{ windowSummary }}（过滤前）</summary>
+      <ul>
+        <li v-for="w in result.windows" :key="w.partition">
+          分区 {{ w.partition }} · {{ w.visible }} 条可见消息 · {{ windowLabels[w.status] }}
+        </li>
+      </ul>
+    </details>
+    <MessageList :data="result.data" :topic-list="topicList" />
+  </template>
 </template>
 
-<script lang="ts">
-import { defineComponent, reactive, toRefs, onMounted, ref } from "vue";
-import { message } from "ant-design-vue";
-import request from "@/utils/request";
-import { KafkaMessageApi, KafkaTopicApi } from "@/utils/api";
-import notification from "ant-design-vue/lib/notification";
-import MessageList from "@/views/message/MessageList.vue";
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from "vue";
 import dayjs, { type Dayjs } from "dayjs";
 import { useRoute } from "vue-router";
-import { isAuthorized } from "@/utils/auth";
+import { KafkaMessageApi } from "@/utils/api";
+import type { MessageSummary } from "@/utils/message-export";
+import MessageList from "./MessageList.vue";
+import { useMessageSearch } from "./useMessageSearch";
 
-interface FormState {
-  topic?: string;
-  time?: [Dayjs, Dayjs];
-  filterNumber?: number;
-  filter?: string;
-  value?: string;
-  valueDeserializer?: string;
-  headerKey?: string;
-  headerValue?: string;
-  [key: string]: any;
-}
+defineProps<{ topicList: string[] }>();
 
-interface FailedPartitionItem {
-  partition: number;
-  reason: string;
-}
-
-interface SearchData {
-  realNum: number;
-  maxNum: number;
-  searchNum: number;
-  scanLimit?: number;
-  truncated?: boolean;
-  truncationReason?: string | null;
-  truncationReasons?: string[];
-  truncationMessage?: string | null;
-  failedPartitions?: FailedPartitionItem[];
-  data?: any[];
-  [key: string]: any;
-}
-
-const defaultData: SearchData = {
-  realNum: 0,
-  maxNum: 0,
-  searchNum: 0,
-  scanLimit: 0,
-  truncated: false,
-  truncationReason: null,
-  truncationReasons: [],
-  truncationMessage: null,
-  failedPartitions: [],
-  data: [],
+const windowLabels = {
+  FILLED: "已取满", EXHAUSTED: "已读到分区起点", LOOKBACK_LIMIT: "达到回溯上限", INCOMPLETE: "查询中断",
 };
+interface SearchResult {
+  realNum: number;
+  searchNum: number;
+  costMs: number;
+  scanLimit: number;
+  truncated: boolean;
+  truncationMessage?: string;
+  failedPartitions: { partition: number; reason: string }[];
+  latestCount?: number;
+  windows?: { partition: number; visible: number; status: keyof typeof windowLabels }[];
+  data: MessageSummary[];
+}
 
-export default defineComponent({
-  name: "SearchByTime",
-  components: { MessageList },
-  props: {
-    topicList: {
-      type: Array,
-      default: () => [],
-    },
-  },
-  setup() {
-    const route = useRoute();
-    const formRef = ref();
-    const formState = reactive<FormState>({
-      topic: undefined,
-      time: undefined,
-      filterNumber: 5000,
-      filter: "none",
-      value: undefined,
-      valueDeserializer: "String",
-      headerKey: undefined,
-      headerValue: undefined,
-    });
+const route = useRoute();
+const filters = [
+  { value: "none", label: "不启用过滤" }, { value: "key", label: "根据 Key 过滤" },
+  { value: "body", label: "根据消息体过滤" }, { value: "header", label: "根据消息头过滤" },
+];
+const shortcuts = [
+  { label: "最近 5 分钟", minutes: 5 }, { label: "15 分钟", minutes: 15 },
+  { label: "1 小时", minutes: 60 }, { label: "6 小时", minutes: 360 }, { label: "今天", minutes: 0 },
+];
+const formats = ["String", "Integer", "Long", "Float", "Double"].map(value => ({ value }));
+const form = reactive({
+  topic: undefined as string | undefined,
+  time: undefined as [Dayjs, Dayjs] | undefined,
+  latest: false,
+  latestCount: 50,
+  filterNumber: 5000,
+  filter: "none",
+  format: "String",
+  value: "",
+  regex: false,
+  headerKey: "",
+  headerValue: "",
+});
+const partition = ref(-1);
+const selected = ref([-1]);
+const { result, error, loading, resolving, partitionOptions, loadPartitions, clearResult, runSearch } =
+  useMessageSearch<SearchResult>(KafkaMessageApi.searchByTime, () => {
+    form.topic = undefined;
+    partition.value = -1;
+    selected.value = [-1];
+  });
+const filterHint = computed(() => {
+  if (form.regex) {
+    return "输入正则表达式";
+  }
+  return (form.filter === "key" ? "Key" : "消息体") + (form.format === "String" ? "包含文本" : "精确数值");
+});
+const windowSummary = computed(() => {
+  const totals = new Map<string, number>();
+  for (const row of result.value?.windows ?? []) {
+    const label = windowLabels[row.status];
+    totals.set(label, (totals.get(label) ?? 0) + 1);
+  }
+  return Array.from(totals, ([label, count]) => count + " 个分区" + label).join("，");
+});
 
-    const state = reactive({
-      loading: false,
-      partitions: [] as number[],
-      selectPartition: undefined as number | undefined,
-      rangeConfig: {
-        rules: [{ type: "array" as const, required: true, message: "请选择时间!" }],
-      },
-      data: defaultData as SearchData,
-      deserializerList: [] as string[],
-      showBodyFilter: false,
-      showHeaderFilter: false,
-    });
+function setRange(minutes: number) {
+  const now = dayjs();
+  form.time = [minutes ? now.subtract(minutes, "minute") : now.startOf("day"), now];
+}
 
-    const handleSearch = async () => {
-      const data = Object.assign({}, formState, {
-        partition: state.selectPartition,
-      });
-      data.startTime = formState.time?.[0]?.valueOf();
-      data.endTime = formState.time?.[1]?.valueOf();
-      state.loading = true;
-      return request({
-        url: KafkaMessageApi.searchByTime.url,
-        method: KafkaMessageApi.searchByTime.method,
-        data: data,
-      }).then((res: any) => {
-        if (res.code == 0) {
-          state.data = res.data;
-          if (res.data?.truncated) {
-            message.warning("本次查询未查全，已返回部分结果");
-          } else {
-            message.success(res.msg);
-          }
-        } else {
-          state.data = { ...defaultData, data: [] };
-          notification.error({
-            message: "error",
-            description: res.msg,
-          });
-        }
-      }).finally(() => { state.loading = false; });
-    };
+function clearFilter() {
+  form.regex = false;
+  form.format = "String";
+  form.value = form.headerKey = form.headerValue = "";
+}
 
-    const getPartitionInfo = (topic: string) => {
-      if (!isAuthorized('topic:partition-detail')) {
-        state.partitions = [-1];
-        return;
-      }
-      state.loading = true;
-      return request({
-        url: KafkaTopicApi.getPartitionInfo.url + "?topic=" + topic,
-        method: KafkaTopicApi.getPartitionInfo.method,
-      }).then((res: any) => {
-        if (res.code != 0) {
-          notification.error({
-            message: "error",
-            description: res.msg,
-          });
-        } else {
-          state.partitions = res.data.map((v: any) => v.partition);
-          state.partitions.splice(0, 0, -1);
-        }
-      }).finally(() => { state.loading = false; });
-    };
+function syncPartitions() {
+  clearResult();
+  if (form.latest) {
+    selected.value = [partition.value];
+  } else {
+    partition.value = selected.value.length === 1 ? selected.value[0] : -1;
+  }
+}
 
-    const handleTopicChange = (topic: string) => {
-      state.selectPartition = -1;
-      getPartitionInfo(topic);
-    };
+function selectPartitions(ids: number[]) {
+  selected.value = ids.at(-1) === -1 ? [-1] : ids.filter(id => id !== -1);
+}
 
-    const onFilterChange = (e: string) => {
-      switch (e) {
-        case "body":
-          state.showBodyFilter = true;
-          state.showHeaderFilter = false;
-          break;
-        case "header":
-          state.showHeaderFilter = true;
-          state.showBodyFilter = false;
-          break;
-        default:
-          state.showBodyFilter = false;
-          state.showHeaderFilter = false;
-          break;
-      }
-    };
+function changeTopic(topic: string) {
+  partition.value = -1;
+  selected.value = [-1];
+  return loadPartitions(topic);
+}
 
-    const getDeserializerList = () => {
-      request({
-        url: KafkaMessageApi.deserializerList.url,
-        method: KafkaMessageApi.deserializerList.method,
-      }).then((res: any) => {
-        if (res.code != 0) {
-          notification.error({
-            message: "error",
-            description: res.msg,
-          });
-        } else {
-          state.deserializerList = res.data;
-        }
-      });
-    };
+function validate() {
+  if (form.latest && (!selected.value.length || !form.latestCount)) {
+    return "请选择分区并输入每分区最近条数";
+  }
+  if (!form.latest && (!form.time?.[0] || !form.time?.[1])) {
+    return "请选择查询时间范围";
+  }
+  if ((form.filter === "body" || form.filter === "key") &&
+      (!form.value || (!form.regex && form.filter === "body" && !form.value.trim()))) {
+    return form.regex ? "请输入正则表达式" : "请输入" + filterHint.value;
+  }
+  if (form.filter === "header" && !form.headerKey.trim()) {
+    return "请输入消息头 Key";
+  }
+  return "";
+}
 
-    onMounted(async () => {
-      getDeserializerList();
-      const { dlqTopic, shareGroup } = route.query;
-      if (typeof dlqTopic === 'string' && dlqTopic && typeof shareGroup === 'string' && shareGroup) {
-        const now = dayjs();
-        formState.topic = dlqTopic;
-        formState.time = [now.subtract(1, 'hour'), now];
-        formState.filter = 'header';
-        formState.headerKey = '__dlq.errors.group';
-        formState.headerValue = shareGroup;
-        onFilterChange('header');
-        state.selectPartition = -1;
-        await getPartitionInfo(dlqTopic);
-        await handleSearch();
-      }
-    });
+async function search() {
+  const problem = validate();
+  if (problem) {
+    clearResult();
+    error.value = problem;
+    return;
+  }
+  const { topic, latest, latestCount, filterNumber, filter, value, regex, headerKey, headerValue, format } = form;
+  await runSearch({
+    topic, latest, filterNumber, filter,
+    ...(latest ? { latestCount, partition: -1, partitions: selected.value.includes(-1) ? undefined : selected.value }
+      : { partition: partition.value, startTime: form.time[0].valueOf(), endTime: form.time[1].valueOf() }),
+    ...(filter === "body" && { value, valueDeserializer: format, regex }),
+    ...(filter === "key" && { value, keyDeserializer: format }),
+    ...(filter === "header" && { headerKey, headerValue }),
+  });
+}
 
-    return {
-      ...toRefs(state),
-      formRef,
-      formState,
-      handleSearch,
-      getPartitionInfo,
-      handleTopicChange,
-      onFilterChange,
-      getDeserializerList,
-    };
-  },
+onMounted(async () => {
+  const { dlqTopic, shareGroup } = route.query;
+  if (typeof dlqTopic === "string" && dlqTopic && typeof shareGroup === "string" && shareGroup) {
+    form.topic = dlqTopic;
+    setRange(60);
+    form.filter = "header";
+    form.headerKey = "__dlq.errors.group";
+    form.headerValue = shareGroup;
+    await changeTopic(dlqTopic);
+    if (form.topic === dlqTopic && form.headerValue === shareGroup) {
+      await search();
+    }
+  }
 });
 </script>
 
 <style scoped>
-.tab-content {
-  width: 100%;
-  height: 100%;
-}
-
-.ant-advanced-search-form {
-  padding: 24px;
+.search-form {
+  padding: 18px 20px;
+  margin-bottom: 16px;
   background: var(--console-bg-search);
-  border: 1px solid var(--console-border-control);
-  border-radius: 6px;
+  border: 1px solid var(--console-border);
+  border-radius: 8px;
 }
-
-.ant-advanced-search-form .ant-form-item {
+.criteria {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) 150px minmax(170px, 1fr);
+  gap: 14px;
+}
+.criteria .ant-form-item { min-width: 0; margin-bottom: 0; }
+.criteria .ant-input-number { width: 100%; }
+.range, .filter, .shortcuts, .submit, .result {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
-
-.ant-advanced-search-form .ant-form-item-control-wrapper {
-  flex: 1;
+.range, .filter, .submit, .windows { margin-top: 14px; }
+.range .ant-picker { flex: 0 1 380px; min-width: 0; }
+.shortcuts { gap: 2px; }
+.filter .ant-select { width: 125px; }
+.filter .ant-input { flex: 1 1 200px; min-width: 0; }
+.filter .ant-checkbox-wrapper { white-space: nowrap; }
+.submit {
+  padding-top: 14px;
+  border-top: 1px solid var(--console-border-divider);
+  justify-content: space-between;
 }
-
-#components-form-topic-advanced-search .ant-form {
-  max-width: none;
-  margin-bottom: 1%;
+.hint, .windows { font-size: 13px; color: var(--console-text-secondary); }
+.result { margin-bottom: 10px; }
+.windows summary { cursor: pointer; }
+.windows ul { max-height: 165px; overflow: auto; margin: 8px 0; }
+@media (max-width: 960px) {
+  .criteria { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-#search-time-form-advanced-search .search-result-list {
-  margin-top: 16px;
-  border: 1px dashed var(--console-border-dashed);
-  border-radius: 6px;
-  background-color: var(--console-bg-table-head-alt);
-  min-height: 200px;
-  text-align: center;
-  padding-top: 80px;
-}
-.topic-select {
-  width: 400px !important;
-}
-
-.filter-select {
-  width: 160px !important;
-}
-
-.body-type {
-  width: 120px;
-}
-
-.msg-body {
-  width: 400px;
-}
-
-.type-select {
-  width: 150px !important;
-}
-.hint {
-  font-size: smaller;
-  color: var(--console-success);
-}
-.ant-advanced-search-form {
-  padding-bottom: 0px;
-}
-.hr {
-  height: 1px;
-  border: none;
-  border-top: 1px dashed var(--console-border);
-}
-.search-alert {
-  margin-bottom: 12px;
-  text-align: left;
+@media (max-width: 560px) {
+  .search-form { padding: 14px; }
+  .criteria { grid-template-columns: minmax(0, 1fr); }
+  .submit .ant-btn, .filter .ant-select { width: 100%; }
+  .filter .ant-input { flex-basis: 100%; }
 }
 </style>

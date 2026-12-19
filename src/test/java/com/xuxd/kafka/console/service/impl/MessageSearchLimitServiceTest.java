@@ -6,9 +6,18 @@ import com.xuxd.kafka.console.beans.MessageSearchResult;
 import com.xuxd.kafka.console.beans.QueryMessage;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.enums.FilterType;
+import com.xuxd.kafka.console.beans.dto.QueryMessageDTO;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import com.xuxd.kafka.console.beans.vo.ConsumerRecordVO;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import kafka.console.MessageConsole;
 import kafka.console.TopicConsole;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +41,7 @@ import static org.mockito.Mockito.*;
 class MessageSearchLimitServiceTest {
 
     @Mock private MessageConsole messageConsole;
+    @Mock private ClusterRoleRelationService clusterRoles;
     @Mock private TopicConsole topicConsole;
     @InjectMocks private MessageServiceImpl service;
 
@@ -117,6 +127,138 @@ class MessageSearchLimitServiceTest {
         ResponseData errorResp = service.searchByTime(query(0, 1000L, 2000L, 100));
         assertEquals(ResponseData.FAILED_CODE, errorResp.getCode());
         assertEquals("Kafka 拒绝授权", errorResp.getMsg());
+    }
+
+    private MessageFilter capture(QueryMessage query) {
+        when(messageConsole.searchBy(anyCollection(), anyLong(), anyLong(), any(), any()))
+                .thenReturn(new MessageSearchResult());
+        assertEquals(0, service.searchByTime(query).getCode());
+        var captor = ArgumentCaptor.forClass(MessageFilter.class);
+        verify(messageConsole).searchBy(anyCollection(), anyLong(), anyLong(), any(), captor.capture());
+        return captor.getValue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Integer", "Long", "Float", "Double", "String"})
+    void keyUsesOnlyKeyDeserializerAndIgnoresNullOrWrongType(String format) {
+        var q = query(1, 0, 1, 100);
+        q.setFilter(FilterType.KEY);
+        q.setKeyDeserializer(format);
+        q.setValueDeserializer("ByteArray");
+        q.setValue("42");
+        var filter = capture(q);
+        var matching = switch (format) {
+            case "Integer" -> ByteBuffer.allocate(4).putInt(42).array();
+            case "Long" -> ByteBuffer.allocate(8).putLong(42).array();
+            case "Float" -> ByteBuffer.allocate(4).putFloat(42).array();
+            case "Double" -> ByteBuffer.allocate(8).putDouble(42).array();
+            default -> "a42b".getBytes(StandardCharsets.UTF_8);
+        };
+        var result = new MessageSearchResult();
+        assertTrue(filter.matches(new ConsumerRecord<>("orders", 1, 0, matching, null), result));
+        for (var key : new byte[][] {null, new byte[0], {1, 2}, new byte[matching.length]}) {
+            assertFalse(filter.matches(new ConsumerRecord<>("orders", 1, 1, key, matching), result));
+        }
+    }
+
+    @Test
+    void preservesDlqHeaderSpacesAndMatchesAnyOccurrence() {
+        var dto = new QueryMessageDTO();
+        dto.setTopic("orders");
+        dto.setFilter("header");
+        dto.setHeaderKey("__dlq.errors.group");
+        dto.setHeaderValue(" group ");
+        var filter = capture(dto.toQueryMessage());
+        var record = new ConsumerRecord<byte[], byte[]>("orders", 0, 0, null, null);
+        record.headers().add(dto.getHeaderKey(), null).add(dto.getHeaderKey(), "group".getBytes(StandardCharsets.UTF_8));
+        assertFalse(filter.matches(record, new MessageSearchResult()));
+        record.headers().add(dto.getHeaderKey(), dto.getHeaderValue().getBytes(StandardCharsets.UTF_8));
+        assertTrue(filter.matches(record, new MessageSearchResult()));
+    }
+
+    @Test
+    void regexPreservesSpacesUsesFindAndOnlySkipsOverlongBodies() {
+        var dto = new QueryMessageDTO();
+        dto.setTopic("orders");
+        dto.setRegex(true);
+        dto.setFilter("body");
+        dto.setValue(" 订单[0-9]+ ");
+        var filter = capture(dto.toQueryMessage());
+        var compiled = filter.getPattern();
+        var limits = MessageSearchLimits.forRequest(10, 5000);
+        var result = new MessageSearchResult();
+        for (String body : List.of("前 订单123 后", "订单123", " 订单12 " + "a".repeat(65536))) {
+            result.scan(new ConsumerRecord<>("orders", 1, 0, null, body.getBytes(StandardCharsets.UTF_8)),
+                    Long.MAX_VALUE, filter, limits);
+        }
+        assertSame(compiled, filter.getPattern());
+        assertEquals(3, result.getSearchNum());
+        assertEquals(1, result.getRecords().size());
+        assertEquals(1, result.getRegexSkipped());
+        assertEquals("REGEX_INPUT_LIMIT", result.primaryTruncationReason());
+        assertThat(result.buildTruncationMessage(limits)).contains("64 KiB", "未执行正则");
+    }
+
+    @Test
+    void nestedQuantifiersDoNotBacktrackOnLargeInput() {
+        var q = query(1, 0, 1, 100);
+        q.setFilter(FilterType.BODY);
+        q.setRegex(true);
+        q.setValue("^(a+)+$");
+        var filter = capture(q);
+        var body = "a".repeat(MessageSearchLimits.MAX_REGEX_INPUT_BYTES - 1) + "b";
+        assertTimeout(java.time.Duration.ofSeconds(2), () ->
+                assertFalse(filter.matches(new ConsumerRecord<>("orders", 1, 0, null,
+                        body.getBytes(StandardCharsets.UTF_8)), new MessageSearchResult())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "[", "(?=x)", "(a)\\1", "tooLong"})
+    void invalidRegexFailsBeforeAnyKafkaRequests(String pattern) {
+        var q = query(-1, 0, 1, 100);
+        q.setFilter(FilterType.BODY);
+        q.setRegex(true);
+        q.setValue("tooLong".equals(pattern) ? "a".repeat(257) : pattern);
+        assertThat(service.searchByTime(q).getMsg()).contains("正则");
+        verifyNoInteractions(messageConsole, topicConsole);
+    }
+
+    @Test
+    void rejectsInvalidWindowAndUnsupportedModeBeforeEnumeratingPartitions() {
+        var q = query(-1, 0, 1, 100);
+        q.setLatest(true);
+        for (int count : List.of(-1, 0, 1001)) {
+            q.setLatestCount(count);
+            assertEquals(ResponseData.FAILED_CODE, service.searchByTime(q).getCode());
+        }
+        q.setLatestCount(50);
+        q.setPartitions(List.of(-1, 2));
+        assertEquals(ResponseData.FAILED_CODE, service.searchByTime(q).getCode());
+        q.setPartitions(null);
+        q.setFilter(FilterType.KEY);
+        q.setValue("abc");
+        q.setRegex(true);
+        assertEquals(ResponseData.FAILED_CODE, service.searchByTime(q).getCode());
+        q.setFilter(FilterType.BODY);
+        q.setValueDeserializer("Integer");
+        assertEquals(ResponseData.FAILED_CODE, service.searchByTime(q).getCode());
+        q.setRegex(false);
+        assertEquals(ResponseData.FAILED_CODE, service.searchByTime(q).getCode());
+        verifyNoInteractions(messageConsole, topicConsole);
+    }
+
+    @Test
+    void defaultLatestCountAndSelectedPartitionsReachTheConsole() {
+        var dto = new QueryMessageDTO();
+        dto.setTopic("orders");
+        dto.setLatest(true);
+        dto.setPartitions(List.of(1, 2, 1));
+        when(messageConsole.searchLatest(anyCollection(), anyInt(), any(), any())).thenReturn(new MessageSearchResult());
+        var result = service.searchByTime(dto.toQueryMessage());
+        assertEquals(50, ((Map<?, ?>) result.getData()).get("latestCount"));
+        verify(messageConsole).searchLatest(eq(java.util.Set.of(new TopicPartition("orders", 1),
+                new TopicPartition("orders", 2))), eq(50), any(), any());
+        verify(clusterRoles).requireClusterAccess(1L);
     }
 
     private QueryMessage query(int partition, long start, long end, int filterNumber) {

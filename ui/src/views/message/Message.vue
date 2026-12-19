@@ -5,7 +5,7 @@
         <a-tab-pane
           v-if="isAuthorized('message:search-time')"
           key="1"
-          tab="根据时间查询消息"
+          tab="按时间或最近 N 条查询"
         >
           <SearchByTime :key="$route.fullPath" :topic-list="topicList"></SearchByTime>
         </a-tab-pane>
@@ -48,10 +48,6 @@ import SendMessage from "@/views/message/SendMessage.vue";
 import DeleteMessage from "./DeleteMessage.vue";
 import { isAuthorized, isUnauthorized } from "@/utils/auth";
 
-interface TopicItem {
-  [key: string]: any;
-}
-
 export default defineComponent({
   name: "Message",
   components: {
@@ -64,7 +60,7 @@ export default defineComponent({
   setup() {
     const state = reactive({
       loading: false,
-      topicList: [] as TopicItem[],
+      topicList: [] as string[],
     });
 
     const getTopicNameList = () => {

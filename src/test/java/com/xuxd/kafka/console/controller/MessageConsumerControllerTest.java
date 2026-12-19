@@ -1,6 +1,8 @@
 package com.xuxd.kafka.console.controller;
 
 import com.xuxd.kafka.console.beans.Credentials;
+import com.xuxd.kafka.console.beans.MessageSearchResult;
+import com.xuxd.kafka.console.beans.enums.FilterType;
 import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.filter.AuthFilter;
 import com.xuxd.kafka.console.filter.ContextSetFilter;
@@ -81,6 +83,28 @@ class MessageConsumerControllerTest {
         mvc.perform(request("consumers", ",\"all\":true")).andExpect(jsonPath("$.data.total").value(0));
     }
 
+    @Test void offsetSearchReturnsOnlySummaryFields() throws Exception {
+        var tp = new TopicPartition("orders", 0);
+        when(messages.searchBy(Map.of(tp, 1L))).thenReturn(Map.of(tp,
+                new ConsumerRecord<>("orders", 0, 1L, "key".getBytes(), "body".getBytes())));
+        mvc.perform(request("offset", "")).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data[0].keyPreview").value("key"))
+                .andExpect(jsonPath("$.data[0].key").doesNotExist())
+                .andExpect(jsonPath("$.data[0].value").doesNotExist())
+                .andExpect(jsonPath("$.data[0].headers").doesNotExist());
+    }
+
+    @Test void latestSearchUsesSelectedPartitionsAndDefaultWindow() throws Exception {
+        when(messages.searchLatest(anyCollection(), eq(50), any(), any())).thenReturn(new MessageSearchResult());
+        mvc.perform(request("time", ",\"latest\":true,\"partitions\":[2,0],\"filter\":\"KEY\","
+                        + "\"keyDeserializer\":\"String\",\"value\":\"order\""))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.latestCount").value(50));
+        verify(messages).searchLatest(argThat(partitions -> List.copyOf(partitions).equals(
+                        List.of(new TopicPartition("orders", 2), new TopicPartition("orders", 0)))),
+                eq(50), any(), argThat(filter -> filter.getFilterType() == FilterType.KEY));
+    }
+
     @Test void detailAndAllQueryModesCheckBothActionAndCurrentCluster() throws Exception {
         jdbc.update("update t_sys_user set role_ids='99' where username='reader'");
         assertDenied();
@@ -91,6 +115,9 @@ class MessageConsumerControllerTest {
     }
 
     private void assertDenied() throws Exception {
+        mvc.perform(request("time", "")).andExpect(status().isForbidden());
+        mvc.perform(request("time", ",\"latest\":true")).andExpect(status().isForbidden());
+        mvc.perform(request("offset", "")).andExpect(status().isForbidden());
         mvc.perform(request("detail", ",\"includeConsumers\":false")).andExpect(status().isForbidden());
         for (var fields : List.of(",\"groupId\":\"g\"", ",\"all\":true", ",\"all\":true,\"confirmationToken\":\"old\"")) {
             mvc.perform(request("consumers", fields)).andExpect(status().isForbidden());

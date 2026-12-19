@@ -3,6 +3,7 @@ package com.xuxd.kafka.console.beans.vo;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.Data;
+import org.apache.kafka.common.utils.Bytes;
 
 /**
  * kafka-console-ui.
@@ -29,6 +30,21 @@ public class MessageDetailVO {
 
     private Object value;
 
+    private boolean textEditable;
+
+    // 原字段保留反序列化类型，另给浏览器提供精确的 Long 和 Kafka Bytes 文本。
+    public String getKeyText() {
+        return displayText(key);
+    }
+
+    public String getValueText() {
+        return displayText(value);
+    }
+
+    private static String displayText(Object field) {
+        return field instanceof Long || field instanceof Bytes ? field.toString() : null;
+    }
+
     private List<ConsumerVO> consumers;
 
     private String consumerWarning;
@@ -38,6 +54,8 @@ public class MessageDetailVO {
         String key;
 
         String value;
+
+        String base64;
     }
 
     @Data

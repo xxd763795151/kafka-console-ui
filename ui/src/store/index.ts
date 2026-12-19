@@ -64,7 +64,8 @@ const store = createStore<RootState>({
     },
     [AUTH.SET_PERMISSIONS](state, permissions: string | string[]) {
       setPermissions(permissions);
-      state.auth.permissions = permissions;
+      // 本地缓存以逗号分隔，恢复后按完整权限名匹配，避免 message:send 命中 message:send-statistics。
+      state.auth.permissions = typeof permissions === 'string' ? permissions.split(',') : permissions;
     },
   },
   actions: {},

@@ -1,17 +1,13 @@
 package kafka.console
 
-import com.xuxd.kafka.console.beans.enums.FilterType
-import com.xuxd.kafka.console.beans.vo.ConsumerRecordVO
 import com.xuxd.kafka.console.beans.{MessageFilter, MessageSearchLimits, MessageSearchResult}
 import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
 import com.xuxd.kafka.console.utils.KafkaAdminResults
-import org.apache.commons.lang3.StringUtils
-import org.apache.kafka.clients.admin.{Admin, DeleteRecordsOptions, ListOffsetsOptions, OffsetSpec, RecordsToDelete}
-import org.apache.kafka.clients.consumer.{ConsumerConfig, ConsumerRecord}
+import org.apache.kafka.clients.admin.{Admin, DeleteRecordsOptions, DescribeTopicsOptions, ListOffsetsOptions, OffsetSpec, RecordsToDelete}
+import org.apache.kafka.clients.consumer.{ConsumerConfig, ConsumerRecord, KafkaConsumer}
 import org.apache.kafka.clients.producer.{ProducerRecord, RecordMetadata}
-import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.{IsolationLevel, TopicPartition}
 import org.apache.kafka.common.errors.{InterruptException, LeaderNotAvailableException, NotLeaderOrFollowerException, TimeoutException => KafkaTimeoutException, UnknownTopicOrPartitionException}
-import org.apache.kafka.common.header.Header
 import org.apache.kafka.common.header.internals.RecordHeader
 import org.apache.kafka.common.requests.ListOffsetsResponse
 
@@ -36,262 +32,207 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
 
     def searchBy(partitions: util.Collection[TopicPartition], startTime: Long, endTime: Long,
         limits: MessageSearchLimits, filter: MessageFilter): MessageSearchResult = {
+        search(partitions, startTime, endTime, 0, limits, filter)
+    }
+
+    def searchLatest(partitions: util.Collection[TopicPartition], count: Int,
+        limits: MessageSearchLimits, filter: MessageFilter): MessageSearchResult = {
+        require(count > 0 && count <= MessageSearchLimits.MAX_LATEST_COUNT)
+        search(partitions, 0L, Long.MaxValue, count, limits, filter)
+    }
+
+    private def search(partitions: util.Collection[TopicPartition], startTime: Long, endTime: Long,
+        count: Int, limits: MessageSearchLimits, filter: MessageFilter): MessageSearchResult = {
         val result = new MessageSearchResult()
         if (partitions == null || partitions.isEmpty) {
             return result
         }
 
-        val orderedPartitions = partitions.asScala.toSeq.sortBy(tp => (tp.topic(), tp.partition()))
-        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1L, limits.timeoutMs()))
-        val startOffTable = mutable.LinkedHashMap.empty[TopicPartition, Long]
-        val endOffTable = mutable.LinkedHashMap.empty[TopicPartition, Long]
-        val failedPartitions = mutable.LinkedHashMap.empty[TopicPartition, String]
-        var offsetPhaseFatalError: Option[String] = None
-
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.timeoutMs())
+        val windows = mutable.LinkedHashMap.empty[TopicPartition, PartitionWindow]
+        val failures = mutable.LinkedHashMap.empty[TopicPartition, String]
         withAdminClientAndCatchError(admin => {
-            val startResolved = resolveTimestampOffsets(admin, orderedPartitions, startTime, deadlineNanos, failedPartitions)
-            startOffTable ++= startResolved
-
-            val healthyForEnd = orderedPartitions.filter(startResolved.contains)
-            if (healthyForEnd.nonEmpty) {
-                val endResolved = resolveTimestampOffsets(admin, healthyForEnd, endTime, deadlineNanos, failedPartitions)
-                endOffTable ++= endResolved
+            val requested = partitions.asScala.toSeq
+            val ordered = if (requested.size == 1 && requested.head.partition() == -1) {
+                val topic = requested.head.topic()
+                val options = new DescribeTopicsOptions().timeoutMs(remainingMillis(deadline).toInt)
+                val description = admin.describeTopics(Collections.singleton(topic), options)
+                    .topicNameValues().get(topic).get(remainingNanos(deadline), TimeUnit.NANOSECONDS)
+                description.partitions().asScala.map(p => new TopicPartition(topic, p.partition())).toSeq.sortBy(_.partition())
+            } else {
+                requested.distinct.sortBy(tp => (tp.topic(), tp.partition()))
+            }
+            // 最近 N 条先固定末端。后续追加、补查时重新读到的较新消息均不进入窗口。
+            val (starts, ends) = if (count > 0) {
+                val high = resolveOffsets(admin, ordered, OffsetSpec.latest(), deadline, failures)
+                val low = resolveOffsets(admin, ordered.filter(high.contains), OffsetSpec.earliest(), deadline, failures)
+                (low, high)
+            } else {
+                val low = resolveOffsets(admin, ordered, OffsetSpec.forTimestamp(startTime), deadline, failures)
+                val high = resolveOffsets(admin, ordered.filter(low.contains), OffsetSpec.forTimestamp(endTime), deadline, failures)
+                (low, high)
+            }
+            ordered.foreach { tp =>
+                if (starts.contains(tp) && ends.contains(tp)) {
+                    windows.put(tp, new PartitionWindow(starts(tp), ends(tp), count))
+                }
             }
         }, e => {
-            log.error("searchBy time resolve offsets failed: {}", e.getClass.getSimpleName)
             if (isInterrupt(e)) {
                 Thread.currentThread().interrupt()
             }
-            offsetPhaseFatalError = Some(sanitizeError(e))
+            result.setFailed(true)
+            result.setErrorMessage(sanitizeError(e))
         })
 
-        if (offsetPhaseFatalError.isDefined) {
-            result.setFailed(true)
-            result.setErrorMessage(offsetPhaseFatalError.get)
+        if (result.isFailed) {
             return result
         }
-
-        if (failedPartitions.nonEmpty) {
-            failedPartitions.foreach { case (tp, reason) =>
-                result.getFailedPartitions.add(new MessageSearchResult.FailedPartition(tp.partition(), reason))
-            }
+        failures.foreach { case (tp, reason) =>
+            result.getFailedPartitions.add(new MessageSearchResult.FailedPartition(tp.partition(), reason))
         }
-
-        val healthyPartitions = orderedPartitions.filter(tp => startOffTable.contains(tp) && endOffTable.contains(tp))
-        if (healthyPartitions.isEmpty) {
+        if (windows.isEmpty) {
             result.setFailed(true)
-            val summary = failedPartitions.values.headOption.getOrElse("查询分区位点失败")
-            result.setErrorMessage(summary)
+            result.setErrorMessage(failures.values.headOption.getOrElse("查询分区位点失败"))
             return result
         }
-
-        if (failedPartitions.nonEmpty) {
+        if (failures.nonEmpty) {
             result.addTruncationReason(MessageSearchResult.REASON_PARTIAL_PARTITION_FAILURE)
         }
 
-        val activePartitions = healthyPartitions.filter(tp => startOffTable(tp) < endOffTable(tp))
-        if (activePartitions.isEmpty) {
-            return result
-        }
-
-        if (remainingNanos(deadlineNanos) <= 0L) {
+        val pending = mutable.LinkedHashMap.from(windows.filterNot(_._2.complete))
+        if (pending.nonEmpty && remainingNanos(deadline) <= 0) {
             result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
-            return result
+        } else if (pending.nonEmpty) {
+            val props = new Properties()
+            props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
+            props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, String.valueOf(Math.min(500, limits.scanLimit())))
+            props.put(ConsumerConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, String.valueOf(Math.max(1000L, remainingMillis(deadline))))
+            if (count > 0) {
+                props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "none")
+            }
+            val context = ContextConfigHolder.CONTEXT_CONFIG.get()
+            if (context == null || !context.getProperties.containsKey(ConsumerConfig.FETCH_MAX_BYTES_CONFIG)) {
+                props.put(ConsumerConfig.FETCH_MAX_BYTES_CONFIG, String.valueOf(DEFAULT_FETCH_MAX_BYTES))
+            }
+            withConsumerAndCatchError(
+                consumer => pollWindows(consumer, pending, endTime, deadline, limits, filter, result),
+                e => {
+                    if (isInterrupt(e)) {
+                        Thread.currentThread().interrupt()
+                    }
+                    result.setErrorMessage(sanitizeError(e))
+                    if (result.getSearchNum == 0 && failures.isEmpty) {
+                        result.setFailed(true)
+                    } else if (e.isInstanceOf[KafkaTimeoutException] || e.isInstanceOf[JavaTimeoutException]) {
+                        result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
+                    } else {
+                        result.addTruncationReason(MessageSearchResult.REASON_POLL_ERROR)
+                    }
+                }, props)
         }
 
-        val headerValueBytes = Option(filter).flatMap(f => Option(f.getHeaderValue)).map(_.getBytes(StandardCharsets.UTF_8)).orNull
+        if (count > 0) {
+            windows.foreach { case (tp, window) =>
+                result.getWindows.add(new MessageSearchResult.PartitionWindow(tp.partition(), window.visible, window.status))
+            }
+            result.sortLatest()
+        }
+        result
+    }
 
-        def filterMessage(record: ConsumerRecord[Array[Byte], Array[Byte]]): Boolean = {
-            if (filter == null) {
+    // 每段宽度不超过还缺的可见消息数。即使一段没有空洞，也不会过滤或保存窗口以前的消息。
+    private final class PartitionWindow(beginning: Long, end: Long, count: Int) {
+        private val floor = Math.max(beginning, end - MessageSearchLimits.MAX_LOOKBACK_OFFSETS)
+        private var segments = 1
+        var upper: Long = end
+        var lower: Long = if (count == 0) beginning else Math.max(beginning, end - count)
+        var visible: Int = 0
+        var status: String = if (lower >= upper) "EXHAUSTED" else "INCOMPLETE"
+
+        def complete: Boolean = status != "INCOMPLETE"
+
+        def finishSegment(result: MessageSearchResult): Unit = {
+            if (count == 0 || visible >= count) {
+                status = "FILLED"
+            } else if (lower == beginning) {
+                status = "EXHAUSTED"
+            } else if (lower <= floor || segments >= MessageSearchLimits.MAX_LOOKBACK_SEGMENTS) {
+                status = "LOOKBACK_LIMIT"
+                result.addTruncationReason(MessageSearchResult.REASON_LOOKBACK_LIMIT)
+            } else {
+                upper = lower
+                lower = Math.max(floor, upper - (count - visible))
+                segments += 1
+            }
+        }
+    }
+
+    private def pollWindows(consumer: KafkaConsumer[Array[Byte], Array[Byte]],
+        pending: mutable.LinkedHashMap[TopicPartition, PartitionWindow], endTime: Long, deadline: Long,
+        limits: MessageSearchLimits, filter: MessageFilter, result: MessageSearchResult): Unit = {
+        consumer.assign(pending.keys.toList.asJava)
+        pending.foreach { case (tp, window) => consumer.seek(tp, window.lower) }
+        var emptyPolls = 0
+
+        def stop(): Boolean = {
+            if (Thread.currentThread().isInterrupted) {
+                throw new InterruptException("Message search interrupted")
+            }
+            if (remainingNanos(deadline) <= 0L) {
+                result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
                 return true
             }
-            filter.getFilterType match {
-                case FilterType.BODY =>
-                    try {
-                        val body = filter.getDeserializer.deserialize(record.topic(), record.value())
-                        body != null && (if (filter.isContainsValue) {
-                            body.asInstanceOf[String].contains(filter.getSearchContent.asInstanceOf[String])
-                        } else {
-                            body.equals(filter.getSearchContent)
-                        })
-                    } catch {
-                        case _: RuntimeException => false
-                    }
-                case FilterType.HEADER =>
-                    if (StringUtils.isNotEmpty(filter.getHeaderKey) && StringUtils.isNotEmpty(filter.getHeaderValue)) {
-                        val iterator = record.headers().headers(filter.getHeaderKey).iterator()
-                        var contains = false
-                        while (iterator.hasNext && !contains) {
-                            val next = iterator.next().value()
-                            contains = util.Arrays.equals(next, headerValueBytes)
-                        }
-                        contains
-                    } else if (StringUtils.isNotEmpty(filter.getHeaderKey) && StringUtils.isEmpty(filter.getHeaderValue)) {
-                        record.headers().headers(filter.getHeaderKey).iterator().hasNext
-                    } else {
-                        true
-                    }
-                case _ => true
-            }
+            result.reachedLimit(limits)
         }
 
-        val res = new util.ArrayList[ConsumerRecordVO]()
-        var searchNums = 0
-        var accumulatedBytes = 0L
-
-        val props = new Properties()
-        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
-        props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, String.valueOf(Math.min(500, Math.max(1, limits.scanLimit()))))
-        props.put(ConsumerConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, String.valueOf(Math.max(1000L, remainingMillis(deadlineNanos))))
-        val currentContext = ContextConfigHolder.CONTEXT_CONFIG.get()
-        if (currentContext == null || currentContext.getProperties == null ||
-            !currentContext.getProperties.containsKey(ConsumerConfig.FETCH_MAX_BYTES_CONFIG)) {
-            props.put(ConsumerConfig.FETCH_MAX_BYTES_CONFIG, String.valueOf(DEFAULT_FETCH_MAX_BYTES))
-        }
-
-        withConsumerAndCatchError(consumer => {
-            val activeJava = activePartitions.asJava
-            consumer.assign(activeJava)
-            activePartitions.foreach(tp => consumer.seek(tp, startOffTable(tp)))
-
-            val arrive = new util.LinkedHashSet[TopicPartition](activeJava)
-            var terminate = false
-            var consecutiveEmptyPolls = 0
-
-            while (!terminate && !arrive.isEmpty) {
-                if (Thread.currentThread().isInterrupted) {
-                    throw new InterruptException("Message search interrupted")
-                }
-                if (searchNums >= limits.scanLimit()) {
-                    result.addTruncationReason(MessageSearchResult.REASON_SCAN_LIMIT)
-                    terminate = true
-                } else {
-                    val leftNanos = remainingNanos(deadlineNanos)
-                    if (leftNanos <= 0L) {
-                        result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
-                        terminate = true
-                    } else {
-                        val records = consumer.poll(Duration.ofNanos(leftNanos))
-                        if (records.isEmpty) {
-                            val advanced = advanceCompletedPartitions(consumer, arrive, endOffTable, records.nextOffsets())
-                            if (arrive.isEmpty) {
-                                terminate = true
-                            } else if (remainingNanos(deadlineNanos) <= 0L) {
-                                result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
-                                terminate = true
-                            } else if (advanced) {
-                                consecutiveEmptyPolls = 0
-                            } else {
-                                consecutiveEmptyPolls += 1
-                                if (consecutiveEmptyPolls >= 2) {
-                                    result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
-                                    terminate = true
-                                }
-                            }
-                        } else {
-                            consecutiveEmptyPolls = 0
-                            val snapshot = new util.ArrayList[TopicPartition](arrive)
-                            var pIdx = 0
-                            while (pIdx < snapshot.size() && !terminate) {
-                                val tp = snapshot.get(pIdx)
-                                pIdx += 1
-                                val endOff = endOffTable(tp)
-                                val recordList = records.records(tp)
-                                val batchSize = recordList.size()
-                                var idx = 0
-                                var partitionDone = false
-
-                                while (idx < batchSize && !terminate && !partitionDone) {
-                                    val record = recordList.get(idx)
-                                    idx += 1
-                                    if (record.offset() >= endOff) {
-                                        partitionDone = true
-                                    } else if (searchNums >= limits.scanLimit()) {
-                                        result.addTruncationReason(MessageSearchResult.REASON_SCAN_LIMIT)
-                                        terminate = true
-                                    } else if (remainingNanos(deadlineNanos) <= 0L) {
-                                        result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
-                                        terminate = true
-                                    } else {
-                                        searchNums += 1
-                                        if (record.timestamp() <= endTime && filterMessage(record)) {
-                                            if (res.size() >= limits.returnLimit()) {
-                                                result.addTruncationReason(MessageSearchResult.REASON_RETURN_LIMIT)
-                                                terminate = true
-                                            } else {
-                                                val summary = ConsumerRecordVO.fromConsumerRecord(record, limits.keyPreviewMaxBytes())
-                                                val entryBytes = summary.estimatedSummaryBytes()
-                                                if (accumulatedBytes + entryBytes > limits.maxListBytes()) {
-                                                    result.addTruncationReason(MessageSearchResult.REASON_BYTE_LIMIT)
-                                                    terminate = true
-                                                } else {
-                                                    res.add(summary)
-                                                    accumulatedBytes += entryBytes
-                                                }
-                                            }
-                                        }
-                                        if (!terminate && record.offset() >= endOff - 1) {
-                                            partitionDone = true
-                                        }
-                                        if (!terminate && !partitionDone && idx == batchSize &&
-                                            Option(records.nextOffsets().get(tp)).exists(_.offset() >= endOff)) {
-                                            partitionDone = true
-                                        }
-                                        if (!terminate && (searchNums >= limits.scanLimit() || res.size() >= limits.returnLimit())) {
-                                            val hasMoreInCurrent = !partitionDone
-                                            val hasOtherPartitions = arrive.size() > 1
-                                            if (hasMoreInCurrent || hasOtherPartitions) {
-                                                if (searchNums >= limits.scanLimit()) {
-                                                    result.addTruncationReason(MessageSearchResult.REASON_SCAN_LIMIT)
-                                                } else {
-                                                    result.addTruncationReason(MessageSearchResult.REASON_RETURN_LIMIT)
-                                                }
-                                                terminate = true
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (partitionDone ||
-                                    Option(records.nextOffsets().get(tp)).exists(_.offset() >= endOff)) {
-                                    arrive.remove(tp)
-                                    consumer.pause(Collections.singleton(tp))
-                                }
-                            }
-                            if (arrive.isEmpty) {
-                                terminate = true
-                            }
-                        }
-                    }
-                }
-            }
-        }, e => {
-            log.error("searchBy time poll failed: {}", e.getClass.getSimpleName)
-            if (isInterrupt(e)) {
-                Thread.currentThread().interrupt()
-            }
-            val reason = sanitizeError(e)
-            if (e.isInstanceOf[KafkaTimeoutException] || e.isInstanceOf[JavaTimeoutException]) {
-                if (res.isEmpty && searchNums == 0 && result.getFailedPartitions.isEmpty) {
-                    result.setFailed(true)
-                    result.setErrorMessage(reason)
-                } else {
+        while (pending.nonEmpty && !stop()) {
+            val batch = consumer.poll(remainingDuration(deadline))
+            if (batch.isEmpty && batch.nextOffsets().isEmpty) {
+                emptyPolls += 1
+                if (emptyPolls >= 2) {
                     result.addTruncationReason(MessageSearchResult.REASON_TIMEOUT)
-                    result.setErrorMessage(reason)
+                    return
                 }
-            } else if (res.isEmpty && result.getFailedPartitions.isEmpty) {
-                result.setFailed(true)
-                result.setErrorMessage(reason)
             } else {
-                result.addTruncationReason(MessageSearchResult.REASON_POLL_ERROR)
-                result.setErrorMessage(reason)
+                emptyPolls = 0
             }
-        }, props)
 
-        result.setRecords(res)
-        result.setSearchNum(searchNums)
-        result.setResultBytes(accumulatedBytes)
-        result
+            val partitions = pending.keys.toList.iterator
+            while (partitions.hasNext) {
+                val tp = partitions.next()
+                val window = pending(tp)
+                val rows = batch.records(tp).iterator()
+                var done = false
+                while (!done && rows.hasNext) {
+                    val row = rows.next()
+                    if (row.offset() >= window.upper) {
+                        done = true
+                    } else if (row.offset() >= window.lower) {
+                        if (stop()) {
+                            return
+                        }
+                        window.visible += 1
+                        if (!result.scan(row, endTime, filter, limits)) {
+                            return
+                        }
+                        done = row.offset() == window.upper - 1
+                    }
+                }
+                // 事务控制记录或被过滤的事务可以只推进位点，不返回用户记录。
+                if (done || Option(batch.nextOffsets().get(tp)).exists(_.offset() >= window.upper)) {
+                    window.finishSegment(result)
+                    if (window.complete) {
+                        pending.remove(tp)
+                        consumer.pause(Collections.singleton(tp))
+                    } else if (!stop()) {
+                        consumer.seek(tp, window.lower)
+                    } else {
+                        return
+                    }
+                }
+            }
+        }
     }
 
     def searchBy(
@@ -359,101 +300,46 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
         res
     }
 
-    private def resolveTimestampOffsets(admin: Admin, partitions: Seq[TopicPartition], timestamp: Long,
-        deadlineNanos: Long, failed: mutable.Map[TopicPartition, String]): mutable.LinkedHashMap[TopicPartition, Long] = {
+    private def resolveOffsets(admin: Admin, partitions: Seq[TopicPartition], spec: OffsetSpec,
+        deadline: Long, failed: mutable.Map[TopicPartition, String]): mutable.Map[TopicPartition, Long] = {
         val resolved = mutable.LinkedHashMap.empty[TopicPartition, Long]
-        val needLatest = ArrayBuffer.empty[TopicPartition]
-        val leftMs = remainingMillis(deadlineNanos)
+        if (partitions.isEmpty) {
+            return resolved
+        }
+        val leftMs = remainingMillis(deadline)
         if (leftMs <= 0L) {
             partitions.foreach(tp => failed.put(tp, "Kafka 请求超时"))
             return resolved
         }
 
-        val specs = partitions.map(tp => tp -> OffsetSpec.forTimestamp(timestamp)).toMap.asJava
-        val listResult = admin.listOffsets(specs, new ListOffsetsOptions().timeoutMs(leftMs.toInt))
-
+        val readCommitted = Option(ContextConfigHolder.CONTEXT_CONFIG.get())
+            .exists(ctx => "read_committed".equalsIgnoreCase(ctx.getProperties.getProperty(ConsumerConfig.ISOLATION_LEVEL_CONFIG)))
+        val isolation = if (readCommitted) IsolationLevel.READ_COMMITTED else IsolationLevel.READ_UNCOMMITTED
+        val specs = partitions.map(_ -> spec).toMap.asJava
+        val listResult = admin.listOffsets(specs, new ListOffsetsOptions(isolation).timeoutMs(leftMs.toInt))
+        val needLatest = ArrayBuffer.empty[TopicPartition]
         partitions.foreach { tp =>
-            val waitMs = remainingMillis(deadlineNanos)
-            if (waitMs <= 0L) {
-                failed.put(tp, "Kafka 请求超时")
-            } else {
-                try {
-                    val info = listResult.partitionResult(tp).get(waitMs, TimeUnit.MILLISECONDS)
-                    if (info != null && info.offset() != ListOffsetsResponse.UNKNOWN_OFFSET) {
-                        resolved.put(tp, info.offset())
-                    } else {
-                        needLatest += tp
-                    }
-                } catch {
-                    case ex: Throwable =>
-                        if (isInterrupt(ex)) {
-                            Thread.currentThread().interrupt()
-                        }
-                        failed.put(tp, sanitizeError(ex))
+            try {
+                val info = listResult.partitionResult(tp).get(Math.max(0L, remainingNanos(deadline)), TimeUnit.NANOSECONDS)
+                if (info != null && info.offset() != ListOffsetsResponse.UNKNOWN_OFFSET) {
+                    resolved.put(tp, info.offset())
+                } else if (info != null && spec.isInstanceOf[OffsetSpec.TimestampSpec]) {
+                    needLatest += tp
+                } else {
+                    failed.put(tp, "未能获取分区位点")
                 }
+            } catch {
+                case ex: Exception =>
+                    if (isInterrupt(ex)) {
+                        Thread.currentThread().interrupt()
+                    }
+                    failed.put(tp, sanitizeError(ex))
             }
         }
-
         if (needLatest.nonEmpty) {
-            val latestLeftMs = remainingMillis(deadlineNanos)
-            if (latestLeftMs <= 0L) {
-                needLatest.foreach(tp => failed.put(tp, "Kafka 请求超时"))
-            } else {
-                val latestSpecs = needLatest.map(tp => tp -> OffsetSpec.latest()).toMap.asJava
-                val latestResult = admin.listOffsets(latestSpecs, new ListOffsetsOptions().timeoutMs(latestLeftMs.toInt))
-                needLatest.foreach { tp =>
-                    val waitMs = remainingMillis(deadlineNanos)
-                    if (waitMs <= 0L) {
-                        failed.put(tp, "Kafka 请求超时")
-                    } else {
-                        try {
-                            val info = latestResult.partitionResult(tp).get(waitMs, TimeUnit.MILLISECONDS)
-                            if (info != null) {
-                                resolved.put(tp, info.offset())
-                            } else {
-                                failed.put(tp, "未能获取分区末端位点")
-                            }
-                        } catch {
-                            case ex: Throwable =>
-                                if (isInterrupt(ex)) {
-                                    Thread.currentThread().interrupt()
-                                }
-                                failed.put(tp, sanitizeError(ex))
-                        }
-                    }
-                }
-            }
+            resolved ++= resolveOffsets(admin, needLatest.toSeq, OffsetSpec.latest(), deadline, failed)
         }
         resolved
-    }
-
-    private def advanceCompletedPartitions(
-        consumer: org.apache.kafka.clients.consumer.KafkaConsumer[Array[Byte], Array[Byte]],
-        arrive: util.Set[TopicPartition],
-        endOffTable: mutable.Map[TopicPartition, Long],
-        nextOffsets: util.Map[TopicPartition, org.apache.kafka.clients.consumer.OffsetAndMetadata]
-    ): Boolean = {
-        if (nextOffsets == null || nextOffsets.isEmpty) {
-            return false
-        }
-        var progressed = false
-        val completed = new util.ArrayList[TopicPartition]()
-        val iterator = arrive.iterator()
-        while (iterator.hasNext) {
-            val tp = iterator.next()
-            val next = nextOffsets.get(tp)
-            if (next != null) {
-                progressed = true
-                if (next.offset() >= endOffTable(tp)) {
-                    iterator.remove()
-                    completed.add(tp)
-                }
-            }
-        }
-        if (!completed.isEmpty) {
-            consumer.pause(completed)
-        }
-        progressed
     }
 
     private def remainingNanos(deadlineNanos: Long): Long = deadlineNanos - System.nanoTime()
@@ -503,22 +389,7 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
     }
 
     def send(topic: String, partition: Int, key: String, value: String, num: Int): Unit = {
-        withProducerAndCatchError(producer => {
-            val nullKey = if (key != null && key.trim().isEmpty) {
-                null
-            } else {
-                key
-            }
-            for (a <- 1 to num) {
-                val record = if (partition != -1) {
-                    new ProducerRecord[String, String](topic, partition, nullKey, value)
-                } else {
-                    new ProducerRecord[String, String](topic, nullKey, value)
-                }
-                producer.send(record)
-            }
-        }, e => log.error("send error.", e))
-
+        send(topic, partition, key, value, num, Array.empty, Array.empty, sync = false)
     }
 
     def send(topic: String,
@@ -530,24 +401,14 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
              headerValues: Array[String],
              sync: Boolean): (Boolean, String) = {
         withProducerAndCatchError(producer => {
-            val nullKey = if (key != null && key.trim().isEmpty) {
-                null
-            } else {
-                key
+            val target: Integer = if (partition == -1) null else Integer.valueOf(partition)
+            val headers = headerKeys.zip(headerValues).map { case (name, text) =>
+                new RecordHeader(name, Option(text).map(_.getBytes(StandardCharsets.UTF_8)).orNull)
             }
             val results = ArrayBuffer.empty[Future[RecordMetadata]]
             for (a <- 1 to num) {
-                val record = if (partition != -1) {
-                    new ProducerRecord[String, String](topic, partition, nullKey, value)
-                } else {
-                    new ProducerRecord[String, String](topic, nullKey, value)
-                }
-                if (!headerKeys.isEmpty && headerKeys.length == headerValues.length) {
-                    val headers: Array[Header] = headerKeys.zip(headerValues).map { case (key, value) =>
-                        new RecordHeader(key, value.getBytes())
-                    }
-                    headers.foreach(record.headers().add)
-                }
+                val record = new ProducerRecord[String, String](topic, target, key, value)
+                headers.foreach(record.headers().add)
                 results += producer.send(record)
             }
             if (sync) {
@@ -555,8 +416,8 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
             }
             (true, "")
         }, e => {
-            log.error("send error.", e)
-            (false, e.getMessage)
+              log.error("send failed: {}", e.getClass.getSimpleName)
+              (false, "消息发送失败，请检查集群连接、权限及分区配置")
         })
 
     }.asInstanceOf[(Boolean, String)]

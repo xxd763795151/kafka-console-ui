@@ -1,6 +1,7 @@
 package com.xuxd.kafka.console.beans;
 
 import com.xuxd.kafka.console.beans.enums.FilterType;
+import java.util.List;
 import lombok.Data;
 
 /**
@@ -15,6 +16,14 @@ public class QueryMessage {
     private String topic;
 
     private int partition;
+
+    private List<Integer> partitions;
+
+    private boolean latest;
+
+    private int latestCount = MessageSearchLimits.DEFAULT_LATEST_COUNT;
+
+    private boolean regex;
 
     private long startTime;
 

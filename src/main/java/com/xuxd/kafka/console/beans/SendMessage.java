@@ -20,6 +20,8 @@ public class SendMessage {
 
     private String body;
 
+    private boolean tombstone;
+
     private int num;
 
     private long offset;
@@ -36,5 +38,8 @@ public class SendMessage {
         private String headerKey;
 
         private String headerValue;
+
+        // 编辑已有消息时，保留 Kafka 中实际存在的空名称、空值 Header。
+        private boolean preserveEmpty;
     }
 }

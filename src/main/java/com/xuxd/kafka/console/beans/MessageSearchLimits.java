@@ -17,6 +17,12 @@ public record MessageSearchLimits(
     public static final int MAX_RETURN_LIMIT = 5_000;
     public static final long MAX_QUERY_TIMEOUT_MS = 15_000L;
     public static final int KEY_PREVIEW_MAX_BYTES = 256;
+    public static final int MAX_REGEX_LENGTH = 256;
+    public static final int MAX_REGEX_INPUT_BYTES = 64 * 1024;
+    public static final int DEFAULT_LATEST_COUNT = 50;
+    public static final int MAX_LATEST_COUNT = 1_000;
+    public static final int MAX_LOOKBACK_OFFSETS = 10_000;
+    public static final int MAX_LOOKBACK_SEGMENTS = 32;
     // 独立于条数限制的列表累计摘要字节上限（默认 1 MiB，可通过实测压测校准）。
     public static final long DEFAULT_MAX_LIST_BYTES = 1024L * 1024L;
 
