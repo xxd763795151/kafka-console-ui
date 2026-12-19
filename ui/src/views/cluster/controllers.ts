@@ -57,8 +57,12 @@ const INT_ID = /^(0|[1-9][0-9]{0,9})$/;
 const MAX_INT = 2147483647;
 
 export function validateControllerId(value: string): string | null {
-  if (!value) return '请填写 Controller ID';
-  if (!INT_ID.test(value) || Number(value) > MAX_INT) return 'Controller ID 须为非负整数';
+  if (!value) {
+    return '请填写 Controller ID';
+  }
+  if (!INT_ID.test(value) || Number(value) > MAX_INT) {
+    return 'Controller ID 须为非负整数';
+  }
   return null;
 }
 
@@ -66,7 +70,9 @@ export function matchUnregisteredController(
   readback: ControllerSnapshot | null,
   controllerId: number,
 ): { unregistered: boolean; targetActive: boolean; verifiable: boolean } {
-  if (!readback) return { unregistered: false, targetActive: false, verifiable: false };
+  if (!readback) {
+    return { unregistered: false, targetActive: false, verifiable: false };
+  }
   const targetActive = readback.activeControllerId === controllerId;
   if (!readback.controllerListAvailable) {
     return { unregistered: false, targetActive, verifiable: false };

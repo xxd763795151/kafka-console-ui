@@ -63,7 +63,9 @@ const search = ref('');
 const state = ref('');
 const states = computed(() => {
   const values = new Set(data.value?.list.map(row => row.state));
-  if (state.value) values.add(state.value);
+  if (state.value) {
+    values.add(state.value);
+  }
   return [{ value: '', label: '全部状态' }, ...Array.from(values).sort().map(value => ({ value, label: value }))];
 });
 const rows = computed(() => {
@@ -73,7 +75,9 @@ const rows = computed(() => {
     (row.transactionalId.toLowerCase().includes(term) || row.producerId.includes(term)));
 });
 const emptyText = computed(() => {
-  if (data.value?.list.length) return '没有匹配的事务';
+  if (data.value?.list.length) {
+    return '没有匹配的事务';
+  }
   return data.value?.warnings.length ? '已返回的结果中没有可见事务' : '当前账号暂无可见事务';
 });
 const rowKey = (row: TransactionRow) => `${row.coordinatorId}:${row.transactionalId}`;

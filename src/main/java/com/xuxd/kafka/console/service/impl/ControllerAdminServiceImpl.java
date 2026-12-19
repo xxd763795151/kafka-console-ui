@@ -192,7 +192,9 @@ public class ControllerAdminServiceImpl extends KafkaConsole implements Controll
                     await(admin.unregisterController(plan.controllerId(), options).all());
                     accepted = true;
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     error = unregisterError(ex, plan.controllerId());
                 }
                 return readBackControllers(admin, plan, accepted, error);
@@ -255,7 +257,9 @@ public class ControllerAdminServiceImpl extends KafkaConsole implements Controll
             return new UnregisterControllerReport(plan.controllerId(), plan.address(), accepted, error,
                     null, false, false, ex.getMessage());
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new UnregisterControllerReport(plan.controllerId(), plan.address(), accepted, error,
                     null, false, false, reason(ex));
         }
@@ -372,7 +376,9 @@ public class ControllerAdminServiceImpl extends KafkaConsole implements Controll
             return new DirectControllerList(false,
                     "当前集群不支持直连 Controller 读取已注册列表", -1, List.of());
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new DirectControllerList(false,
                     "无法直连 Controller 端点读取已注册列表（" + reason(ex) + "），提交注销将通过 Broker 转发执行", -1, List.of());
         }
@@ -382,27 +388,35 @@ public class ControllerAdminServiceImpl extends KafkaConsole implements Controll
         try {
             Collection<Node> nodes = await(admin.describeCluster(
                     withTimeoutMs(new DescribeClusterOptions().includeFencedBrokers(true))).nodes());
-            if (nodes == null) return null;
+            if (nodes == null) {
+                return null;
+            }
             return nodes.stream()
                     .filter(n -> n.id() == nodeId)
                     .findFirst()
                     .map(n -> n.isFenced() ? "FENCED" : "ONLINE")
                     .orElse(null);
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return null;
         }
     }
 
     private static QuorumInfo.ReplicaState findReplica(List<QuorumInfo.ReplicaState> replicas, int nodeId) {
-        if (replicas == null) return null;
+        if (replicas == null) {
+            return null;
+        }
         return replicas.stream().filter(r -> r.replicaId() == nodeId).findFirst().orElse(null);
     }
 
     private static Long latestFetchTimestamp(QuorumInfo.ReplicaState voter, QuorumInfo.ReplicaState observer) {
         Long best = null;
         for (var r : new QuorumInfo.ReplicaState[]{voter, observer}) {
-            if (r == null || r.lastFetchTimestamp().isEmpty()) continue;
+            if (r == null || r.lastFetchTimestamp().isEmpty()) {
+                continue;
+            }
             long ts = r.lastFetchTimestamp().getAsLong();
             if (ts > 0 && (best == null || ts > best)) {
                 best = ts;

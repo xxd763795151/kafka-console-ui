@@ -13,7 +13,9 @@ export function formatMessageJson(source: string): string | undefined {
       case '"': return token;
       case "{":
       case "[":
-        if (token.length > 1) return token[0] + token.at(-1);
+        if (token.length > 1) {
+          return token[0] + token.at(-1);
+        }
         depth++;
         return token + line();
       case "}":

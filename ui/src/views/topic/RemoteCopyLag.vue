@@ -65,8 +65,12 @@ const changes = computed(() => fields.value.filter(f => f.value !== f.entry.valu
 const dirty = computed(() => changes.value.length > 0);
 const invalid = computed(() => fields.value.some(f => f.error));
 const notice = computed(() => {
-  if (!supported || invalid.value) return '';
-  if (fields.value.every(f => f.effective === '-1')) return '两个条件均已停用，日志段将无法触发上传。';
+  if (!supported || invalid.value) {
+    return '';
+  }
+  if (fields.value.every(f => f.effective === '-1')) {
+    return '两个条件均已停用，日志段将无法触发上传。';
+  }
   if (fields.value.some(f => f.effective != null && BigInt(f.effective) === BigInt(0))) {
     return '有一项生效值为 0，另一项不会延迟上传。';
   }
@@ -74,7 +78,9 @@ const notice = computed(() => {
 });
 
 async function submit(reset?: TopicConfigEntry) {
-  if (saving.value || (reset ? dirty.value : (!dirty.value || invalid.value))) return;
+  if (saving.value || (reset ? dirty.value : (!dirty.value || invalid.value))) {
+    return;
+  }
   saving.value = true;
   failure.value = '';
   try {

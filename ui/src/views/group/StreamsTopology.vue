@@ -70,7 +70,9 @@ interface Topology {
 const props = defineProps<{ group: string }>();
 const { data, loading, error, refresh } = useDiagnostic<Topology>(DiagnosticsApi.streamsTopology, { groupId: props.group });
 const sections = computed(() => {
-  if (!data.value) return [];
+  if (!data.value) {
+    return [];
+  }
   const { subtopologies, globalStores } = data.value;
   return [
     ...subtopologies.map(s => ({ key: 'sub-' + s.id, title: '子拓扑 ' + s.id, nodes: s.nodes })),

@@ -133,14 +133,18 @@ const pathOptions = computed(() => [
   ...directories.value.filter(dir => !dir.error).map(dir => ({ value: dir.path, label: dir.path })),
 ]);
 watch(data, dirs => {
-  if (dirs && !dirs.some(dir => dir.path === path.value && !dir.error)) path.value = '';
+  if (dirs && !dirs.some(dir => dir.path === path.value && !dir.error)) {
+    path.value = '';
+  }
 });
 const replicas = computed(() => directories.value.flatMap(dir =>
   dir.replicas.map(replica => ({ ...replica, path: dir.path }))));
 const filtered = computed(() => {
   const search = query.value.trim().toLowerCase();
   return replicas.value.filter(row => {
-    if (path.value && row.path !== path.value) return false;
+    if (path.value && row.path !== path.value) {
+      return false;
+    }
     const topic = row.topic.toLowerCase();
     return topic.includes(search) || `${topic}-${row.partition}` === search;
   });
@@ -152,7 +156,9 @@ function replicaKey(row: LogReplica & { path: string }) {
 
 const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
 function formatBytes(bytes: string | null) {
-  if (bytes == null) return '未报告';
+  if (bytes == null) {
+    return '未报告';
+  }
   let value = Number(bytes);
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {

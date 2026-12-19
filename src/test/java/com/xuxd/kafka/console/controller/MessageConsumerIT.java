@@ -48,7 +48,9 @@ class MessageConsumerIT {
     private void exercise(long id, String name, Properties properties) throws Exception {
         String topic = System.getenv("KCU_D1_" + name + "_TOPIC");
         String other = System.getenv("KCU_D1_" + name + "_OTHER_TOPIC");
-        if (other != null) assertNotEquals(topic, other);
+        if (other != null) {
+            assertNotEquals(topic, other);
+        }
         String bootstrap = System.getenv("KCU_" + name + "_BOOTSTRAP");
         var context = new ContextConfig();
         context.setClusterInfoId(id);
@@ -78,7 +80,9 @@ class MessageConsumerIT {
                         int i = created.size();
                         var group = prefix + i;
                         var partition = i == 2 ? new TopicPartition(topic, 0) : tp;
-                        if (i == 3 && other != null) partition = new TopicPartition(other, 0);
+                        if (i == 3 && other != null) {
+                            partition = new TopicPartition(other, 0);
+                        }
                         admin.alterConsumerGroupOffsets(group, Map.of(partition, new OffsetAndMetadata(i % 2)))
                                 .all().get(10, TimeUnit.SECONDS);
                         created.add(group);
@@ -97,7 +101,9 @@ class MessageConsumerIT {
                     long end = System.nanoTime();
                     assertEquals(size - (other == null ? 0 : 1),
                             result.rows().stream().filter(r -> r.groupId().startsWith(prefix)).count());
-                    if (other != null) assertTrue(result.rows().stream().noneMatch(r -> r.groupId().equals(prefix + 3)));
+                    if (other != null) {
+                        assertTrue(result.rows().stream().noneMatch(r -> r.groupId().equals(prefix + 3)));
+                    }
                     assertNull(result.warning());
                     assertTrue(result.rows().stream().anyMatch(r -> r.groupId().equals(prefix + 0) && "unconsume".equals(r.status())));
                     assertTrue(result.rows().stream().anyMatch(r -> r.groupId().equals(prefix + 1) && "consumed".equals(r.status())));

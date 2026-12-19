@@ -90,7 +90,9 @@ const { data: brokers, loading: brokersLoading, error: brokerError } =
 const selectedBroker = ref<BrokerApiVersion>();
 const hasDetails = computed(() => brokers.value?.some(broker => broker.apiDetails != null));
 const brokerRows = computed(() => (brokers.value ?? []).map(broker => {
-  if (!broker.apiDetails) return broker;
+  if (!broker.apiDetails) {
+    return broker;
+  }
   const usable = broker.apiDetails.filter(api => api.status === 'USABLE').length;
   return { ...broker, usable, unavailable: broker.apiDetails.length - usable };
 }));

@@ -203,7 +203,9 @@ export default defineComponent({
     );
 
     function getConsumerDetail(refresh = false) {
-      if (!props.topic) return;
+      if (!props.topic) {
+        return;
+      }
       const current = ++requestSeq;
       loading.value = true;
       error.value = "";
@@ -213,7 +215,9 @@ export default defineComponent({
         params: { topic: props.topic, refresh },
       })
         .then((res) => {
-          if (current !== requestSeq) return;
+          if (current !== requestSeq) {
+            return;
+          }
           if (res.code != 0) {
             detail.value = undefined;
             error.value = res.msg || "查询消费详情失败";
@@ -222,7 +226,9 @@ export default defineComponent({
           }
         })
         .catch(() => {
-          if (current !== requestSeq) return;
+          if (current !== requestSeq) {
+            return;
+          }
           detail.value = undefined;
           error.value = "查询消费详情失败，请检查权限或网络连接";
         })
@@ -243,11 +249,15 @@ export default defineComponent({
     }
 
     const clusterChanged = () => {
-      if (show.value) handleCancel();
+      if (show.value) {
+        handleCancel();
+      }
     };
     watch(() => store.state.clusterInfo, clusterChanged);
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === Cache.clusterInfo || event.key === null) clusterChanged();
+      if (event.key === Cache.clusterInfo || event.key === null) {
+        clusterChanged();
+      }
     };
     window.addEventListener("storage", storageChanged);
     onUnmounted(() => window.removeEventListener("storage", storageChanged));

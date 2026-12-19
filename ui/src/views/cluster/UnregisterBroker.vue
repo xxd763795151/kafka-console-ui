@@ -240,8 +240,12 @@ const canSubmit = computed(() =>
 );
 
 const modalTitle = computed(() => {
-  if (done.value) return '注销退役 Broker 结果';
-  if (plan.value) return '核对并确认注销退役 Broker';
+  if (done.value) {
+    return '注销退役 Broker 结果';
+  }
+  if (plan.value) {
+    return '核对并确认注销退役 Broker';
+  }
   return '注销退役 Broker';
 });
 
@@ -255,14 +259,20 @@ const targetAddress = computed(() => {
 const matchState = computed(() => matchUnregisteredBroker(readback.value, targetBrokerId.value));
 
 const readbackOnlineIds = computed(() => {
-  if (!readback.value) return '—';
+  if (!readback.value) {
+    return '—';
+  }
   const ids = readback.value.brokers.filter(b => !b.fenced).map(b => b.id);
   return ids.length ? ids.join('、') : '无';
 });
 
 const readbackFencedIds = computed(() => {
-  if (!readback.value) return '—';
-  if (!readback.value.fencedBrokersSupported) return '集群未报告';
+  if (!readback.value) {
+    return '—';
+  }
+  if (!readback.value.fencedBrokersSupported) {
+    return '集群未报告';
+  }
   const ids = readback.value.brokers.filter(b => b.fenced).map(b => b.id);
   return ids.length ? ids.join('、') : '无';
 });
@@ -277,15 +287,25 @@ const partitionColumns = [
 const partitionRowKey = (record: AffectedPartition) => `${record.topic}#${record.partition}`;
 
 function replicaStatusColor(status: ReplicaCheck['status']): string {
-  if (status === 'CLEAR') return 'green';
-  if (status === 'HAS_REPLICAS' || status === 'FAILED') return 'red';
+  if (status === 'CLEAR') {
+    return 'green';
+  }
+  if (status === 'HAS_REPLICAS' || status === 'FAILED') {
+    return 'red';
+  }
   return 'orange';
 }
 
 function replicaStatusLabel(check: ReplicaCheck): string {
-  if (check.status === 'CLEAR') return '未发现可见副本';
-  if (check.status === 'HAS_REPLICAS') return `仍承载 ${check.affectedPartitionCount} 个分区副本`;
-  if (check.status === 'PARTIAL') return '副本核查不完整';
+  if (check.status === 'CLEAR') {
+    return '未发现可见副本';
+  }
+  if (check.status === 'HAS_REPLICAS') {
+    return `仍承载 ${check.affectedPartitionCount} 个分区副本`;
+  }
+  if (check.status === 'PARTIAL') {
+    return '副本核查不完整';
+  }
   return '副本核查失败';
 }
 
@@ -299,9 +319,15 @@ function replicaSummaryText(check: ReplicaCheck): string {
       `ISR ${check.isrPartitionCount}`,
       `ELR ${check.elrPartitionCount}`,
     ];
-    if (check.singleReplicaPartitionCount > 0) parts.push(`单副本 ${check.singleReplicaPartitionCount}`);
-    if (check.soleCandidatePartitionCount > 0) parts.push(`仅存候选 ${check.soleCandidatePartitionCount}`);
-    if (check.ongoingReassignmentCount > 0) parts.push(`重分配中 ${check.ongoingReassignmentCount}`);
+    if (check.singleReplicaPartitionCount > 0) {
+      parts.push(`单副本 ${check.singleReplicaPartitionCount}`);
+    }
+    if (check.soleCandidatePartitionCount > 0) {
+      parts.push(`仅存候选 ${check.soleCandidatePartitionCount}`);
+    }
+    if (check.ongoingReassignmentCount > 0) {
+      parts.push(`重分配中 ${check.ongoingReassignmentCount}`);
+    }
     return parts.join(' · ');
   }
   return check.note ?? `已核对 ${check.inspectedTopicCount}/${check.visibleTopicCount} 个可见 Topic`;
@@ -313,7 +339,9 @@ function applyFenced(value: string | undefined) {
 }
 
 function backToSelect() {
-  if (busy.value) return;
+  if (busy.value) {
+    return;
+  }
   plan.value = null;
   confirmation.value = '';
   acknowledgeRisk.value = false;
@@ -325,7 +353,9 @@ const sameCluster = () => !!props.connectionId && props.connectionId === String(
 const switched = '集群连接已变化，请刷新页面后重新核对';
 
 async function loadPreview() {
-  if (busy.value || brokerIdMsg.value) return;
+  if (busy.value || brokerIdMsg.value) {
+    return;
+  }
   if (!sameCluster()) {
     previewError.value = switched;
     return;
@@ -358,7 +388,9 @@ async function loadPreview() {
 }
 
 async function submit() {
-  if (!canSubmit.value || done.value || !plan.value) return;
+  if (!canSubmit.value || done.value || !plan.value) {
+    return;
+  }
   busy.value = true;
   failure.value = '';
   try {
@@ -396,7 +428,9 @@ async function submit() {
 }
 
 async function verify() {
-  if (busy.value || !done.value || !plan.value?.clusterId) return;
+  if (busy.value || !done.value || !plan.value?.clusterId) {
+    return;
+  }
   busy.value = true;
   readbackError.value = '';
   readback.value = null;
@@ -425,7 +459,9 @@ async function verify() {
 }
 
 function close() {
-  if (!busy.value) emit('close');
+  if (!busy.value) {
+    emit('close');
+  }
 }
 
 onMounted(() => {

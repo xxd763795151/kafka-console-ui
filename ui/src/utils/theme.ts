@@ -61,7 +61,9 @@ function readStoredTheme(): ThemeMode {
 }
 
 function applyThemeToDocument(mode: ThemeMode): void {
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined') {
+    return;
+  }
   const root = document.documentElement;
   root.dataset.theme = mode;
   root.style.colorScheme = mode;

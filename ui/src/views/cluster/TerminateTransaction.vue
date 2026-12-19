@@ -70,8 +70,11 @@ const columns = [
 onMounted(async () => {
   try {
     const res = await request<unknown, Response<Preview>>({ ...DiagnosticsApi.previewTermination, data: props.target });
-    if (res.code === 0) preview.value = res.data;
-    else error.value = res.msg;
+    if (res.code === 0) {
+      preview.value = res.data;
+    } else {
+      error.value = res.msg;
+    }
   } catch {
     error.value = '无法核对事务，请检查连接和访问权限';
   } finally {
@@ -80,19 +83,26 @@ onMounted(async () => {
 });
 
 function close() {
-  if (!submitting.value) emit('close');
+  if (!submitting.value) {
+    emit('close');
+  }
 }
 
 async function terminate() {
-  if (!confirmed.value || submitting.value || result.value || error.value) return;
+  if (!confirmed.value || submitting.value || result.value || error.value) {
+    return;
+  }
   submitting.value = true;
   try {
     const res = await request<unknown, Response<Result>>({
       ...DiagnosticsApi.terminateTransaction,
       data: { preview: preview.value, confirmation: confirmation.value },
     });
-    if (res.code === 0) result.value = res.data;
-    else error.value = res.msg;
+    if (res.code === 0) {
+      result.value = res.data;
+    } else {
+      error.value = res.msg;
+    }
   } catch {
     error.value = '终止结果未确认，请先刷新事务状态，勿重复提交';
   } finally {

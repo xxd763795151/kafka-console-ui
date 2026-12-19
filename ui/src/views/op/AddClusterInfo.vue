@@ -200,7 +200,9 @@ export default defineComponent({
       clearTest, { flush: "sync" });
 
     async function testConnection() {
-      if (testing.value || loading.value) return;
+      if (testing.value || loading.value) {
+        return;
+      }
       if (!formState.address.trim()) {
         result.value = { code: -1, msg: "请填写 Broker 地址" };
         return;
@@ -213,11 +215,17 @@ export default defineComponent({
           ...KafkaClusterApi.testClusterInfo,
           data: { ...formState, id: props.isModify ? props.clusterInfo.id : undefined },
         });
-        if (current === sequence) result.value = response;
+        if (current === sequence) {
+          result.value = response;
+        }
       } catch {
-        if (current === sequence) result.value = { code: -1, msg: "测试失败，请检查权限和网络连接" };
+        if (current === sequence) {
+          result.value = { code: -1, msg: "测试失败，请检查权限和网络连接" };
+        }
       } finally {
-        if (current === sequence) testing.value = false;
+        if (current === sequence) {
+          testing.value = false;
+        }
       }
     }
 
@@ -241,7 +249,9 @@ export default defineComponent({
     };
 
     const handleSubmit = (values: any) => {
-      if (testing.value || loading.value) return;
+      if (testing.value || loading.value) {
+        return;
+      }
       loading.value = true;
       const api = props.isModify
         ? KafkaClusterApi.updateClusterInfo

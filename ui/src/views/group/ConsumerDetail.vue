@@ -272,7 +272,9 @@ export default defineComponent({
       this.pending = this.selected;
     },
     async deleteOffsets() {
-      if (!this.canDelete || this.deleting || this.loading || !this.pending.length || this.confirmation !== this.group) return;
+      if (!this.canDelete || this.deleting || this.loading || !this.pending.length || this.confirmation !== this.group) {
+        return;
+      }
       this.deleting = true;
       this.loading = true;
       this.results = [];

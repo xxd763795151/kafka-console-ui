@@ -49,9 +49,13 @@ public class TransactionServiceImpl extends KafkaConsole implements TransactionS
                             txn.state().toString(), broker.getKey()));
                 }
             } catch (KafkaException ex) {
-                if (Thread.currentThread().isInterrupted()) throw ex;
+                if (Thread.currentThread().isInterrupted()) {
+                    throw ex;
+                }
                 warnings.add("Broker " + broker.getKey() + "：" + reason(ex));
-                if (warnings.size() == brokers.size()) throw ex;
+                if (warnings.size() == brokers.size()) {
+                    throw ex;
+                }
             }
         }
         rows.sort(Comparator.comparing(TransactionRow::transactionalId));
@@ -84,7 +88,9 @@ public class TransactionServiceImpl extends KafkaConsole implements TransactionS
             var current = list(admin, new ListTransactionsOptions().filterStates(Set.of(TransactionState.ONGOING)));
             var ids = current.list().stream().map(TransactionRow::transactionalId).distinct().toList();
             var warnings = new ArrayList<>(current.warnings());
-            if (ids.isEmpty()) return new RunningTransactions(List.of(), warnings, System.currentTimeMillis());
+            if (ids.isEmpty()) {
+                return new RunningTransactions(List.of(), warnings, System.currentTimeMillis());
+            }
 
             // Fetch details in one Admin call. Completed IDs may disappear between the two reads.
             var descriptions = admin.describeTransactions(ids, withTimeoutMs(new DescribeTransactionsOptions()));
@@ -93,7 +99,9 @@ public class TransactionServiceImpl extends KafkaConsole implements TransactionS
             for (var id : ids) {
                 try {
                     var txn = await(descriptions.description(id));
-                    if (txn.state() != TransactionState.ONGOING) continue;
+                    if (txn.state() != TransactionState.ONGOING) {
+                        continue;
+                    }
                     if (txn.transactionStartTimeMs().isEmpty()) {
                         warnings.add(id + " 未报告事务开始时间，无法计算时长");
                     } else {
@@ -102,7 +110,9 @@ public class TransactionServiceImpl extends KafkaConsole implements TransactionS
                 } catch (TransactionalIdNotFoundException ignored) {
                     // Expired or deleted.
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     warnings.add(id + "：" + reason(ex));
                 }
             }
@@ -126,12 +136,16 @@ public class TransactionServiceImpl extends KafkaConsole implements TransactionS
     private String clusterIdForQuery(Admin admin, List<String> warnings) {
         try {
             var id = clusterId(admin);
-            if (id != null && !id.isBlank()) return id;
+            if (id != null && !id.isBlank()) {
+                return id;
+            }
             warnings.add("Kafka 未返回集群 ID，仅可排查");
         } catch (ClusterAuthorizationException ex) {
             warnings.add("无法读取集群 ID，仅可排查。终止前需要 Kafka 集群级 DESCRIBE 权限");
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             warnings.add("读取集群 ID 失败，仅可排查（" + reason(ex) + "）");
         }
         return null;
@@ -201,7 +215,9 @@ public class TransactionServiceImpl extends KafkaConsole implements TransactionS
         }
         var expected = request.preview().target();
         var key = new TransactionKey(expected.clusterId(), expected.transactionalId());
-        if (!terminating.add(key)) throw new IllegalArgumentException("此事务正在终止，请勿重复提交");
+        if (!terminating.add(key)) {
+            throw new IllegalArgumentException("此事务正在终止，请勿重复提交");
+        }
         try {
             return withAdminClient(admin -> {
                 var current = inspect(admin, expected);

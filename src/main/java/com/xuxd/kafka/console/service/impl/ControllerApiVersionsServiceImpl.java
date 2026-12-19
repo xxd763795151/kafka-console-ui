@@ -82,7 +82,9 @@ public class ControllerApiVersionsServiceImpl extends KafkaConsole implements Co
                 var details = BrokerApiVersionVO.apiDetails(await(future), ApiKeys.controllerApis());
                 rows.add(new ControllerApis(node.id(), address, details, null));
             } catch (KafkaException ex) {
-                if (Thread.currentThread().isInterrupted()) throw ex;
+                if (Thread.currentThread().isInterrupted()) {
+                    throw ex;
+                }
                 rows.add(new ControllerApis(node.id(), address, List.of(), KafkaAdminResults.reason(ex)));
             }
         });

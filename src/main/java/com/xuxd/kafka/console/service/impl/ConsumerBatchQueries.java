@@ -93,13 +93,19 @@ final class ConsumerBatchQueries {
         while ((e instanceof CompletionException || e instanceof ExecutionException) && e.getCause() != null) {
             e = e.getCause();
         }
-        if (e instanceof InterruptedException) return "查询已中断";
-        if (e instanceof TimeoutException) return "查询超时";
+        if (e instanceof InterruptedException) {
+            return "查询已中断";
+        }
+        if (e instanceof TimeoutException) {
+            return "查询超时";
+        }
         return KafkaAdminResults.reason(e);
     }
 
     static String formatPartitions(Collection<Integer> partitions) {
-        if (partitions == null || partitions.isEmpty()) return "";
+        if (partitions == null || partitions.isEmpty()) {
+            return "";
+        }
         var sorted = new ArrayList<>(new TreeSet<>(partitions));
         var out = new StringBuilder();
         int start = sorted.get(0);
@@ -119,8 +125,12 @@ final class ConsumerBatchQueries {
     }
 
     private static void appendRange(StringBuilder out, int start, int end) {
-        if (out.length() > 0) out.append(", ");
+        if (out.length() > 0) {
+            out.append(", ");
+        }
         out.append(start);
-        if (end > start) out.append('-').append(end);
+        if (end > start) {
+            out.append('-').append(end);
+        }
     }
 }

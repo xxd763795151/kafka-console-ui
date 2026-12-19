@@ -460,12 +460,20 @@ class MessageConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConf
 
     private def remainingMillis(deadlineNanos: Long): Long = {
         val nanos = remainingNanos(deadlineNanos)
-        if (nanos <= 0L) 0L else Math.max(1L, TimeUnit.NANOSECONDS.toMillis(nanos))
+        if (nanos <= 0L) {
+            0L
+        } else {
+            Math.max(1L, TimeUnit.NANOSECONDS.toMillis(nanos))
+        }
     }
 
     private def remainingDuration(deadlineNanos: Long): Duration = {
         val nanos = remainingNanos(deadlineNanos)
-        if (nanos <= 0L) Duration.ZERO else Duration.ofNanos(nanos)
+        if (nanos <= 0L) {
+            Duration.ZERO
+        } else {
+            Duration.ofNanos(nanos)
+        }
     }
 
     private def isInterrupt(error: Throwable): Boolean = {

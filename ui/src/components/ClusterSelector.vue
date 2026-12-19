@@ -85,14 +85,18 @@ const matches = computed(() => {
   return options.value.filter((cluster) => cluster.clusterName?.toLowerCase().includes(term));
 });
 const emptyText = computed(() => {
-  if (loading.value) return '加载中…';
+  if (loading.value) {
+    return '加载中…';
+  }
   return error.value || (options.value.length ? '未找到匹配的集群' : '暂无可用集群');
 });
 let disposed = false;
 
 watchPostEffect((onCleanup) => {
   const input = searchInput.value;
-  if (!open.value || !input) return;
+  if (!open.value || !input) {
+    return;
+  }
   // Popover 挂载内容后的下一个任务才会显示输入框。
   const timer = window.setTimeout(() => input.focus({ preventScroll: true }));
   onCleanup(() => window.clearTimeout(timer));
@@ -128,12 +132,16 @@ function onFocusOut(event: FocusEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.isComposing) return;
+  if (event.isComposing) {
+    return;
+  }
   if (event.key === 'Escape') {
     closePanel();
   } else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
     event.preventDefault();
-    if (matches.value.length) selectCluster(matches.value[0]);
+    if (matches.value.length) {
+      selectCluster(matches.value[0]);
+    }
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     const panel = event.currentTarget as HTMLElement;
@@ -149,7 +157,9 @@ async function fetchClusters() {
       return await request<unknown, ClusterResult>(KafkaClusterApi.getClusterOptions);
     } catch (e) {
       // 登录后切换权限被收回时，退回到只读的默认集群。
-      if (disposed || !isAxiosError(e) || e.response?.status !== 403) throw e;
+      if (disposed || !isAxiosError(e) || e.response?.status !== 403) {
+        throw e;
+      }
       canSwitch.value = false;
     }
   }
@@ -157,15 +167,21 @@ async function fetchClusters() {
 }
 
 async function loadClusters(initial: boolean) {
-  if (loading.value) return;
+  if (loading.value) {
+    return;
+  }
   loading.value = true;
   error.value = '';
   options.value = [];
   try {
     const result = await fetchClusters();
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     if (result.code !== 0) {
-      if (canSwitch.value) error.value = result.msg;
+      if (canSwitch.value) {
+        error.value = result.msg;
+      }
       store.commit(CLUSTER.DELETE);
       return;
     }
@@ -174,12 +190,17 @@ async function loadClusters(initial: boolean) {
     const id = initial ? getClusterInfo()?.id : current.value.id;
     const match = options.value.find((cluster) => String(cluster.id) === String(id));
     const selected = match ?? (initial || !canSwitch.value ? options.value[0] : undefined);
-    if (selected) store.commit(CLUSTER.SWITCH, selected);
-    else store.commit(CLUSTER.DELETE);
+    if (selected) {
+      store.commit(CLUSTER.SWITCH, selected);
+    } else {
+      store.commit(CLUSTER.DELETE);
+    }
   } catch {
     // HTTP 和网络错误由请求拦截器提示，不能用旧列表代替本次权限检查。
     error.value = canSwitch.value ? '加载失败，请重新展开集群列表' : '加载失败，请刷新页面';
-    if (!disposed && (initial || !canSwitch.value)) store.commit(CLUSTER.DELETE);
+    if (!disposed && (initial || !canSwitch.value)) {
+      store.commit(CLUSTER.DELETE);
+    }
   } finally {
     loading.value = false;
     if (!disposed) {

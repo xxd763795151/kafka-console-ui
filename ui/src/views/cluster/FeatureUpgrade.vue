@@ -83,7 +83,9 @@ function showReadback(data: Features) {
 }
 
 async function upgrade() {
-  if (busy.value || done.value || confirmation.value !== props.clusterId) return;
+  if (busy.value || done.value || confirmation.value !== props.clusterId) {
+    return;
+  }
   busy.value = true;
   try {
     if (!sameCluster()) {
@@ -99,7 +101,9 @@ async function upgrade() {
     } else if (response.code === 0) {
       report.value = response.data;
       readbackError.value = response.data.readbackError ?? '';
-      if (response.data.readback) showReadback(response.data.readback);
+      if (response.data.readback) {
+        showReadback(response.data.readback);
+      }
     } else {
       failure.value = response.msg;
     }
@@ -112,7 +116,9 @@ async function upgrade() {
 }
 
 async function verify() {
-  if (busy.value || !done.value) return;
+  if (busy.value || !done.value) {
+    return;
+  }
   busy.value = true;
   readbackError.value = '';
   readback.value = null;
@@ -125,9 +131,13 @@ async function verify() {
       ...DiagnosticsApi.verifyFeatureUpgrade,
       params: { connectionId: props.connectionId, clusterId: props.clusterId },
     });
-    if (!sameCluster()) readbackError.value = switched;
-    else if (response.code === 0) showReadback(response.data);
-    else readbackError.value = response.msg;
+    if (!sameCluster()) {
+      readbackError.value = switched;
+    } else if (response.code === 0) {
+      showReadback(response.data);
+    } else {
+      readbackError.value = response.msg;
+    }
   } catch {
     readbackError.value = '未能回读，请检查连接或访问权限';
   } finally {
@@ -136,7 +146,9 @@ async function verify() {
 }
 
 function close() {
-  if (!busy.value) emit('close');
+  if (!busy.value) {
+    emit('close');
+  }
 }
 </script>
 

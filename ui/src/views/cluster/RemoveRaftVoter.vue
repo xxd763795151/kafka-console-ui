@@ -139,7 +139,9 @@ const matchState = computed(() =>
 );
 
 const readbackVoterIds = computed(() => {
-  if (!readback.value) return '—';
+  if (!readback.value) {
+    return '—';
+  }
   const ids = readback.value.replicas.filter(r => r.role === 'Voter').map(r => r.id);
   return ids.length ? ids.join('、') : '无';
 });
@@ -195,7 +197,9 @@ async function loadPreview() {
 }
 
 async function submit() {
-  if (busy.value || done.value || !plan.value || confirmation.value !== plan.value.directoryId) return;
+  if (busy.value || done.value || !plan.value || confirmation.value !== plan.value.directoryId) {
+    return;
+  }
   busy.value = true;
   failure.value = '';
   try {
@@ -216,7 +220,9 @@ async function submit() {
     } else if (response.code === 0) {
       report.value = response.data;
       readbackError.value = response.data.readbackError ?? '';
-      if (response.data.readback) applyReadback(response.data.readback);
+      if (response.data.readback) {
+        applyReadback(response.data.readback);
+      }
     } else {
       failure.value = response.msg;
     }
@@ -229,7 +235,9 @@ async function submit() {
 }
 
 async function verify() {
-  if (busy.value || !done.value || !plan.value?.clusterId) return;
+  if (busy.value || !done.value || !plan.value?.clusterId) {
+    return;
+  }
   busy.value = true;
   readbackError.value = '';
   readback.value = null;
@@ -257,7 +265,9 @@ async function verify() {
 }
 
 function close() {
-  if (!busy.value) emit('close');
+  if (!busy.value) {
+    emit('close');
+  }
 }
 
 onMounted(loadPreview);

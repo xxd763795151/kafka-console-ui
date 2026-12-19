@@ -60,10 +60,14 @@ public class ClusterConnectionForm {
                     || key.contains("${") || value.contains("${")) {
                 throw new InvalidForm("连接属性不允许指定扩展类、配置提供器、外部命令或 URL");
             }
-            if ("sasl.jaas.config".equals(key)) validateLogin(value.trim());
+            if ("sasl.jaas.config".equals(key)) {
+                validateLogin(value.trim());
+            }
             if (key.endsWith(".timeout.ms")) {
                 try {
-                    if (Integer.parseInt(value) <= 0) throw new NumberFormatException();
+                    if (Integer.parseInt(value) <= 0) {
+                        throw new NumberFormatException();
+                    }
                 } catch (NumberFormatException e) {
                     throw new InvalidForm("超时属性必须为正整数（毫秒）");
                 }
@@ -79,23 +83,35 @@ public class ClusterConnectionForm {
     }
 
     private void validateLines(String text) {
-        if (text == null) return;
+        if (text == null) {
+            return;
+        }
         boolean continuation = false;
         for (String line : text.lines().toList()) {
             String trimmed = line.stripLeading();
             if (!continuation) {
-                if (trimmed.isBlank() || trimmed.startsWith("#") || trimmed.startsWith("!")) continue;
-                if (!PROPERTY.matcher(trimmed).matches()) throw new InvalidForm("属性格式错误，请按每行 key=value 填写");
+                if (trimmed.isBlank() || trimmed.startsWith("#") || trimmed.startsWith("!")) {
+                    continue;
+                }
+                if (!PROPERTY.matcher(trimmed).matches()) {
+                    throw new InvalidForm("属性格式错误，请按每行 key=value 填写");
+                }
             }
             int i = line.length();
-            while (i > 0 && line.charAt(i - 1) == '\\') i--;
+            while (i > 0 && line.charAt(i - 1) == '\\') {
+                i--;
+            }
             continuation = (line.length() - i) % 2 != 0;
         }
-        if (continuation) throw new InvalidForm("属性末行存在未完成的续行");
+        if (continuation) {
+            throw new InvalidForm("属性末行存在未完成的续行");
+        }
     }
 
     private void validateAddresses(String addresses, String type) {
-        if (addresses == null || addresses.isBlank()) throw new InvalidForm("请填写 " + type + " 地址");
+        if (addresses == null || addresses.isBlank()) {
+            throw new InvalidForm("请填写 " + type + " 地址");
+        }
         for (String raw : addresses.split(",", -1)) {
             String address = raw.trim();
             try {
@@ -138,7 +154,9 @@ public class ClusterConnectionForm {
                     throw new InvalidForm("请检查 SASL 登录属性及结尾分号");
                 }
             }
-            if (tokens.nextToken() != StreamTokenizer.TT_EOF) throw new InvalidForm("只允许配置一个 SASL 登录模块");
+            if (tokens.nextToken() != StreamTokenizer.TT_EOF) {
+                throw new InvalidForm("只允许配置一个 SASL 登录模块");
+            }
         } catch (IOException e) {
             throw new InvalidForm("SASL 登录属性格式错误");
         }

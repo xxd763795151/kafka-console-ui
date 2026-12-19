@@ -97,7 +97,9 @@ function review() {
 }
 
 async function submit() {
-  if (saving.value || created.value || !reviewing.value) return;
+  if (saving.value || created.value || !reviewing.value) {
+    return;
+  }
   if (!props.connectionId || String(getClusterInfo()?.id) !== props.connectionId) {
     failure.value = '集群连接已变化，请刷新页面后重新核对';
     return;
@@ -123,7 +125,9 @@ async function submit() {
 }
 
 async function copySecret() {
-  if (!created.value) return;
+  if (!created.value) {
+    return;
+  }
   try {
     await navigator.clipboard.writeText(created.value.hmac);
     message.success('密钥已复制，请妥善保管并及时清空剪贴板');
@@ -133,7 +137,9 @@ async function copySecret() {
 }
 
 function close() {
-  if (saving.value) return;
+  if (saving.value) {
+    return;
+  }
   created.value = undefined;
   emit('close');
 }

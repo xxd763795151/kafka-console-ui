@@ -88,12 +88,16 @@ class ClusterConnectionIT {
         var data = JsonParser.parseString(response).getAsJsonObject().getAsJsonObject("data");
         var broker = data.getAsJsonObject("broker");
         System.out.printf("Probe %s ms, broker=%s%n", data.get("elapsedMs"), broker.get("message"));
-        if (!broker.get("connected").getAsBoolean()) return null;
+        if (!broker.get("connected").getAsBoolean()) {
+            return null;
+        }
         String id = broker.get("clusterId").getAsString();
         if (form.get("properties").contains("bootstrap.controllers=")) {
             var controller = data.getAsJsonObject("controller");
             assertEquals(success, controller.get("connected").getAsBoolean());
-            if (success) assertEquals(id, controller.get("clusterId").getAsString());
+            if (success) {
+                assertEquals(id, controller.get("clusterId").getAsString());
+            }
         }
         return id;
     }

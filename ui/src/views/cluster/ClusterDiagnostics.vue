@@ -115,9 +115,13 @@ const { data: features, loading: loadingFeatures, error: featureError, refresh: 
 const { data: quorum, loading: loadingQuorum, error: quorumError, refresh: reloadQuorum } = useDiagnostic<Quorum>(DiagnosticsApi.quorum);
 const voterCount = computed(() => quorum.value?.replicas.filter(r => r.role === 'Voter').length ?? 0);
 const canRemoveVoter = computed(() => {
-  if (!Store.state.auth.enable) return true;
+  if (!Store.state.auth.enable) {
+    return true;
+  }
   const perms = Store.state.auth.permissions;
-  if (Array.isArray(perms)) return perms.includes('cluster:quorum:remove-voter');
+  if (Array.isArray(perms)) {
+    return perms.includes('cluster:quorum:remove-voter');
+  }
   return typeof perms === 'string' && perms.split(',').includes('cluster:quorum:remove-voter');
 });
 const replicaRowKey = (record: QuorumReplica) => `${record.role}-${record.id}-${record.directoryId ?? ''}`;

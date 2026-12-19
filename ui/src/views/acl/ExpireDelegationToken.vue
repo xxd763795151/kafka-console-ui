@@ -99,7 +99,9 @@ function review() {
 }
 
 async function submit() {
-  if (saving.value || step.value !== 'review' || (immediate.value && confirmation.value !== props.token.tokenId)) return;
+  if (saving.value || step.value !== 'review' || (immediate.value && confirmation.value !== props.token.tokenId)) {
+    return;
+  }
   if (!sameCluster()) {
     failure.value = '集群连接已变化，请刷新页面后重新核对';
     return;
@@ -112,8 +114,11 @@ async function submit() {
       data: { ...tokenTarget(props.connectionId, props.token), mode: mode.value,
         expiryTimePeriodMs: immediate.value ? '' : duration.value, confirmation: confirmation.value },
     });
-    if (result.code === 0) expiry.value = result.data;
-    else failure.value = result.msg;
+    if (result.code === 0) {
+      expiry.value = result.data;
+    } else {
+      failure.value = result.msg;
+    }
   } catch {
     failure.value = '未收到操作结果，请核对令牌状态，避免重复提交';
   } finally {
@@ -124,7 +129,9 @@ async function submit() {
 }
 
 async function checkResult() {
-  if (checking.value) return;
+  if (checking.value) {
+    return;
+  }
   checking.value = true;
   try {
     const rows = sameCluster() ? await props.reload() : undefined;
@@ -145,7 +152,9 @@ async function checkResult() {
 }
 
 function close() {
-  if (!saving.value) emit('close');
+  if (!saving.value) {
+    emit('close');
+  }
 }
 </script>
 

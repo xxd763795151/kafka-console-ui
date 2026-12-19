@@ -95,13 +95,19 @@ function invalid(row: Feature) {
 
 function direction(row: Feature) {
   const value = levels[row.name];
-  if (!value || invalid(row)) return '—';
-  if (Number(value) === 0) return '停用';
+  if (!value || invalid(row)) {
+    return '—';
+  }
+  if (Number(value) === 0) {
+    return '停用';
+  }
   return Number(value) > (row.finalizedMax ?? 0) ? '升级' : '安全降级';
 }
 
 async function submit() {
-  if (loading.value || result.value || !targets.value.length || invalidTarget.value) return;
+  if (loading.value || result.value || !targets.value.length || invalidTarget.value) {
+    return;
+  }
   const sameCluster = () => props.connectionId && props.connectionId === String(getClusterInfo()?.id);
   if (!sameCluster()) {
     failure.value = '集群连接已变化，请刷新页面后重新核对';
@@ -117,7 +123,9 @@ async function submit() {
       failure.value = '集群连接已变化，请刷新页面后重新核对';
     } else if (response.code === 0) {
       result.value = response.data;
-      if (response.data.readback) emit('readback', response.data.readback);
+      if (response.data.readback) {
+        emit('readback', response.data.readback);
+      }
     } else {
       failure.value = response.msg;
     }
@@ -129,7 +137,9 @@ async function submit() {
 }
 
 function close() {
-  if (!loading.value) emit('close');
+  if (!loading.value) {
+    emit('close');
+  }
 }
 </script>
 

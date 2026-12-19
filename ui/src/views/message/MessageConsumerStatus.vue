@@ -96,7 +96,9 @@ const columns = [
 ];
 
 async function query(all: boolean, confirmationToken?: string) {
-  if (pending.value || (!all && !groupId.value.trim())) return;
+  if (pending.value || (!all && !groupId.value.trim())) {
+    return;
+  }
   pending.value = all ? "all" : "single";
   queriedAll.value = all;
   confirmed.value = !!confirmationToken;

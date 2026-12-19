@@ -110,7 +110,9 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
         try {
             clusterId = clusterId(admin);
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new FeatureUpgradePlan(null, null, "无法核对 Kafka 集群 ID，仅可预检（" + reason(ex) + "）");
         }
         if (clusterId == null || clusterId.isBlank()) {
@@ -194,7 +196,9 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
         try {
             after = featureMetadata(admin);
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new FeatureReport(results, null, null, reason(ex), null, submitted);
         }
         if (after.finalizedFeaturesEpoch().isEmpty()) {
@@ -256,7 +260,9 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
         try {
             futures = admin.updateFeatures(updates, options).values();
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return updates.entrySet().stream().map(entry -> new FeatureResult(entry.getKey(),
                     entry.getValue().maxVersionLevel(), featureError(ex, validateOnly))).toList();
         }
@@ -265,10 +271,15 @@ public class DiagnosticsServiceImpl extends KafkaConsole implements DiagnosticsS
             var future = futures.get(name);
             String error = null;
             try {
-                if (future == null) error = "Kafka 未返回操作结果";
-                else await(future);
+                if (future == null) {
+                    error = "Kafka 未返回操作结果";
+                } else {
+                    await(future);
+                }
             } catch (KafkaException ex) {
-                if (Thread.currentThread().isInterrupted()) throw ex;
+                if (Thread.currentThread().isInterrupted()) {
+                    throw ex;
+                }
                 error = featureError(ex, validateOnly);
             }
             return new FeatureResult(name, entry.getValue().maxVersionLevel(), error);

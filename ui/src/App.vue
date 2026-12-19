@@ -71,7 +71,9 @@ export default defineComponent({
     '$route.name'(name) {
       if (name === 'Login') {
         this.clusterReady = false;
-        if (store.state.auth.enable) this.deleteClusterInfo();
+        if (store.state.auth.enable) {
+          this.deleteClusterInfo();
+        }
       }
     },
   },
@@ -81,7 +83,9 @@ export default defineComponent({
     },
     showPage(): boolean {
       const page = this.$route.name;
-      if (page === 'Login') return true;
+      if (page === 'Login') {
+        return true;
+      }
       // 没有可用集群时仍需允许配置集群和分配角色权限。
       return this.clusterReady && (this.clusterId != null || page === 'Operation' || page === 'UserManage');
     },

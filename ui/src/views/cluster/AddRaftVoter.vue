@@ -189,7 +189,9 @@ const existingVoterDirs = snapshot.replicas
 const candidates = observerCandidates(snapshot);
 
 const knownKraftLevel = computed(() => {
-  if (!props.features || props.features.epoch == null) return null;
+  if (!props.features || props.features.epoch == null) {
+    return null;
+  }
   const feature = props.features.features.find(f => f.name === 'kraft.version');
   return feature?.finalizedMax ?? 0;
 });
@@ -213,8 +215,12 @@ const voterIdMsg = computed(() => voterIdError(voterId.value, existingVoterIds))
 const directoryIdMsg = computed(() => directoryIdError(directoryId.value, existingVoterDirs));
 
 function rowError(ep: EndpointInput) {
-  if (!ep.listener && !ep.host && !ep.port) return '';
-  if (!ep.host && !ep.port && ep.listener === defaultListenerName(snapshot)) return '';
+  if (!ep.listener && !ep.host && !ep.port) {
+    return '';
+  }
+  if (!ep.host && !ep.port && ep.listener === defaultListenerName(snapshot)) {
+    return '';
+  }
   return endpointError(ep);
 }
 
@@ -222,11 +228,17 @@ const duplicateEndpointMsg = computed(() => {
   const listeners = new Set<string>();
   const hostPorts = new Set<string>();
   for (const ep of endpoints) {
-    if (endpointError(ep)) continue;
-    if (listeners.has(ep.listener)) return `监听器名称 ${ep.listener} 不能重复`;
+    if (endpointError(ep)) {
+      continue;
+    }
+    if (listeners.has(ep.listener)) {
+      return `监听器名称 ${ep.listener} 不能重复`;
+    }
     listeners.add(ep.listener);
     const key = `${ep.host.toLowerCase()}\0${ep.port}`;
-    if (hostPorts.has(key)) return `监听地址 ${ep.host.includes(':') ? `[${ep.host}]` : ep.host}:${ep.port} 不能重复`;
+    if (hostPorts.has(key)) {
+      return `监听地址 ${ep.host.includes(':') ? `[${ep.host}]` : ep.host}:${ep.port} 不能重复`;
+    }
     hostPorts.add(key);
   }
   return '';
@@ -263,7 +275,9 @@ const verified = computed(() =>
 );
 
 const readbackVoterIds = computed(() => {
-  if (!readback.value) return '—';
+  if (!readback.value) {
+    return '—';
+  }
   const ids = readback.value.replicas.filter(r => r.role === 'Voter').map(r => r.id);
   return ids.length ? ids.join('、') : '无';
 });
@@ -273,9 +287,13 @@ const switched = '集群连接已变化，请刷新页面后重新核对';
 
 function applyObserver(value: string | undefined) {
   failure.value = '';
-  if (!value) return;
+  if (!value) {
+    return;
+  }
   const idx = value.indexOf(':');
-  if (idx <= 0) return;
+  if (idx <= 0) {
+    return;
+  }
   voterId.value = value.slice(0, idx);
   directoryId.value = value.slice(idx + 1);
 }
@@ -325,7 +343,9 @@ function applyReadback(data: Quorum) {
 }
 
 async function preview() {
-  if (!canPreview.value) return;
+  if (!canPreview.value) {
+    return;
+  }
   if (!sameCluster()) {
     failure.value = switched;
     return;
@@ -358,7 +378,9 @@ async function preview() {
 }
 
 async function submit() {
-  if (busy.value || done.value || !plan.value || confirmation.value !== plan.value.clusterId) return;
+  if (busy.value || done.value || !plan.value || confirmation.value !== plan.value.clusterId) {
+    return;
+  }
   busy.value = true;
   failure.value = '';
   try {
@@ -379,7 +401,9 @@ async function submit() {
     } else if (response.code === 0) {
       report.value = response.data;
       readbackError.value = response.data.readbackError ?? '';
-      if (response.data.readback) applyReadback(response.data.readback);
+      if (response.data.readback) {
+        applyReadback(response.data.readback);
+      }
     } else {
       failure.value = response.msg;
     }
@@ -392,7 +416,9 @@ async function submit() {
 }
 
 async function verify() {
-  if (busy.value || !done.value || !plan.value?.clusterId) return;
+  if (busy.value || !done.value || !plan.value?.clusterId) {
+    return;
+  }
   busy.value = true;
   readbackError.value = '';
   readback.value = null;
@@ -420,7 +446,9 @@ async function verify() {
 }
 
 function close() {
-  if (!busy.value) emit('close');
+  if (!busy.value) {
+    emit('close');
+  }
 }
 </script>
 

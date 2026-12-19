@@ -93,16 +93,22 @@ const rows = computed(() => {
   );
 });
 const emptyMessage = computed(() => {
-  if (query.value.trim()) return '没有匹配的 API';
+  if (query.value.trim()) {
+    return '没有匹配的 API';
+  }
   return onlyUnavailable.value ? '没有不可用的 API' : '暂无 API 版本信息';
 });
 
 watch([query, onlyUnavailable], () => {
-  if (scrollArea.value) scrollArea.value.scrollTop = 0;
+  if (scrollArea.value) {
+    scrollArea.value.scrollTop = 0;
+  }
 });
 
 function formatRange({ minVersion, maxVersion }: ApiDetail) {
-  if (minVersion == null || maxVersion == null) return '—';
+  if (minVersion == null || maxVersion == null) {
+    return '—';
+  }
   return minVersion === maxVersion ? String(minVersion) : `${minVersion}–${maxVersion}`;
 }
 </script>

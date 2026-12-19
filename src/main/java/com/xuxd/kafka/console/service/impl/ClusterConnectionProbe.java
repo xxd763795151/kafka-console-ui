@@ -75,7 +75,9 @@ class ClusterConnectionProbe {
         } catch (ExecutionException | TimeoutException e) {
             return failed(reason(e));
         } finally {
-            if (task != null && !task.isDone()) task.cancel(true);
+            if (task != null && !task.isDone()) {
+                task.cancel(true);
+            }
         }
     }
 
@@ -88,13 +90,17 @@ class ClusterConnectionProbe {
         props.put(REQUEST_TIMEOUT_MS_CONFIG, timeout);
         Admin admin = createAdmin(props);
         try {
-            if (controller) return describe(admin, false, true, timeout, deadline);
+            if (controller) {
+                return describe(admin, false, true, timeout, deadline);
+            }
             try {
                 return describe(admin, true, false, timeout, deadline);
             } catch (UnsupportedVersionException e) {
                 return describe(admin, false, false, timeout, deadline);
             } catch (ExecutionException e) {
-                if (!(e.getCause() instanceof UnsupportedVersionException)) throw e;
+                if (!(e.getCause() instanceof UnsupportedVersionException)) {
+                    throw e;
+                }
                 return describe(admin, false, false, timeout, deadline);
             }
         } finally {
@@ -102,7 +108,9 @@ class ClusterConnectionProbe {
             try {
                 admin.close(Duration.ofNanos(Math.min(SECONDS.toNanos(1), Math.max(0L, deadline - System.nanoTime()))));
             } finally {
-                if (interrupted) Thread.currentThread().interrupt();
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }
@@ -115,18 +123,28 @@ class ClusterConnectionProbe {
         var result = admin.describeCluster(options);
         var nodes = result.nodes().get(remainingMs(callDeadline), MILLISECONDS);
         var id = result.clusterId().get(remainingMs(callDeadline), MILLISECONDS);
-        if (id == null || id.isBlank()) return failed("未获取到集群 ID，无法验证连接");
-        if (controller) return new Endpoint(true, id, null, null, "已连通");
-        if (nodes.isEmpty()) return failed("未获取到 Broker 信息，请检查连接及权限");
+        if (id == null || id.isBlank()) {
+            return failed("未获取到集群 ID，无法验证连接");
+        }
+        if (controller) {
+            return new Endpoint(true, id, null, null, "已连通");
+        }
+        if (nodes.isEmpty()) {
+            return failed("未获取到 Broker 信息，请检查连接及权限");
+        }
         int fenced = (int) nodes.stream().filter(Node::isFenced).count();
         return new Endpoint(true, id, nodes.size() - fenced, includeFenced ? fenced : null,
                 includeFenced ? "已连通" : "已连通，当前版本不支持查询隔离状态");
     }
 
     private int remainingMs(long deadline) throws TimeoutException, InterruptedException {
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException();
+        }
         long left = NANOSECONDS.toMillis(deadline - System.nanoTime());
-        if (left <= 0) throw new TimeoutException();
+        if (left <= 0) {
+            throw new TimeoutException();
+        }
         return (int) left;
     }
 
@@ -136,13 +154,21 @@ class ClusterConnectionProbe {
 
     private String reason(Throwable error) {
         for (Throwable e = error; e != null; e = e.getCause()) {
-            if (e instanceof AuthenticationException) return "认证失败，请检查 SASL 或 SSL 配置";
-            if (e instanceof AuthorizationException) return "Kafka 拒绝访问，请检查集群权限";
-            if (e instanceof UnsupportedVersionException) return "当前集群版本不支持此查询";
-            if (e instanceof TimeoutException || e instanceof org.apache.kafka.common.errors.TimeoutException)
+            if (e instanceof AuthenticationException) {
+                return "认证失败，请检查 SASL 或 SSL 配置";
+            }
+            if (e instanceof AuthorizationException) {
+                return "Kafka 拒绝访问，请检查集群权限";
+            }
+            if (e instanceof UnsupportedVersionException) {
+                return "当前集群版本不支持此查询";
+            }
+            if (e instanceof TimeoutException || e instanceof org.apache.kafka.common.errors.TimeoutException) {
                 return "连接超时，请检查地址、网络和安全协议";
-            if (e instanceof ConfigException || e instanceof IllegalArgumentException)
+            }
+            if (e instanceof ConfigException || e instanceof IllegalArgumentException) {
                 return "客户端配置无效，请检查地址和连接属性";
+            }
         }
         return "无法连接，请检查地址、网络及认证配置";
     }

@@ -118,10 +118,14 @@ export default defineComponent({
       const configs: Record<string, string> = {};
       for (const line of formState.configs.split("\n")) {
         const separator = line.indexOf("=");
-        if (separator < 0) continue;
+        if (separator < 0) {
+          continue;
+        }
         const key = line.slice(0, separator).trim();
         const value = line.slice(separator + 1).trim();
-        if (key && value) configs[key] = value;
+        if (key && value) {
+          configs[key] = value;
+        }
       }
       loading.value = true;
       request({

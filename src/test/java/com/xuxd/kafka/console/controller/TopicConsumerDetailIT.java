@@ -46,7 +46,9 @@ class TopicConsumerDetailIT {
             int count = 0;
             for (var entry : nodeRequests.entrySet()) {
                 long delta = entry.getValue() - before.nodeRequests.getOrDefault(entry.getKey(), 0L);
-                if (delta > 0) count++;
+                if (delta > 0) {
+                    count++;
+                }
             }
             return count;
         }
@@ -146,7 +148,9 @@ class TopicConsumerDetailIT {
                     }));
                 }
                 var results = Collections.newSetFromMap(new IdentityHashMap<Detail, Boolean>());
-                for (var call : calls) results.add(call.get(15, TimeUnit.SECONDS));
+                for (var call : calls) {
+                    results.add(call.get(15, TimeUnit.SECONDS));
+                }
                 var first = results.iterator().next();
                 printRow("D3-6-threads", "SASL", first.visibleGroups(), first.totalPartitions(),
                         (System.nanoTime() - start) / 1_000_000, before, captureMetrics());
@@ -292,9 +296,13 @@ class TopicConsumerDetailIT {
                                     var r = (idx % 2 == 0)
                                             ? topicConsumers.getTopicConsumerDetail(topic, true)
                                             : topicConsumers.getTopicConsumerDetail(topic, false);
-                                    if (r.getCode() == 0) okCount.incrementAndGet();
-                                    else if (r.getMsg() != null && r.getMsg().contains("繁忙")) busyCount.incrementAndGet();
-                                    else fail("Unexpected failure: " + r.getMsg());
+                                    if (r.getCode() == 0) {
+                                        okCount.incrementAndGet();
+                                    } else if (r.getMsg() != null && r.getMsg().contains("繁忙")) {
+                                        busyCount.incrementAndGet();
+                                    } else {
+                                        fail("Unexpected failure: " + r.getMsg());
+                                    }
                                 } catch (Exception e) {
                                     throw new RuntimeException(e);
                                 } finally {
@@ -302,7 +310,9 @@ class TopicConsumerDetailIT {
                                 }
                             }));
                         }
-                        for (var f : futures) f.get(15, TimeUnit.SECONDS);
+                        for (var f : futures) {
+                            f.get(15, TimeUnit.SECONDS);
+                        }
                     } finally {
                         concPool.shutdownNow();
                     }
@@ -391,7 +401,9 @@ class TopicConsumerDetailIT {
 
     private void ensureGroups(Admin admin, String prefix, List<String> created, int target, TopicPartition otherP0) throws Exception {
         int current = created.size();
-        if (current >= target) return;
+        if (current >= target) {
+            return;
+        }
         var pool = Executors.newFixedThreadPool(16);
         try {
             var futures = new ArrayList<Future<?>>();
@@ -407,7 +419,9 @@ class TopicConsumerDetailIT {
                     }
                 }));
             }
-            for (var f : futures) f.get(60, TimeUnit.SECONDS);
+            for (var f : futures) {
+                f.get(60, TimeUnit.SECONDS);
+            }
         } finally {
             pool.shutdownNow();
         }
@@ -429,15 +443,23 @@ class TopicConsumerDetailIT {
             for (var entry : admin.metrics().entrySet()) {
                 var name = entry.getKey();
                 Object raw = entry.getValue().metricValue();
-                if (!(raw instanceof Number num)) continue;
+                if (!(raw instanceof Number num)) {
+                    continue;
+                }
                 long val = num.longValue();
                 if ("admin-client-metrics".equals(name.group())) {
-                    if ("request-total".equals(name.name())) requests += val;
-                    else if ("incoming-byte-total".equals(name.name())) incoming += val;
-                    else if ("outgoing-byte-total".equals(name.name())) outgoing += val;
+                    if ("request-total".equals(name.name())) {
+                        requests += val;
+                    } else if ("incoming-byte-total".equals(name.name())) {
+                        incoming += val;
+                    } else if ("outgoing-byte-total".equals(name.name())) {
+                        outgoing += val;
+                    }
                 } else if ("admin-client-node-metrics".equals(name.group()) && "request-total".equals(name.name())) {
                     String nodeId = name.tags().get("node-id");
-                    if (nodeId != null) nodeRequests.merge(nodeId, val, Long::sum);
+                    if (nodeId != null) {
+                        nodeRequests.merge(nodeId, val, Long::sum);
+                    }
                 }
             }
             return new Metrics(requests, incoming, outgoing, nodeRequests);

@@ -85,8 +85,12 @@ const rows = computed(() => {
     (row.target.transactionalId.toLowerCase().includes(term) || row.target.producerId.includes(term)));
 });
 function duration(ms: number) {
-  if (ms < 1000) return ms + ' ms';
-  if (ms < 60000) return ms / 1000 + ' 秒';
+  if (ms < 1000) {
+    return ms + ' ms';
+  }
+  if (ms < 60000) {
+    return ms / 1000 + ' 秒';
+  }
   const hours = Math.floor(ms / 3600000);
   const minutes = Math.floor(ms / 60000) % 60;
   return (hours ? hours + ' 小时 ' : '') + minutes + ' 分 ' + Math.floor(ms / 1000) % 60 + ' 秒';

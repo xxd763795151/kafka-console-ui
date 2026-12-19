@@ -85,7 +85,9 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
     private def partitionDetails(group: ConsumerGroupDescription,
                                  offsets: Map[TopicPartition, OffsetAndMetadata]): List[TopicPartitionConsumeInfo] = {
         val committed = offsets.filter(_._2 != null)
-        if (committed.isEmpty) return List.empty
+        if (committed.isEmpty) {
+            return List.empty
+        }
 
         val endOffsets = withAdminClientAndCatchError(admin => {
             val requests = committed.keysIterator.map(tp => tp -> OffsetSpec.latest()).toMap

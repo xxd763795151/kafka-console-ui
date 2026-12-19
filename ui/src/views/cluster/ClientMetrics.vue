@@ -166,13 +166,20 @@ function addSelector(key: string) {
 }
 
 function cancel() {
-  if (saving.value) return;
-  if (mode.value === 'list') emit('close');
-  else mode.value = 'list';
+  if (saving.value) {
+    return;
+  }
+  if (mode.value === 'list') {
+    emit('close');
+  } else {
+    mode.value = 'list';
+  }
 }
 
 async function submit() {
-  if (!data.value || saving.value) return;
+  if (!data.value || saving.value) {
+    return;
+  }
   const deleting = mode.value === 'delete';
   const api = deleting ? KafkaConfigApi.deleteClientMetrics : KafkaConfigApi.saveClientMetrics;
   const target = { connectionId: data.value.connectionId, name: form.value.name, previous: previous.value };

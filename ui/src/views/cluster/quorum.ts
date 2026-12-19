@@ -95,13 +95,17 @@ export function defaultListenerName(quorum: Quorum | undefined): string {
   const first = voter?.endpoints[0];
   if (first) {
     const idx = first.indexOf('://');
-    if (idx > 0) return first.slice(0, idx);
+    if (idx > 0) {
+      return first.slice(0, idx);
+    }
   }
   return 'CONTROLLER';
 }
 
 export function observerCandidates(quorum: Quorum | undefined): QuorumReplica[] {
-  if (!quorum) return [];
+  if (!quorum) {
+    return [];
+  }
   const voterIds = new Set(quorum.replicas.filter(r => r.role === 'Voter').map(r => r.id));
   return quorum.replicas.filter(r => r.role === 'Observer' && r.directoryId && !voterIds.has(r.id));
 }
@@ -112,30 +116,56 @@ export function formatEndpoint(ep: EndpointInput): string {
 }
 
 export function voterIdError(value: string, existingVoterIds: number[]): string {
-  if (!value) return '请填写节点 ID';
-  if (!VOTER_ID_RE.test(value) || Number(value) > MAX_INT) return '节点 ID 须为 0 至 2147483647 之间的整数';
-  if (existingVoterIds.includes(Number(value))) return `节点 ${value} 已在当前 Voter 列表中`;
+  if (!value) {
+    return '请填写节点 ID';
+  }
+  if (!VOTER_ID_RE.test(value) || Number(value) > MAX_INT) {
+    return '节点 ID 须为 0 至 2147483647 之间的整数';
+  }
+  if (existingVoterIds.includes(Number(value))) {
+    return `节点 ${value} 已在当前 Voter 列表中`;
+  }
   return '';
 }
 
 export function directoryIdError(value: string, existingVoterDirs: string[]): string {
-  if (!value) return '请填写目录 ID';
-  if (value !== value.trim()) return '目录 ID 不能包含首尾空格';
-  if (!UUID_RE.test(value)) return '目录 ID 须为 22 位 Kafka Base64 UUID（取自 meta.properties）';
-  if (RESERVED_UUIDS.has(value)) return '目录 ID 不能为保留值';
-  if (existingVoterDirs.includes(value)) return '该目录 ID 已被现有 Voter 使用';
+  if (!value) {
+    return '请填写目录 ID';
+  }
+  if (value !== value.trim()) {
+    return '目录 ID 不能包含首尾空格';
+  }
+  if (!UUID_RE.test(value)) {
+    return '目录 ID 须为 22 位 Kafka Base64 UUID（取自 meta.properties）';
+  }
+  if (RESERVED_UUIDS.has(value)) {
+    return '目录 ID 不能为保留值';
+  }
+  if (existingVoterDirs.includes(value)) {
+    return '该目录 ID 已被现有 Voter 使用';
+  }
   return '';
 }
 
 export function endpointError(ep: EndpointInput): string {
-  if (!ep.listener) return '请填写监听器名称';
+  if (!ep.listener) {
+    return '请填写监听器名称';
+  }
   if (ep.listener !== ep.listener.trim() || !LISTENER_RE.test(ep.listener)) {
     return '监听器名称须全部大写，仅含字母、数字、点、下划线或短横线';
   }
-  if (!ep.host) return '请填写监听主机';
-  if (ep.host !== ep.host.trim()) return '监听主机不能包含首尾空格';
-  if (ep.host.includes('[') || ep.host.includes(']')) return 'IPv6 主机无需包含方括号，例如 ::1';
-  if (/[\s/,@?#\\;]/.test(ep.host)) return '监听主机包含非法字符';
+  if (!ep.host) {
+    return '请填写监听主机';
+  }
+  if (ep.host !== ep.host.trim()) {
+    return '监听主机不能包含首尾空格';
+  }
+  if (ep.host.includes('[') || ep.host.includes(']')) {
+    return 'IPv6 主机无需包含方括号，例如 ::1';
+  }
+  if (/[\s/,@?#\\;]/.test(ep.host)) {
+    return '监听主机包含非法字符';
+  }
   if (ep.host === '0.0.0.0' || ep.host === '::' || /^0(?::0){7}$/.test(ep.host)) {
     return '监听主机不能为通配地址（如 0.0.0.0 或 ::）';
   }

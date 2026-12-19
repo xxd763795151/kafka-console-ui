@@ -162,14 +162,23 @@ export default defineComponent({
           ...KafkaConfigApi.getTopicConfig,
           params: { topic: props.topic },
         });
-        if (id !== requestId) return;
-        if (res.code === 0) data.value = res.data;
-        else error.value = res.msg || "无法读取 Topic 配置";
+        if (id !== requestId) {
+          return;
+        }
+        if (res.code === 0) {
+          data.value = res.data;
+        } else {
+          error.value = res.msg || "无法读取 Topic 配置";
+        }
       } catch {
-        if (id === requestId) error.value = "无法读取 Topic 配置，请检查连接和访问权限。";
+        if (id === requestId) {
+          error.value = "无法读取 Topic 配置，请检查连接和访问权限。";
+        }
       } finally {
         if (id === requestId) {
-          if (error.value) data.value = [];
+          if (error.value) {
+            data.value = [];
+          }
           loading.value = false;
         }
       }
@@ -183,7 +192,9 @@ export default defineComponent({
           ...KafkaConfigApi.deleteTopicConfig,
           data: { name: record.name, entity: props.topic },
         });
-        if (id !== requestId) return;
+        if (id !== requestId) {
+          return;
+        }
         if (res.code !== 0) {
           notification.error({ message: "恢复默认失败", description: res.msg });
         } else {
@@ -193,7 +204,9 @@ export default defineComponent({
       } catch {
         // The request interceptor reports transport errors.
       } finally {
-        if (id === requestId) loading.value = false;
+        if (id === requestId) {
+          loading.value = false;
+        }
       }
     }
 

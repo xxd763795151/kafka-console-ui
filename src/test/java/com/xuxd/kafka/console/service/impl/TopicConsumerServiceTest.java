@@ -129,7 +129,9 @@ class TopicConsumerServiceTest {
         describePartitions(0);
         var p0 = new TopicPartition(TOPIC, 0);
         var commits = new HashMap<String, Map<TopicPartition, OffsetAndMetadata>>();
-        for (String group : groups) commits.put(group, Map.of(p0, new OffsetAndMetadata(0)));
+        for (String group : groups) {
+            commits.put(group, Map.of(p0, new OffsetAndMetadata(0)));
+        }
         stubOffsets(commits, Map.of());
         stubDescribeGroups(Map.of(), Map.of());
         stubEndOffsets(Map.of(p0, 10L), Map.of());

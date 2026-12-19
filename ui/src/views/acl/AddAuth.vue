@@ -78,17 +78,26 @@ watch([() => form.host, retry], ([host], _, onCleanup) => {
   version.value = '';
   failure.value = '';
   hostError.value = host.trim() ? '' : '请输入主机，匹配所有主机请填写 *';
-  if (!cidr.value) return;
+  if (!cidr.value) {
+    return;
+  }
 
   let active = true;
   const timer = window.setTimeout(async () => {
     try {
       const res = await request<unknown, Result<string>>({ ...KafkaAclApi.validateHost, data: { host } });
-      if (!active) return;
-      if (res.code === 0) version.value = res.data;
-      else hostError.value = res.msg;
+      if (!active) {
+        return;
+      }
+      if (res.code === 0) {
+        version.value = res.data;
+      } else {
+        hostError.value = res.msg;
+      }
     } catch {
-      if (active) hostError.value = '无法校验 CIDR 主机，请重试';
+      if (active) {
+        hostError.value = '无法校验 CIDR 主机，请重试';
+      }
     }
   }, 350);
   onCleanup(() => {
@@ -100,15 +109,20 @@ watch([() => form.host, retry], ([host], _, onCleanup) => {
 onMounted(async () => {
   try {
     const res = await request<unknown, Result<string[]>>(KafkaAclApi.getOperationList);
-    if (res.code === 0) operations.value = res.data;
-    else message.error(res.msg);
+    if (res.code === 0) {
+      operations.value = res.data;
+    } else {
+      message.error(res.msg);
+    }
   } catch {
     // The request interceptor reports transport errors.
   }
 });
 
 async function submit() {
-  if (saving.value || !hostReady.value) return;
+  if (saving.value || !hostReady.value) {
+    return;
+  }
   saving.value = true;
   failure.value = '';
   try {

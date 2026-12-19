@@ -224,7 +224,9 @@ const controllerColumns = [
 
 const controllerIdMsg = computed(() => validateControllerId(controllerIdInput.value));
 const metadataVersionWarning = computed(() => {
-  if (!snapshot.value) return '';
+  if (!snapshot.value) {
+    return '';
+  }
   if (snapshot.value.metadataVersionLevel == null) {
     return '注销 Controller 需要 metadata.version ≥ 4.4-IV2（级别 33），集群未报告生效级别';
   }
@@ -246,8 +248,12 @@ const canSubmit = computed(() =>
 );
 
 const modalTitle = computed(() => {
-  if (done.value) return '注销 Controller 结果';
-  if (plan.value) return '核对并确认注销 Controller';
+  if (done.value) {
+    return '注销 Controller 结果';
+  }
+  if (plan.value) {
+    return '核对并确认注销 Controller';
+  }
   return '注销 Controller';
 });
 
@@ -255,8 +261,12 @@ const targetControllerId = computed(() => plan.value?.controllerId ?? Number(con
 const targetAddress = computed(() => plan.value?.address ?? report.value?.address ?? '');
 const matchState = computed(() => matchUnregisteredController(readback.value, targetControllerId.value));
 const readbackControllerIds = computed(() => {
-  if (!readback.value) return '—';
-  if (!readback.value.controllerListAvailable) return '未直连获取';
+  if (!readback.value) {
+    return '—';
+  }
+  if (!readback.value.controllerListAvailable) {
+    return '未直连获取';
+  }
   return readback.value.controllers.length ? readback.value.controllers.map(c => c.id).join('、') : '无';
 });
 
@@ -269,7 +279,9 @@ function selectController(id: number) {
 }
 
 function backToSelect() {
-  if (busy.value) return;
+  if (busy.value) {
+    return;
+  }
   plan.value = null;
   confirmation.value = '';
   acknowledgeRisk.value = false;
@@ -278,7 +290,9 @@ function backToSelect() {
 }
 
 async function loadSnapshot() {
-  if (loadingSnapshot.value) return;
+  if (loadingSnapshot.value) {
+    return;
+  }
   if (!sameCluster()) {
     snapshotError.value = switched;
     return;
@@ -294,7 +308,9 @@ async function loadSnapshot() {
       snapshotError.value = switched;
     } else if (response.code === 0) {
       snapshot.value = response.data;
-      if (response.data.quorum) emit('readback', response.data.quorum);
+      if (response.data.quorum) {
+        emit('readback', response.data.quorum);
+      }
     } else {
       snapshotError.value = response.msg;
     }
@@ -306,7 +322,9 @@ async function loadSnapshot() {
 }
 
 async function loadPreview() {
-  if (!canPreview.value) return;
+  if (!canPreview.value) {
+    return;
+  }
   if (!sameCluster()) {
     previewError.value = switched;
     return;
@@ -339,7 +357,9 @@ async function loadPreview() {
 }
 
 async function submit() {
-  if (!canSubmit.value || done.value || !plan.value) return;
+  if (!canSubmit.value || done.value || !plan.value) {
+    return;
+  }
   busy.value = true;
   failure.value = '';
   try {
@@ -363,7 +383,9 @@ async function submit() {
       readbackError.value = response.data.readbackError ?? '';
       if (response.data.readback) {
         readback.value = response.data.readback;
-        if (response.data.readback.quorum) emit('readback', response.data.readback.quorum);
+        if (response.data.readback.quorum) {
+          emit('readback', response.data.readback.quorum);
+        }
       }
     } else {
       failure.value = response.msg;
@@ -377,7 +399,9 @@ async function submit() {
 }
 
 async function verify() {
-  if (busy.value || !done.value || !plan.value?.clusterId) return;
+  if (busy.value || !done.value || !plan.value?.clusterId) {
+    return;
+  }
   busy.value = true;
   readbackError.value = '';
   readback.value = null;
@@ -394,7 +418,9 @@ async function verify() {
       readbackError.value = switched;
     } else if (response.code === 0) {
       readback.value = response.data;
-      if (response.data.quorum) emit('readback', response.data.quorum);
+      if (response.data.quorum) {
+        emit('readback', response.data.quorum);
+      }
     } else {
       readbackError.value = response.msg;
     }
@@ -406,7 +432,9 @@ async function verify() {
 }
 
 function close() {
-  if (!busy.value) emit('close');
+  if (!busy.value) {
+    emit('close');
+  }
 }
 
 onMounted(loadSnapshot);

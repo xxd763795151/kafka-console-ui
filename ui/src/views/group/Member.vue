@@ -120,19 +120,25 @@ const removing = ref(false);
 const notice = ref<{ type: 'success' | 'warning'; message: string }>();
 
 function confirmStatic(member: Member) {
-  if (!member.instanceId) return;
+  if (!member.instanceId) {
+    return;
+  }
   confirmation.value = '';
   pending.value = { scope: 'STATIC', members: [member], expected: member.instanceId };
 }
 
 function confirmAll() {
-  if (!data.value?.length) return;
+  if (!data.value?.length) {
+    return;
+  }
   confirmation.value = '';
   pending.value = { scope: 'ALL', members: data.value, expected: props.group };
 }
 
 async function remove() {
-  if (!pending.value || !confirmed.value || removing.value || !canRemove.value) return;
+  if (!pending.value || !confirmed.value || removing.value || !canRemove.value) {
+    return;
+  }
   removing.value = true;
   notice.value = undefined;
   const members = pending.value.members.map(({ memberId, instanceId, clientId, host, epoch }) =>

@@ -67,7 +67,9 @@ function review() {
 }
 
 async function submit() {
-  if (saving.value || !reviewing.value || failure.value || expiry.value !== undefined) return;
+  if (saving.value || !reviewing.value || failure.value || expiry.value !== undefined) {
+    return;
+  }
   if (!props.connectionId || String(getClusterInfo()?.id) !== props.connectionId) {
     failure.value = '集群连接已变化，请刷新页面后重新核对';
     return;
@@ -92,7 +94,9 @@ async function submit() {
 }
 
 function close() {
-  if (!saving.value) emit('close');
+  if (!saving.value) {
+    emit('close');
+  }
 }
 </script>
 

@@ -78,7 +78,9 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
             var result = response.getData();
             detail.setConsumerWarning(result.warning());
             for (Row row : result.rows()) {
-                if (row.committedOffset() == null) continue;
+                if (row.committedOffset() == null) {
+                    continue;
+                }
                 var consumer = new MessageDetailVO.ConsumerVO();
                 consumer.setGroupId(row.groupId());
                 consumer.setStatus(row.status());
@@ -143,14 +145,18 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
         var partitions = new ArrayList<>(describeTopicPartitions(admin, tp.topic(), deadline, clock));
         // 首批包含消息所在分区。一旦确认该组与 Topic 相关，就无需再查后面的分区。
         int current = partitions.indexOf(tp);
-        if (current < 0) throw new UnknownTopicOrPartitionException();
+        if (current < 0) {
+            throw new UnknownTopicOrPartitionException();
+        }
         Collections.swap(partitions, 0, current);
         return partitions;
     }
 
     private Result readOffsets(Admin admin, List<String> groups, TopicPartition tp, long offset,
                                boolean filterByTopic, long deadline) {
-        if (groups.isEmpty()) return new Result(0, null, List.of(), null);
+        if (groups.isEmpty()) {
+            return new Result(0, null, List.of(), null);
+        }
         var partitions = filterByTopic ? topicPartitions(admin, tp, deadline) : List.of(tp);
         var progress = groups.stream().map(GroupProgress::new).toList();
         int batchSize = groupBatchSize(partitions.size());
@@ -167,10 +173,15 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
         var rows = new ArrayList<Row>();
         int failed = 0, pending = 0;
         for (var group : progress) {
-            if (group.error != null) failed++;
-            else if (!group.done) pending++;
+            if (group.error != null) {
+                failed++;
+            } else if (!group.done) {
+                pending++;
+            }
             // 未确认关联的失败组只计入告警，不把无关组 ID 返回给页面。
-            if (group.done && (!filterByTopic || group.related)) rows.add(group.row(offset));
+            if (group.done && (!filterByTopic || group.related)) {
+                rows.add(group.row(offset));
+            }
         }
         String warning = failed == 0 && pending == 0 ? null :
                 "查询不完整，" + failed + " 个组失败，" + pending + " 个组未查完" + (stopped == null ? "" : "（" + stopped + "）");
@@ -185,18 +196,26 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
             var spec = new ListConsumerGroupOffsetsSpec().topicPartitions(slice);
             var requests = new LinkedHashMap<String, ListConsumerGroupOffsetsSpec>();
             for (var group : groups) {
-                if (!group.done) requests.put(group.id, spec);
+                if (!group.done) {
+                    requests.put(group.id, spec);
+                }
             }
-            if (requests.isEmpty()) return;
+            if (requests.isEmpty()) {
+                return;
+            }
             var result = admin.listConsumerGroupOffsets(requests,
                     new ListConsumerGroupOffsetsOptions().timeoutMs(timeoutMs(deadline, clock)));
             for (var group : groups) {
-                if (group.done) continue;
+                if (group.done) {
+                    continue;
+                }
                 try {
                     var offsets = await(result.partitionsToOffsetAndMetadata(group.id), deadline, clock);
                     group.accept(offsets, slice, tp, end == partitions.size());
                 } catch (RuntimeException e) {
-                    if (Thread.currentThread().isInterrupted()) throw e;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw e;
+                    }
                     group.error = reason(e);
                     group.done = true;
                 }
@@ -222,22 +241,30 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
                 var metadata = offsets.get(partition);
                 if (metadata != null) {
                     related = true;
-                    if (partition.equals(current)) committed = metadata.offset();
+                    if (partition.equals(current)) {
+                        committed = metadata.offset();
+                    }
                 } else if (!offsets.containsKey(partition)) {
                     // Kafka Admin 会跳过分区级错误，只有显式 null 才能认定无提交。
                     missingPartition = true;
-                    if (partition.equals(current)) error = "未返回当前分区的位点";
+                    if (partition.equals(current)) {
+                        error = "未返回当前分区的位点";
+                    }
                 }
             }
             done = related || last;
-            if (last && !related && missingPartition) error = "部分分区位点未返回";
+            if (last && !related && missingPartition) {
+                error = "部分分区位点未返回";
+            }
         }
 
         Row row(long offset) {
             if (committed != null) {
                 return new Row(id, committed > offset ? "consumed" : "unconsume", committed.toString(), null);
             }
-            if (error != null) return new Row(id, "failed", null, error);
+            if (error != null) {
+                return new Row(id, "failed", null, error);
+            }
             return new Row(id, "no_commit", null, null);
         }
     }

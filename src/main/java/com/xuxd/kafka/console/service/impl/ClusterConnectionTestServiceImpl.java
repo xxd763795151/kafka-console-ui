@@ -41,13 +41,19 @@ public class ClusterConnectionTestServiceImpl implements ClusterConnectionTestSe
         }
         if (edit) {
             clusterRoles.requireClusterAccess(form.getId());
-            if (clusters.selectById(form.getId()) == null) return response.failed("该集群配置已不存在");
+            if (clusters.selectById(form.getId()) == null) {
+                return response.failed("该集群配置已不存在");
+            }
         }
         var report = probe.test(ContextConfig.from(connectionForm.parse(form)));
         response.data(report);
-        if (!report.broker().connected()) return response.failed("Broker 连接失败");
+        if (!report.broker().connected()) {
+            return response.failed("Broker 连接失败");
+        }
         if (report.controller() != null) {
-            if (!report.controller().connected()) return response.failed("Broker 已连通，Controller 验证失败");
+            if (!report.controller().connected()) {
+                return response.failed("Broker 已连通，Controller 验证失败");
+            }
             if (!report.controller().clusterId().equals(report.broker().clusterId())) {
                 return response.failed("Broker 与 Controller 的集群 ID 不一致");
             }

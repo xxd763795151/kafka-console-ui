@@ -116,7 +116,9 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
                     await(admin.addRaftVoter(plan.voterId(), plan.directoryId(), plan.endpoints(), options).all());
                     accepted = true;
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     error = addVoterError(ex, plan.voterId());
                 }
                 return readBackQuorum(admin, before, plan, accepted, error);
@@ -195,7 +197,9 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
                     await(admin.removeRaftVoter(plan.voterId(), plan.directoryId(), options).all());
                     accepted = true;
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     error = removeVoterError(ex, plan.voterId());
                 }
                 return readBackAfterRemoval(admin, before, plan, accepted, error);
@@ -286,7 +290,9 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
         var existingAddresses = new HashMap<String, Integer>();
         if (quorum.nodes() != null) {
             for (var entry : quorum.nodes().entrySet()) {
-                if (entry.getValue() == null || entry.getValue().endpoints() == null) continue;
+                if (entry.getValue() == null || entry.getValue().endpoints() == null) {
+                    continue;
+                }
                 for (var ep : entry.getValue().endpoints()) {
                     existingAddresses.put(canonicalHostPort(ep.host(), ep.port()), entry.getKey());
                 }
@@ -377,7 +383,9 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
             return new AddVoterReport(plan.voterId(), plan.directoryId().toString(), plan.formattedEndpoints(),
                     accepted, error, null, false, false, false, ex.getMessage());
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new AddVoterReport(plan.voterId(), plan.directoryId().toString(), plan.formattedEndpoints(),
                     accepted, error, null, false, false, false, reason(ex));
         }
@@ -574,7 +582,9 @@ public class QuorumVoterServiceImpl extends KafkaConsole implements QuorumVoterS
             return new RemoveVoterReport(plan.voterId(), plan.directoryId().toString(), accepted, error,
                     null, false, false, ex.getMessage());
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new RemoveVoterReport(plan.voterId(), plan.directoryId().toString(), accepted, error,
                     null, false, false, reason(ex));
         }

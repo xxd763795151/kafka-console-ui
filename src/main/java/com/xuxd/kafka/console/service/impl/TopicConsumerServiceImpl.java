@@ -59,8 +59,12 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
     public ResponseData<Set<String>> getSubscribedGroups(String topic) {
         var result = query(topic, false, false);
         var response = new ResponseData<Set<String>>();
-        if (result.error() != null) return response.failed(result.error());
-        if (result.warning() != null && result.ids().isEmpty()) return response.failed(result.warning());
+        if (result.error() != null) {
+            return response.failed(result.error());
+        }
+        if (result.warning() != null && result.ids().isEmpty()) {
+            return response.failed(result.warning());
+        }
         response.data(new LinkedHashSet<>(result.ids()));
         return result.warning() == null ? response.success() : response.success(result.warning());
     }
@@ -68,7 +72,9 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
     private Result query(String topic, boolean refresh, boolean details) {
         var context = ContextConfigHolder.CONTEXT_CONFIG.get();
         var grants = clusterRoles.requireClusterAccess(context.getClusterInfoId());
-        if (topic == null || topic.isBlank()) return Result.failed("请指定有效的 Topic");
+        if (topic == null || topic.isBlank()) {
+            return Result.failed("请指定有效的 Topic");
+        }
         try {
             long deadline = clock.read() + MILLISECONDS.toNanos(TIMEOUT_MS);
             var key = new TopicSubscriptionCache.Key(ConsumerQueryScope.current(grants), topic);
@@ -81,7 +87,9 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
 
     private Result loadSubscriptions(Admin admin, String topic, TopicSubscriptionCache.Load load, long deadline) {
         var partitions = describeTopicPartitions(admin, topic, deadline, clock);
-        if (partitions.isEmpty()) return Result.failed("未获取到 Topic 分区，无法确认消费组");
+        if (partitions.isEmpty()) {
+            return Result.failed("未获取到 Topic 分区，无法确认消费组");
+        }
         var candidates = load.candidates();
         boolean fromCache = candidates != null;
         if (!fromCache) {
@@ -95,8 +103,12 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
         var related = scan.related();
         var ids = related.stream().map(g -> g.id).toList();
         var idsOnly = new Result(ids, null, buildTopWarning(scan, List.of(), 0), null);
-        if (related.isEmpty() && idsOnly.warning() == null) checkRemainingMs(deadline, clock);
-        if (subscriptions.finishIfIdsOnly(load, idsOnly, deadline)) return idsOnly;
+        if (related.isEmpty() && idsOnly.warning() == null) {
+            checkRemainingMs(deadline, clock);
+        }
+        if (subscriptions.finishIfIdsOnly(load, idsOnly, deadline)) {
+            return idsOnly;
+        }
 
         var members = related.isEmpty() ? MemberResult.EMPTY : describeMembers(admin, topic, related, deadline);
         var endOffsets = related.isEmpty() ? EndOffsetResult.EMPTY : fetchEndOffsets(admin, related, deadline);
@@ -136,7 +148,9 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
                 related.add(group);
             } else if (group.offsetError != null || !group.missingPartitions.isEmpty()) {
                 failed++;
-                if (failureReason == null) failureReason = group.offsetError;
+                if (failureReason == null) {
+                    failureReason = group.offsetError;
+                }
             } else if (!group.finished) {
                 pending++;
             }

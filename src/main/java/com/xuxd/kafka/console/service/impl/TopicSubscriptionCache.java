@@ -92,11 +92,15 @@ final class TopicSubscriptionCache {
         }
         try {
             var result = loader.apply(load);
-            if (!load.future.isDone()) finish(load, result, deadline);
+            if (!load.future.isDone()) {
+                finish(load, result, deadline);
+            }
             return result;
         } catch (RuntimeException | Error e) {
             synchronized (this) {
-                if (inFlight.remove(key, load)) entries.invalidate(key);
+                if (inFlight.remove(key, load)) {
+                    entries.invalidate(key);
+                }
             }
             load.future.completeExceptionally(e);
             throw e;
@@ -118,7 +122,9 @@ final class TopicSubscriptionCache {
 
     // 只查组 ID 时省去成员、末端位点请求。若扫描途中有详情请求加入，继续用同一批位点计算积压。
     synchronized boolean finishIfIdsOnly(Load load, Result ids, long deadline) {
-        if (load.details) return false;
+        if (load.details) {
+            return false;
+        }
         finish(load, ids, deadline);
         return true;
     }
@@ -133,8 +139,11 @@ final class TopicSubscriptionCache {
                 entries.put(load.key, new Entry(result.ids(), now + SECONDS.toNanos(ttl)));
             } else if (!load.cached.ids().equals(result.ids())) {
                 // 候选组消失不等于全量扫描无匹配。缩小候选范围时也不延长上次全量扫描的有效期。
-                if (result.ids().isEmpty()) entries.invalidate(load.key);
-                else entries.put(load.key, new Entry(result.ids(), load.cached.expiresAt()));
+                if (result.ids().isEmpty()) {
+                    entries.invalidate(load.key);
+                } else {
+                    entries.put(load.key, new Entry(result.ids(), load.cached.expiresAt()));
+                }
             }
         }
         load.future.complete(result);

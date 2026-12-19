@@ -129,7 +129,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
                     await(admin.unregisterBroker(plan.brokerId(), options).all());
                     accepted = true;
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     error = unregisterError(ex, plan.brokerId());
                 }
                 return readBackBrokers(admin, plan, accepted, error);
@@ -233,7 +235,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
             if (all != null) {
                 for (var entry : all.entrySet()) {
                     var value = entry.getValue();
-                    if (value == null) continue;
+                    if (value == null) {
+                        continue;
+                    }
                     if (containsId(value.replicas(), brokerId)
                             || containsId(value.addingReplicas(), brokerId)
                             || containsId(value.removingReplicas(), brokerId)) {
@@ -242,7 +246,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
                 }
             }
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             reassignmentCheckFailed = true;
             reassignmentError = ex instanceof ClusterAuthorizationException
                     ? "缺少集群级 DESCRIBE 权限" : reason(ex);
@@ -253,7 +259,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
             Set<String> names = await(admin.listTopics(withTimeoutMs(new ListTopicsOptions().listInternal(true))).names());
             topicNames = names == null ? List.of() : names.stream().sorted().toList();
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             String note = "无法列举 Topic（" + reason(ex) + "），未能确认该 Broker 是否仍承载分区副本";
             if (reassignmentCheckFailed) {
                 note += "；且未能核查进行中的副本重分配（" + reassignmentError + "）";
@@ -290,7 +298,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
                 } catch (UnknownTopicOrPartitionException ex) {
                     continue;
                 } catch (KafkaException ex) {
-                    if (Thread.currentThread().isInterrupted()) throw ex;
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw ex;
+                    }
                     failedTopics++;
                     continue;
                 }
@@ -312,14 +322,26 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
                     seenPartitions.add(tp);
                     affectedTopics.add(desc.name());
                     affectedPartitions++;
-                    if (inIsr) isrPartitions++;
-                    if (inElr) elrPartitions++;
-                    if (leader) leaderPartitions++;
+                    if (inIsr) {
+                        isrPartitions++;
+                    }
+                    if (inElr) {
+                        elrPartitions++;
+                    }
+                    if (leader) {
+                        leaderPartitions++;
+                    }
                     boolean singleReplica = inReplicas && replicas.size() == 1;
-                    if (singleReplica) singleReplicaPartitions++;
+                    if (singleReplica) {
+                        singleReplicaPartitions++;
+                    }
                     boolean soleCandidate = isSoleCandidate(p, brokerId, inIsr, inElr);
-                    if (soleCandidate) soleCandidatePartitions++;
-                    if (reassigning) ongoingReassignments++;
+                    if (soleCandidate) {
+                        soleCandidatePartitions++;
+                    }
+                    if (reassigning) {
+                        ongoingReassignments++;
+                    }
                     if (samples.size() < MAX_SAMPLE_PARTITIONS) {
                         samples.add(new AffectedPartition(desc.name(), p.partition(), desc.isInternal(),
                                 inIsr, inElr, leader, singleReplica, soleCandidate, reassigning, replicas));
@@ -331,7 +353,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
         // 若存在因 Topic ACL 不可见但仍在重分配中的分区，一并计入风险样本。
         for (var entry : reassigningMap.entrySet()) {
             TopicPartition tp = entry.getKey();
-            if (seenPartitions.contains(tp)) continue;
+            if (seenPartitions.contains(tp)) {
+                continue;
+            }
             PartitionReassignment r = entry.getValue();
             List<Integer> replicas = r.replicas() == null ? List.of() : List.copyOf(r.replicas());
             affectedTopics.add(tp.topic());
@@ -390,7 +414,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
     }
 
     private static boolean isSoleCandidate(TopicPartitionInfo p, int brokerId, boolean inIsr, boolean inElr) {
-        if (!inIsr && !inElr) return false;
+        if (!inIsr && !inElr) {
+            return false;
+        }
         boolean otherInIsr = p.isr() != null && p.isr().stream().anyMatch(n -> n.id() != brokerId);
         boolean otherInElr = p.elr() != null && p.elr().stream().anyMatch(n -> n.id() != brokerId);
         return !otherInIsr && !otherInElr;
@@ -402,7 +428,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
             return quorum != null && quorum.voters() != null
                     && quorum.voters().stream().anyMatch(v -> v.replicaId() == brokerId);
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return false;
         }
     }
@@ -470,7 +498,9 @@ public class BrokerAdminServiceImpl extends KafkaConsole implements BrokerAdminS
             return new UnregisterBrokerReport(plan.brokerId(), plan.host(), plan.port(), plan.rack(),
                     accepted, error, null, false, false, ex.getMessage());
         } catch (KafkaException ex) {
-            if (Thread.currentThread().isInterrupted()) throw ex;
+            if (Thread.currentThread().isInterrupted()) {
+                throw ex;
+            }
             return new UnregisterBrokerReport(plan.brokerId(), plan.host(), plan.port(), plan.rack(),
                     accepted, error, null, false, false, reason(ex));
         }

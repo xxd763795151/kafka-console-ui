@@ -233,7 +233,9 @@ export default defineComponent({
           "X-Specific-Cluster-Info-Id": clusterInfoId,
         },
       }).then((res: any) => {
-        if (clusterInfoId !== formState.targetClusterId) return;
+        if (clusterInfoId !== formState.targetClusterId) {
+          return;
+        }
         if (res.code == 0) {
           state.topicList = res.data;
         } else {
@@ -243,7 +245,9 @@ export default defineComponent({
           });
         }
       }).finally(() => {
-        if (clusterInfoId === formState.targetClusterId) state.loading = false;
+        if (clusterInfoId === formState.targetClusterId) {
+          state.loading = false;
+        }
       });
     };
 

@@ -47,8 +47,9 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
                               options: ExpireDelegationTokenOptions): OptionalLong = withVerifiedToken(owner, target) { (admin, hmac) =>
         // 重新查询期间剩余时长可能已缩短。Kafka 的延迟失效也能延长期限，提交前再检查一次。
         val delay = options.expiryTimePeriodMs()
-        if (delay >= 0 && delay >= target.expiryTimestamp() - System.currentTimeMillis()) OptionalLong.empty()
-        else {
+        if (delay >= 0 && delay >= target.expiryTimestamp() - System.currentTimeMillis()) {
+            OptionalLong.empty()
+        } else {
             val result = admin.expireDelegationToken(hmac, withTimeoutMs(options))
             OptionalLong.of(KafkaAdminResults.await(result.expiryTimestamp()))
         }
@@ -64,7 +65,11 @@ class KafkaAclConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
             info.tokenId() == target.tokenId() && info.owner() == owner && info.issueTimestamp() == target.issueTimestamp() &&
                 info.expiryTimestamp() == target.expiryTimestamp() && info.maxTimestamp() == target.maxTimestamp()
         }.findFirst()
-        if (matched.isEmpty) OptionalLong.empty() else change(admin, matched.get().hmac())
+        if (matched.isEmpty) {
+            OptionalLong.empty()
+        } else {
+            change(admin, matched.get().hmac())
+        }
     }
 
     def getAclList(entry: AclEntry): List[AclBinding] = {

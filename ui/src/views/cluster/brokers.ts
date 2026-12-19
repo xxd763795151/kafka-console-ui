@@ -78,8 +78,12 @@ const INT_ID = /^(0|[1-9][0-9]{0,9})$/;
 const MAX_INT = 2147483647;
 
 export function validateBrokerId(value: string): string | null {
-  if (!value) return '请填写 Broker ID';
-  if (!INT_ID.test(value) || Number(value) > MAX_INT) return 'Broker ID 须为非负整数';
+  if (!value) {
+    return '请填写 Broker ID';
+  }
+  if (!INT_ID.test(value) || Number(value) > MAX_INT) {
+    return 'Broker ID 须为非负整数';
+  }
   return null;
 }
 
@@ -87,7 +91,9 @@ export function matchUnregisteredBroker(
   readback: BrokerSnapshot | null,
   brokerId: number,
 ): { unregistered: boolean; targetOnline: boolean; verifiable: boolean } {
-  if (!readback) return { unregistered: false, targetOnline: false, verifiable: false };
+  if (!readback) {
+    return { unregistered: false, targetOnline: false, verifiable: false };
+  }
   const match = readback.brokers.find(b => b.id === brokerId);
   if (!readback.fencedBrokersSupported) {
     return { unregistered: false, targetOnline: !!match && !match.fenced, verifiable: false };

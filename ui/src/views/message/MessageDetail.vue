@@ -244,7 +244,9 @@ export default defineComponent({
         method: KafkaMessageApi.searchDetail.method,
         data: params,
       }).then((res: any) => {
-        if (current !== detailRequest) return;
+        if (current !== detailRequest) {
+          return;
+        }
         if (res.code != 0) {
           notification.error({
             message: "error",
@@ -256,7 +258,9 @@ export default defineComponent({
       }).catch(() => {
         // HTTP errors are reported by the request interceptor.
       }).finally(() => {
-        if (current === detailRequest) state.loading = false;
+        if (current === detailRequest) {
+          state.loading = false;
+        }
       });
     };
 
@@ -285,11 +289,15 @@ export default defineComponent({
     };
 
     const clusterChanged = () => {
-      if (state.show) handleCancel();
+      if (state.show) {
+        handleCancel();
+      }
     };
     watch(() => store.state.clusterInfo, clusterChanged);
     const storageChanged = (event: StorageEvent) => {
-      if (event.key === Cache.clusterInfo || event.key === null) clusterChanged();
+      if (event.key === Cache.clusterInfo || event.key === null) {
+        clusterChanged();
+      }
     };
     window.addEventListener("storage", storageChanged);
     onUnmounted(() => window.removeEventListener("storage", storageChanged));
@@ -303,7 +311,9 @@ export default defineComponent({
         state.formatted = undefined;
       } else if (typeof state.data.value === "string") {
         state.formatted = formatMessageJson(state.data.value);
-        if (state.formatted == null) message.info("消息体不是有效的 JSON，已保留原文");
+        if (state.formatted == null) {
+          message.info("消息体不是有效的 JSON，已保留原文");
+        }
       }
     };
 
