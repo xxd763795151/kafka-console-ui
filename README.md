@@ -5,7 +5,16 @@
 
 ## 版本说明
 
-当前管理台版本为 **1.3.0**，Kafka 内核已升级至 **4.4.0**。如果你的集群使用 Kafka 3.5 或更早版本，可以从 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载管理台 **1.2.0**。
+当前管理台版本为 **1.3.1**，Kafka 内核为 **4.4.0**。如果你的集群使用 Kafka 3.5 或更早版本，可以从 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载管理台 **1.2.0**。
+
+### 1.3.1 主要变更与升级说明
+
+- **跨集群转发与安全脱敏**：跨集群消息转发支持按源/目标连接配置与超时独立执行，开启集群数据权限时双向校验访问权；操作日志和错误响应统一脱敏，不再回显请求体、凭据或原始异常。
+- **接口下线与数据库兼容**：移除跨集群位点对齐及同步对应的四个接口（`POST /op/sync/min/offset/alignment`、`GET /op/sync/alignment/list`、`DELETE /op/sync/alignment`、`POST /op/sync/consumer/offset`）。新初始化 H2 不再创建 `T_MIN_OFFSET_ALIGNMENT`，已有库升级保留原表与数据且不自动删表；单集群位点管理、跨集群单条消息转发及控制台数据导入导出不受影响。
+- **Consumer 独占与检索资源限制**：Consumer 改为每次操作独占创建并限时关闭，`kafka.config.cache-consumer-connection` 仅作兼容保留（设为 `true` 时启动输出警告，不再复用连接）。消息检索强制 `enable.auto.commit=false`，并实施扫描量（默认 5,000 / 上限 100,000）、返回量（上限 5,000）、列表摘要体积（1 MiB）与查询耗时（最长 15 秒）限制。
+- **消费状态按需查询与缓存隔离**：消息详情改为按需查询指定消费组或全部可见组（达到 `kafka.config.consumer-confirm-threshold` 默认 50 组需二次确认，上限 1,000 组）；Topic 消费详情批量查询位点、按连接与授权范围隔离候选组缓存并合并同范围并发刷新。
+- **集群测试连接**：新增/编辑集群支持保存前测试连接（不写库、不切换当前集群，支持可选 `bootstrap.controllers` 连通性与集群 ID 核对，并支持 `kafka.config.allowed-bootstrap-addresses` 入口限制）。
+- **消息详情、发送与检索导出**：消息详情支持浏览器端 JSON 格式化/高亮、Hex/Base64 视图、有序消息头复制、编辑后发送与显式 Tombstone 发送；消息检索支持快捷时间、每分区最近 N 条、Key 过滤、正文 RE2/J 正则过滤（超过 64 KiB 跳过正则并提示），以及浏览器端 JSON/CSV 导出已加载全部分页的 8 个摘要字段（不含正文和消息头，不产生额外 Kafka 请求）。
 
 ## 页面预览
 
@@ -58,8 +67,8 @@ sh bin/shutdown.sh
 从 [Docker Hub](https://hub.docker.com/repository/docker/xiaodonggg/kafka-console-ui) 拉取镜像并启动管理台。
 
 ```shell
-docker pull xiaodonggg/kafka-console-ui:1.3.0
-docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.3.0
+docker pull xiaodonggg/kafka-console-ui:1.3.1
+docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.3.1
 ```
 
 上述命令仅开放本机访问，并使用 Docker 命名卷保存管理台数据和日志。添加 Kafka 集群时，请填写容器内可访问的 Broker 地址。更多配置见 [Docker Compose 部署说明](./document/deploy/docker部署.md)。
@@ -141,7 +150,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 * JDK版本：最低要求 JDK 17
 * Node版本：最低要求 Node v24.13.0
 * Spring Boot版本：4.1.0
-* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。已测功能和 Windows 联调限制见[升级计划与回归记录](./document/develop/archive/Kafka-4.4.0升级计划与进度.md)。
+* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。1.3.1 迭代规划与回归记录见[演进规划与进度](./document/develop/演进规划与进度.md)，历史 4.4.0 升级记录与 Windows 联调限制见[升级计划与回归记录](./document/develop/archive/Kafka-4.4.0升级计划与进度.md)。
 * 前端技术栈：Vue 3 + TypeScript + Vite + Ant Design Vue 4.x
 ## 监控
 仅提供运维管理功能，监控、告警需要配合其它组件，如有需要，建议请查看：https://blog.csdn.net/x763795151/article/details/119705372
@@ -158,7 +167,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 如果有需要使用管理台登录认证的，可以切换到这个分支上进行打包，打包方式看 源码打包 说明。  
 该旧分支的默认登录账户为 `admin/kafka-console-ui521`。
 
-1.3.0 默认关闭登录认证。如需开启，请在 `config/application.yml` 中按以下示例配置。使用 Docker 时，可在 `docker run` 的镜像名前添加 `-e AUTH_ENABLE=true`。
+1.3.0 起默认关闭登录认证。如需开启，请在 `config/application.yml` 中按以下示例配置。使用 Docker 时，可在 `docker run` 的镜像名前添加 `-e AUTH_ENABLE=true`。
 ```yaml
 # 权限认证设置，设置为true，需要先登录才能访问
 auth:
