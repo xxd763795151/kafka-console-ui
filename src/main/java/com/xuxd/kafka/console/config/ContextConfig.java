@@ -17,6 +17,8 @@ public class ContextConfig {
 
     private Long clusterInfoId;
 
+    private String connectionVersion;
+
     private String clusterName;
 
     private String bootstrapServer;
@@ -28,6 +30,7 @@ public class ContextConfig {
     public static ContextConfig from(ClusterInfoDO cluster) {
         ContextConfig context = new ContextConfig();
         context.setClusterInfoId(cluster.getId());
+        context.connectionVersion = cluster.getUpdateTime();
         context.setClusterName(cluster.getClusterName());
         context.setBootstrapServer(cluster.getAddress());
         context.setProperties(ConvertUtil.toProperties(cluster.getProperties()));
@@ -57,6 +60,10 @@ public class ContextConfig {
 
     public Long getClusterInfoId() {
         return clusterInfoId;
+    }
+
+    public String getConnectionVersion() {
+        return connectionVersion;
     }
 
     public void setClusterInfoId(Long clusterInfoId) {

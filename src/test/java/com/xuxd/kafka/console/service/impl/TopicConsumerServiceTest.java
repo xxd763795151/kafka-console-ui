@@ -1,11 +1,15 @@
 package com.xuxd.kafka.console.service.impl;
 
 import com.google.common.base.Ticker;
+import com.xuxd.kafka.console.beans.Credentials;
+import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
+import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.MessageConsumerService;
+import com.xuxd.kafka.console.service.TopicConsumerService.Detail;
 import com.xuxd.kafka.console.service.TopicConsumerService.GroupDetail;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo;
@@ -22,13 +26,17 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import scala.Function1;
 
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -63,6 +71,7 @@ class TopicConsumerServiceTest {
     @AfterEach
     void clear() {
         ContextConfigHolder.CONTEXT_CONFIG.remove();
+        CredentialsContext.remove();
     }
 
     private void describePartitions(int... partitions) {
@@ -114,6 +123,298 @@ class TopicConsumerServiceTest {
             }
             return result;
         });
+    }
+
+    private void stubProgress(String... groups) {
+        describePartitions(0);
+        var p0 = new TopicPartition(TOPIC, 0);
+        var commits = new HashMap<String, Map<TopicPartition, OffsetAndMetadata>>();
+        for (String group : groups) commits.put(group, Map.of(p0, new OffsetAndMetadata(0)));
+        stubOffsets(commits, Map.of());
+        stubDescribeGroups(Map.of(), Map.of());
+        stubEndOffsets(Map.of(p0, 10L), Map.of());
+    }
+
+    private Detail detail(boolean refresh) {
+        var response = service.getTopicConsumerDetail(TOPIC, refresh);
+        assertEquals(0, response.getCode(), response.getMsg());
+        return response.getData();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyCompleteEmptyScansAreCachedBrieflyAndExpiryFindsNewCommits(boolean noVisibleGroups) {
+        describePartitions(0);
+        listedGroups(noVisibleGroups ? List.of() : List.of("unrelated"));
+        stubOffsets(Map.of(), Map.of());
+        var empty = detail(false);
+        assertFalse(empty.fromCache());
+        assertNull(empty.warning());
+        assertTrue(empty.groups().isEmpty());
+
+        now.addAndGet(TimeUnit.SECONDS.toNanos(TopicSubscriptionCache.EMPTY_TTL_SECONDS - 1));
+        listedGroups(List.of("new"));
+        stubProgress("new");
+        assertEquals(Set.of(), service.getSubscribedGroups(TOPIC).getData());
+        var cached = detail(false);
+        assertTrue(cached.fromCache());
+        assertEquals(1, cached.totalPartitions());
+        assertTrue(cached.groups().isEmpty());
+        verify(admin).listGroups(any());
+        verify(admin, times(noVisibleGroups ? 0 : 1)).listConsumerGroupOffsets(anyMap(), any());
+
+        now.addAndGet(TimeUnit.SECONDS.toNanos(1));
+        var after = detail(false);
+        assertFalse(after.fromCache());
+        assertEquals("new", after.groups().get(0).groupId());
+        verify(admin, times(2)).listGroups(any());
+    }
+
+    @Test
+    void refreshBypassesEmptyCacheAndCandidateRefreshNeverExtendsScanLifetime() {
+        stubProgress("first", "second");
+        listedGroups(List.of());
+        assertEquals(Set.of(), service.getSubscribedGroups(TOPIC).getData());
+        listedGroups(List.of("first"));
+        assertEquals(1, detail(true).matchedGroups());
+        listedGroups(List.of("first", "second"));
+        now.addAndGet(TimeUnit.SECONDS.toNanos(TopicSubscriptionCache.TTL_SECONDS - 1));
+        assertEquals(1, detail(false).matchedGroups());
+        now.addAndGet(TimeUnit.SECONDS.toNanos(1));
+        assertEquals(2, detail(false).matchedGroups());
+        verify(admin, times(3)).listGroups(any());
+    }
+
+    @Test
+    void idsOnlyChecksUserRoleSetAndConnectionWithoutFetchingMemberOrEndOffsets() {
+        stubProgress("a", "b", "c", "d", "e");
+        var user = new Credentials();
+        user.setUsername("reader");
+        user.setRoleIdList(List.of(1L, 2L));
+        CredentialsContext.set(user);
+        listedGroups(List.of("a"));
+        assertEquals(Set.of("a"), service.getSubscribedGroups(TOPIC).getData());
+        user.setRoleIdList(List.of(2L, 1L, 1L));
+        assertEquals(Set.of("a"), service.getSubscribedGroups(TOPIC).getData());
+        user.setRoleIdList(List.of(2L));
+        listedGroups(List.of("b"));
+        assertEquals(Set.of("b"), service.getSubscribedGroups(TOPIC).getData());
+        user.setUsername("other");
+        listedGroups(List.of("c"));
+        assertEquals(Set.of("c"), service.getSubscribedGroups(TOPIC).getData());
+        context.setClusterInfoId(2L);
+        listedGroups(List.of("d"));
+        assertEquals(Set.of("d"), service.getSubscribedGroups(TOPIC).getData());
+        context.getProperties().setProperty("sasl.jaas.config", "changed");
+        listedGroups(List.of("e"));
+        assertEquals(Set.of("e"), service.getSubscribedGroups(TOPIC).getData());
+        verify(admin, times(5)).listGroups(any());
+        verify(roles, times(4)).requireClusterAccess(1L);
+        verify(roles, times(2)).requireClusterAccess(2L);
+        verify(admin, never()).describeConsumerGroups(anyCollection(), any());
+        verify(admin, never()).listOffsets(anyMap(), any());
+    }
+
+    @Test
+    void deniedEmptyAndFailedRefreshDoNotMaskNewGroupsOrLeaveOldCandidates() {
+        describePartitions(0);
+        listedGroups(List.of("denied"));
+        stubOffsets(Map.of(), Map.of("denied", new GroupAuthorizationException("private")));
+        var denied = detail(false);
+        assertTrue(denied.groups().isEmpty());
+        assertTrue(denied.warning().contains("拒绝授权"));
+        assertFalse(denied.warning().contains("private"));
+        assertNotEquals(0, service.getSubscribedGroups(TOPIC).getCode());
+        stubProgress("g1", "g2");
+        listedGroups(List.of("g1"));
+        assertEquals(1, detail(false).matchedGroups());
+        var failure = new KafkaFutureImpl<Collection<GroupListing>>();
+        failure.completeExceptionally(new TimeoutException("private"));
+        when(listedGroups(List.of()).all()).thenReturn(failure);
+        assertTrue(service.getTopicConsumerDetail(TOPIC, true).getMsg().contains("超时"));
+        listedGroups(List.of("g1", "g2"));
+        var recovered = detail(false);
+        assertFalse(recovered.fromCache());
+        assertEquals(2, recovered.matchedGroups());
+        verify(admin, times(5)).listGroups(any());
+    }
+
+    @Test
+    void messagePreviewStillUsesAllVisibleGroupsWithTopicIdsAlreadyCached() {
+        stubProgress("matched");
+        listedGroups(List.of("matched", "other"));
+        assertEquals(Set.of("matched"), service.getSubscribedGroups(TOPIC).getData());
+        config.setConsumerConfirmThreshold(2);
+        var messages = new MessageConsumerServiceImpl(config, roles, sharedSlots, ticker) {
+            @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+                return operation.apply(admin);
+            }
+        };
+        var preview = messages.query(new MessageConsumerService.Query(TOPIC, 0, 0L, null, true, null)).getData();
+        assertEquals(2, preview.total());
+        assertNotNull(preview.confirmationToken());
+        verify(admin, times(2)).listGroups(any());
+        verify(admin).listConsumerGroupOffsets(anyMap(), any());
+    }
+
+    private static Collection<GroupListing> groups(String id) {
+        return List.of(new GroupListing(id, Optional.empty(), "consumer", Optional.empty()));
+    }
+
+    // 等到线程确实阻塞在 Kafka Future 或合并后的查询上，再让测试线程推进，不依赖固定睡眠。
+    private <T> FutureTask<T> startBlocked(Callable<T> call, AtomicReference<Thread> worker) {
+        var connection = ContextConfigHolder.CONTEXT_CONFIG.get();
+        var credentials = CredentialsContext.get();
+        var task = new FutureTask<>(() -> {
+            ContextConfigHolder.CONTEXT_CONFIG.set(connection);
+            CredentialsContext.set(credentials);
+            try {
+                return call.call();
+            } finally {
+                ContextConfigHolder.CONTEXT_CONFIG.remove();
+                CredentialsContext.remove();
+            }
+        });
+        var thread = new Thread(task);
+        worker.set(thread);
+        thread.start();
+        await().pollInterval(5, TimeUnit.MILLISECONDS).atMost(3, TimeUnit.SECONDS)
+                .until(() -> task.isDone() || thread.getState() == Thread.State.TIMED_WAITING);
+        assertFalse(task.isDone(), "请求应等待本轮扫描");
+        return task;
+    }
+
+    private <T> FutureTask<T> startBlocked(Callable<T> call) {
+        return startBlocked(call, new AtomicReference<>());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void concurrentColdRequestsReuseOneScanEvenWhenIdsOnlyStartsFirst(boolean idsFirst) throws Exception {
+        stubProgress("a");
+        var pending = new KafkaFutureImpl<Collection<GroupListing>>();
+        when(listedGroups(List.of()).all()).thenReturn(pending);
+        var held = sharedSlots.tryAcquire(1L);
+        assertNotNull(held);
+        try {
+            var first = startBlocked(() -> idsFirst ? service.getSubscribedGroups(TOPIC).getData()
+                    : detail(true).groups().get(0).groupId());
+            var refresh = startBlocked(() -> detail(true));
+            var regular = startBlocked(() -> detail(false));
+            var ids = startBlocked(() -> service.getSubscribedGroups(TOPIC));
+            pending.complete(groups("a"));
+            assertEquals(idsFirst ? Set.of("a") : "a", first.get(3, TimeUnit.SECONDS));
+            var result = refresh.get(3, TimeUnit.SECONDS);
+            assertSame(result, regular.get(3, TimeUnit.SECONDS));
+            assertEquals("a", result.groups().get(0).groupId());
+            assertEquals(Set.of("a"), ids.get(3, TimeUnit.SECONDS).getData());
+            verify(roles, times(4)).requireClusterAccess(1L);
+            verify(admin).describeTopics(eq(List.of(TOPIC)), any());
+            verify(admin).listGroups(any());
+            verify(admin).listConsumerGroupOffsets(anyMap(), any());
+            verify(admin).describeConsumerGroups(anyCollection(), any());
+            verify(admin).listOffsets(anyMap(), any());
+        } finally {
+            pending.complete(groups("a"));
+            held.release();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void oldInFlightResultCannotEnterChangedConnectionOrRoleScope(boolean changeRole) throws Exception {
+        stubProgress("old", "new");
+        var old = new KafkaFutureImpl<Collection<GroupListing>>();
+        when(listedGroups(List.of()).all()).thenReturn(old);
+        var earlier = startBlocked(() -> detail(true));
+        try {
+            if (changeRole) {
+                var user = new Credentials();
+                user.setUsername("reader");
+                user.setRoleIdList(List.of(7L));
+                CredentialsContext.set(user);
+            } else {
+                var changed = new ContextConfig();
+                changed.setClusterInfoId(1L);
+                changed.setBootstrapServer("new:9092");
+                ContextConfigHolder.CONTEXT_CONFIG.set(changed);
+            }
+            listedGroups(List.of("new"));
+            assertEquals("new", detail(false).groups().get(0).groupId());
+            old.complete(groups("old"));
+            assertEquals("old", earlier.get(3, TimeUnit.SECONDS).groups().get(0).groupId());
+            assertEquals(Set.of("new"), service.getSubscribedGroups(TOPIC).getData());
+            verify(admin, times(2)).listGroups(any());
+        } finally {
+            old.complete(groups("old"));
+        }
+    }
+
+    @Test
+    void lateWarmRefreshCannotEraseACompletedFullRescan() throws Exception {
+        stubProgress("old", "new");
+        listedGroups(List.of("old"));
+        assertEquals(1, detail(false).matchedGroups());
+        var slow = new KafkaFutureImpl<Map<TopicPartition, OffsetAndMetadata>>();
+        var result = mock(ListConsumerGroupOffsetsResult.class);
+        when(result.partitionsToOffsetAndMetadata("old")).thenReturn(slow);
+        doReturn(result).when(admin).listConsumerGroupOffsets(anyMap(), any());
+        var warm = startBlocked(() -> detail(false));
+        var joined = startBlocked(() -> detail(false));
+        try {
+            listedGroups(List.of("new"));
+            stubProgress("new");
+            assertEquals("new", detail(true).groups().get(0).groupId());
+            slow.complete(Collections.singletonMap(new TopicPartition(TOPIC, 0), null));
+            var earlier = warm.get(3, TimeUnit.SECONDS);
+            assertTrue(earlier.fromCache());
+            assertTrue(earlier.groups().isEmpty());
+            assertSame(earlier, joined.get(3, TimeUnit.SECONDS));
+            assertEquals(Set.of("new"), service.getSubscribedGroups(TOPIC).getData());
+            verify(admin, times(2)).listGroups(any());
+            verify(admin, times(3)).listConsumerGroupOffsets(anyMap(), any());
+        } finally {
+            slow.complete(Map.of());
+        }
+    }
+
+    @Test
+    void interruptingOneWaiterLeavesOtherCallersAndLeaderUnaffected() throws Exception {
+        stubProgress("a");
+        var pending = new KafkaFutureImpl<Collection<GroupListing>>();
+        when(listedGroups(List.of()).all()).thenReturn(pending);
+        var owner = startBlocked(() -> detail(true));
+        var worker = new AtomicReference<Thread>();
+        try {
+            var waiter = startBlocked(() -> {
+                var result = service.getTopicConsumerDetail(TOPIC, false);
+                assertTrue(Thread.currentThread().isInterrupted());
+                return result;
+            }, worker);
+            worker.get().interrupt();
+            assertTrue(waiter.get(3, TimeUnit.SECONDS).getMsg().contains("中断"));
+            var other = startBlocked(() -> detail(true));
+            pending.complete(groups("a"));
+            assertSame(owner.get(3, TimeUnit.SECONDS), other.get(3, TimeUnit.SECONDS));
+            verify(admin).listGroups(any());
+        } finally {
+            pending.complete(groups("a"));
+        }
+    }
+
+    @Test
+    void failedSharedLookupReleasesAllWaitersAndAllowsRetry() throws Exception {
+        stubProgress("a");
+        var pending = new KafkaFutureImpl<Collection<GroupListing>>();
+        when(listedGroups(List.of()).all()).thenReturn(pending);
+        FutureTask<ResponseData<Detail>> owner = startBlocked(() -> service.getTopicConsumerDetail(TOPIC, true));
+        var waiter = startBlocked(() -> service.getTopicConsumerDetail(TOPIC, false));
+        pending.completeExceptionally(new GroupAuthorizationException("private"));
+        assertTrue(owner.get(3, TimeUnit.SECONDS).getMsg().contains("拒绝授权"));
+        assertEquals(owner.get().getMsg(), waiter.get(3, TimeUnit.SECONDS).getMsg());
+        listedGroups(List.of("a"));
+        assertFalse(detail(false).fromCache());
+        verify(admin, times(2)).listGroups(any());
     }
 
     private static MemberDescription member(String memberId, String clientId, String host, Set<TopicPartition> tps) {
@@ -261,7 +562,7 @@ class TopicConsumerServiceTest {
         verify(admin, times(2)).listGroups(any());
 
         // 超过 TTL 后缓存过期，自动重新扫描。
-        now.addAndGet(TimeUnit.SECONDS.toNanos(TopicConsumerServiceImpl.CACHE_TTL_SECONDS + 1));
+        now.addAndGet(TimeUnit.SECONDS.toNanos(TopicSubscriptionCache.TTL_SECONDS + 1));
         var expired = service.getTopicConsumerDetail(TOPIC, false).getData();
         assertFalse(expired.fromCache());
         verify(admin, times(3)).listGroups(any());
@@ -440,6 +741,9 @@ class TopicConsumerServiceTest {
         assertTrue(g1.memberWarning().contains("拒绝授权"));
         assertFalse(g1.memberWarning().contains("private"));
         assertTrue(detail.warning().contains("1 个相关组成员信息不可用"));
+        stubDescribeGroups(Map.of(), Map.of());
+        assertFalse(detail(false).fromCache());
+        verify(admin, times(2)).listGroups(any());
     }
 
     @Test
@@ -472,6 +776,9 @@ class TopicConsumerServiceTest {
         verify(admin, times(1)).listConsumerGroupOffsets(anyMap(), any());
         verify(admin, never()).describeConsumerGroups(anyCollection(), any());
         verify(admin, never()).listOffsets(anyMap(), any());
+        listedGroups(List.of());
+        assertFalse(detail(false).fromCache());
+        verify(admin, times(2)).listGroups(any());
     }
 
     @Test
@@ -553,7 +860,8 @@ class TopicConsumerServiceTest {
                 finally { ContextConfigHolder.CONTEXT_CONFIG.remove(); }
             });
             assertTrue(entered.await(5, TimeUnit.SECONDS));
-            var third = service.getTopicConsumerDetail(TOPIC, true);
+            // 另一 Topic 无法合并，仍受 D1/D2 共用的集群并发上限约束。
+            var third = service.getTopicConsumerDetail("payments", true);
             assertNotEquals(0, third.getCode());
             assertTrue(third.getMsg().contains("繁忙"));
             release.countDown();

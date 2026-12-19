@@ -1,9 +1,13 @@
 package com.xuxd.kafka.console.controller;
 
 import com.xuxd.kafka.console.beans.Credentials;
+import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
+import com.xuxd.kafka.console.beans.dto.ClusterRoleRelationDTO;
 import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.filter.AuthFilter;
 import com.xuxd.kafka.console.filter.ContextSetFilter;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
+import com.xuxd.kafka.console.service.ClusterService;
 import com.xuxd.kafka.console.service.impl.TopicConsumerServiceImpl;
 import com.xuxd.kafka.console.utils.AuthUtil;
 import org.apache.kafka.clients.admin.*;
@@ -69,7 +73,7 @@ class TopicConsumerControllerTest {
     }
 
     @Test
-    void detailAndLegacyEndpointsReturnConsistentIncompleteLagAndReuseCache() throws Exception {
+    void detailAndLegacyEndpointsRescanIncompleteLagAndOnlyCacheAfterRecovery() throws Exception {
         var p0 = new TopicPartition("orders", 0);
         var p1 = new TopicPartition("orders", 1);
 
@@ -122,7 +126,7 @@ class TopicConsumerControllerTest {
                 .andExpect(jsonPath("$.data.groups[0].missingEndOffsetPartitions[0]").value(1))
                 .andExpect(jsonPath("$.data.groups[0].data[0].clientId").value("c1"));
 
-        // 旧接口复用缓存（不再次 listGroups），且不把不完整积压伪装成完整合计。
+        // 末端位点查询超时，即使提交位点完整，下次查询也应重试全量扫描。
         mvc.perform(request("/consumer/topic/subscribed?topic=orders"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
@@ -130,7 +134,51 @@ class TopicConsumerControllerTest {
                 .andExpect(jsonPath("$.data['g-orders'].lag").doesNotExist())
                 .andExpect(jsonPath("$.data['g-orders'].data.length()").value(2));
 
-        verify(admin, times(1)).listGroups(any());
+        verify(admin, times(2)).listGroups(any());
+        when(endResult.partitionResult(p1)).thenReturn(KafkaFuture.completedFuture(
+                new ListOffsetsResultInfo(6L, 0L, Optional.empty())));
+        mvc.perform(request("/consumer/topic/subscribed/detail?topic=orders"))
+                .andExpect(jsonPath("$.data.fromCache").value(false))
+                .andExpect(jsonPath("$.data.groups[0].lag").value(11));
+        mvc.perform(request("/consumer/topic/subscribed?topic=orders"))
+                .andExpect(jsonPath("$.data['g-orders'].lag").value(11));
+        verify(admin, times(3)).listGroups(any());
+    }
+
+    @Test
+    void cacheMissesAfterGrantReplacementOrRestoringAnEditedConnection(@Autowired ClusterService clusters,
+            @Autowired ClusterRoleRelationService grants) throws Exception {
+        var described = mock(DescribeTopicsResult.class);
+        var info = List.of(new TopicPartitionInfo(0, null, List.of(), List.of()));
+        when(described.topicNameValues()).thenReturn(Map.of("empty",
+                KafkaFuture.completedFuture(new TopicDescription("empty", false, info))));
+        when(admin.describeTopics(eq(List.of("empty")), any())).thenReturn(described);
+        var listing = mock(ListGroupsResult.class);
+        when(listing.all()).thenReturn(KafkaFuture.completedFuture(List.of()));
+        when(admin.listGroups(any())).thenReturn(listing);
+
+        var path = "/consumer/topic/subscribed/detail?topic=empty";
+        mvc.perform(request(path)).andExpect(jsonPath("$.data.fromCache").value(false));
+        mvc.perform(request(path)).andExpect(jsonPath("$.data.fromCache").value(true));
+        grants.delete(jdbc.queryForObject(
+                "select id from t_cluster_role_relation where cluster_info_id=21 and role_id=1", Long.class));
+        mvc.perform(request(path)).andExpect(status().isForbidden());
+        verify(admin, times(2)).describeTopics(eq(List.of("empty")), any());
+        var grant = new ClusterRoleRelationDTO();
+        grant.setClusterInfoId(21L);
+        grant.setRoleId(1L);
+        grants.add(grant);
+        mvc.perform(request(path)).andExpect(jsonPath("$.data.fromCache").value(false));
+
+        var infoDO = new ClusterInfoDO();
+        infoDO.setId(21L);
+        infoDO.setAddress("changed:9092");
+        clusters.updateClusterInfo(infoDO);
+        infoDO.setAddress("test:9092");
+        clusters.updateClusterInfo(infoDO);
+        mvc.perform(request(path)).andExpect(jsonPath("$.data.fromCache").value(false));
+        mvc.perform(request(path)).andExpect(jsonPath("$.data.fromCache").value(true));
+        verify(admin, times(3)).listGroups(any());
     }
 
     @Test

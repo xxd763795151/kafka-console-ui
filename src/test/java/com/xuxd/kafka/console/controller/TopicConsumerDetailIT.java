@@ -30,10 +30,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 显式提供明文与 SASL 两个测试集群及目标/无关 Topic，对比 D1 与 D2 在 50/100/1000 组、
  * 冷/热缓存、并发访问及超限（1001 组）场景下的实际请求数、协调器节点数、响应字节数与耗时。
- * 仅操作随机临时消费组，结束后批量删除并回查，不残留测试组。
+ * D3 通过 KCU_D3_TOPIC 指定两端已有的同名 Topic。仅操作随机临时消费组，结束后删除并回查。
  */
-@EnabledIfEnvironmentVariable(named = "KCU_D2_PLAIN_TOPIC", matches = ".+")
-@EnabledIfEnvironmentVariable(named = "KCU_D2_SASL_TOPIC", matches = ".+")
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:topic_consumer_it",
         "kafka.config.consumer-confirm-threshold=50",
@@ -55,6 +53,8 @@ class TopicConsumerDetailIT {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "KCU_D2_PLAIN_TOPIC", matches = ".+")
+    @EnabledIfEnvironmentVariable(named = "KCU_D2_SASL_TOPIC", matches = ".+")
     void benchmarkAndVerifyPlainAndSasl() throws Exception {
         exercise(1L, "PLAIN", new Properties(), false);
         var sasl = new Properties();
@@ -62,6 +62,121 @@ class TopicConsumerDetailIT {
             sasl.load(reader);
         }
         exercise(2L, "SASL", sasl, true);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "KCU_D3_TOPIC", matches = ".+")
+    void subscriptionsAreIsolatedAcrossClustersWithTheSameTopic() throws Exception {
+        var topic = System.getenv("KCU_D3_TOPIC");
+        var target = new TopicPartition(topic, 0);
+        var prefix = "kcu-131d3-" + UUID.randomUUID() + "-";
+        var plain = new ContextConfig();
+        plain.setClusterInfoId(31L);
+        plain.setBootstrapServer(System.getenv("KCU_PLAIN_BOOTSTRAP"));
+        var sasl = new ContextConfig();
+        sasl.setClusterInfoId(32L);
+        sasl.setBootstrapServer(System.getenv("KCU_SASL_BOOTSTRAP"));
+        try (var reader = Files.newBufferedReader(Path.of(System.getenv("KCU_SASL_CONFIG")))) {
+            sasl.getProperties().load(reader);
+        }
+        var created = new LinkedHashMap<ContextConfig, String>();
+        try {
+            ContextConfigHolder.CONTEXT_CONFIG.set(sasl);
+            var initial = readDetail(topic, true);
+            var cached = readDetail(topic, false);
+            assertTrue(cached.fromCache());
+            assertEquals(initial.matchedGroups(), cached.visibleGroups());
+            System.out.printf("D3 SASL initial groups=%d matched=%d cached=%s%n",
+                    initial.visibleGroups(), initial.matchedGroups(), cached.fromCache());
+
+            for (var context : List.of(plain, sasl)) {
+                ContextConfigHolder.CONTEXT_CONFIG.set(context);
+                var id = prefix + context.getClusterInfoId();
+                topicConsumers.withAdminClient(admin -> admin.alterConsumerGroupOffsets(
+                        id, Map.of(target, new OffsetAndMetadata(0))).all()).get(15, TimeUnit.SECONDS);
+                created.put(context, id);
+            }
+            for (var context : List.of(plain, sasl)) {
+                ContextConfigHolder.CONTEXT_CONFIG.set(context);
+                var detail = readDetail(topic, true);
+                assertFalse(detail.fromCache());
+            }
+            for (var context : List.of(plain, sasl)) {
+                ContextConfigHolder.CONTEXT_CONFIG.set(context);
+                var detail = readDetail(topic, false);
+                assertTrue(detail.fromCache());
+                assertEquals(List.of(created.get(context)), detail.groups().stream().map(g -> g.groupId())
+                        .filter(id -> id.startsWith(prefix)).toList());
+                assertEquals(0L, detail.groups().stream().filter(g -> g.groupId().equals(created.get(context)))
+                        .findFirst().orElseThrow().data().get(0).consumerOffset());
+            }
+
+            // 同一连接 ID 改用另一套实际地址和认证属性时，必须重新扫描。
+            var edited = new ContextConfig();
+            edited.setClusterInfoId(plain.getClusterInfoId());
+            edited.setBootstrapServer(sasl.getBootstrapServer());
+            edited.setProperties(sasl.getProperties());
+            ContextConfigHolder.CONTEXT_CONFIG.set(edited);
+            var switched = readDetail(topic, false);
+            assertFalse(switched.fromCache());
+            assertEquals(List.of(created.get(sasl)), switched.groups().stream().map(g -> g.groupId())
+                    .filter(id -> id.startsWith(prefix)).toList());
+            assertTrue(readDetail(topic, false).fromCache());
+
+            var singleBefore = captureMetrics();
+            long singleStart = System.nanoTime();
+            var single = readDetail(topic, true);
+            printRow("D3-single", "SASL", single.visibleGroups(), single.totalPartitions(),
+                    (System.nanoTime() - singleStart) / 1_000_000, singleBefore, captureMetrics());
+            var before = captureMetrics();
+            var pool = Executors.newFixedThreadPool(6);
+            try {
+                var barrier = new CyclicBarrier(6);
+                var calls = new ArrayList<Future<Detail>>();
+                long start = System.nanoTime();
+                for (int i = 0; i < 6; i++) {
+                    calls.add(pool.submit(() -> {
+                        ContextConfigHolder.CONTEXT_CONFIG.set(edited);
+                        try {
+                            barrier.await(5, TimeUnit.SECONDS);
+                            return readDetail(topic, true);
+                        } finally {
+                            ContextConfigHolder.CONTEXT_CONFIG.remove();
+                        }
+                    }));
+                }
+                var results = Collections.newSetFromMap(new IdentityHashMap<Detail, Boolean>());
+                for (var call : calls) results.add(call.get(15, TimeUnit.SECONDS));
+                var first = results.iterator().next();
+                printRow("D3-6-threads", "SASL", first.visibleGroups(), first.totalPartitions(),
+                        (System.nanoTime() - start) / 1_000_000, before, captureMetrics());
+                assertEquals(1, results.size());
+                assertFalse(first.fromCache());
+                assertEquals(List.of(created.get(sasl)), first.groups().stream().map(g -> g.groupId())
+                        .filter(id -> id.startsWith(prefix)).toList());
+            } finally {
+                pool.shutdownNow();
+            }
+        } finally {
+            try {
+                assertAll(created.entrySet().stream().map(entry -> () -> {
+                    ContextConfigHolder.CONTEXT_CONFIG.set(entry.getKey());
+                    topicConsumers.withAdminClient(admin -> admin.deleteConsumerGroups(List.of(entry.getValue())).all())
+                            .get(15, TimeUnit.SECONDS);
+                    assertTrue(topicConsumers.withAdminClient(admin -> admin.listGroups().all()).get(15, TimeUnit.SECONDS)
+                            .stream().noneMatch(g -> g.groupId().startsWith(prefix)));
+                }));
+            } finally {
+                ContextConfigHolder.CONTEXT_CONFIG.remove();
+            }
+        }
+    }
+
+    private Detail readDetail(String topic, boolean refresh) {
+        var result = topicConsumers.getTopicConsumerDetail(topic, refresh);
+        assertEquals(0, result.getCode(), result.getMsg());
+        assertNull(result.getData().warning());
+        return result.getData();
     }
 
     private void exercise(long clusterId, String name, Properties baseProps, boolean runScaleLimit) throws Exception {
@@ -159,7 +274,7 @@ class TopicConsumerDetailIT {
                         printRow("D2-warm", name, warm.visibleGroups(), partitionCount, d2WarmMs, d2WarmBefore, d2WarmAfter);
                     }
 
-                    // 并发验证：4 线程同时发冷查询，验证并发限流与整体稳定。
+                    // 普通刷新和显式重扫可以合并，同一范围的 4 个请求均可完成。
                     var concPool = Executors.newFixedThreadPool(4);
                     var concBefore = captureMetrics();
                     long concStart = System.nanoTime();
@@ -193,7 +308,7 @@ class TopicConsumerDetailIT {
                     }
                     long concMs = (System.nanoTime() - concStart) / 1_000_000;
                     var concAfter = captureMetrics();
-                    assertTrue(okCount.get() >= 2, "Expected at least 2 concurrent successes, got " + okCount.get());
+                    assertEquals(4, okCount.get());
                     System.out.printf("D2-conc-4t %s ok=%d busy=%d ms=%d req=%d inBytes=%d%n",
                             name, okCount.get(), busyCount.get(), concMs,
                             concAfter.requests() - concBefore.requests(),

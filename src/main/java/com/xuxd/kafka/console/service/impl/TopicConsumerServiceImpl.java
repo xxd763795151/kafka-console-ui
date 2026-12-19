@@ -1,13 +1,12 @@
 package com.xuxd.kafka.console.service.impl;
 
 import com.google.common.base.Ticker;
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.TopicConsumerService;
+import com.xuxd.kafka.console.service.impl.TopicSubscriptionCache.Result;
 import kafka.console.KafkaConsole;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.TopicPartition;
@@ -21,7 +20,6 @@ import java.util.concurrent.ExecutionException;
 
 import static com.xuxd.kafka.console.service.impl.ConsumerBatchQueries.*;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
-import static java.util.concurrent.TimeUnit.SECONDS;
 
 /**
  * Topic 消费详情按需批量查询：冷缓存分批按目标 Topic 分区扫描可见消费组并复用已取得的提交位点，
@@ -29,14 +27,9 @@ import static java.util.concurrent.TimeUnit.SECONDS;
  */
 @Service
 public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsumerService {
-    static final long CACHE_TTL_SECONDS = 120;
-
     private final ClusterRoleRelationService clusterRoles;
-    private final ConsumerQuerySlots slots;
     private final Ticker clock;
-    private final Cache<CacheKey, List<String>> relatedGroupsCache;
-
-    private record CacheKey(Long clusterInfoId, String topic) {}
+    private final TopicSubscriptionCache subscriptions;
 
     @Autowired
     public TopicConsumerServiceImpl(KafkaConfig config, ClusterRoleRelationService clusterRoles, ConsumerQuerySlots slots) {
@@ -51,137 +44,64 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
                              ConsumerQuerySlots slots, Ticker clock) {
         super(config);
         this.clusterRoles = clusterRoles;
-        this.slots = slots;
         this.clock = clock;
-        this.relatedGroupsCache = CacheBuilder.newBuilder()
-                .ticker(clock)
-                .maximumSize(512)
-                .expireAfterWrite(CACHE_TTL_SECONDS, SECONDS)
-                .build();
+        this.subscriptions = new TopicSubscriptionCache(clock, slots);
     }
 
     @Override
     public ResponseData<Detail> getTopicConsumerDetail(String topic, boolean refresh) {
-        var context = ContextConfigHolder.CONTEXT_CONFIG.get();
-        clusterRoles.requireClusterAccess(context.getClusterInfoId());
+        var result = query(topic, refresh, true);
         var response = ResponseData.create(Detail.class);
-        if (topic == null || topic.isBlank()) {
-            return response.failed("请指定有效的 Topic");
-        }
-        var permit = slots.tryAcquire(context.getClusterInfoId());
-        if (permit == null) {
-            return response.failed("当前集群的消费状态查询繁忙，请稍后重试");
-        }
-        try {
-            long deadline = clock.read() + MILLISECONDS.toNanos(TIMEOUT_MS);
-            var cacheKey = new CacheKey(context.getClusterInfoId(), topic);
-            var cached = refresh ? null : relatedGroupsCache.getIfPresent(cacheKey);
-            boolean fromCache = cached != null;
-            return withAdminClient(admin -> {
-                var partitions = describeTopicPartitions(admin, topic, deadline, clock);
-                if (partitions.isEmpty()) {
-                    return response.data(new Detail(topic, fromCache, 0, 0, 0, List.of(), List.of(), null)).success();
-                }
-                List<String> candidates;
-                if (fromCache) {
-                    candidates = cached;
-                } else {
-                    candidates = listConsumerGroups(admin, deadline, clock);
-                    if (candidates.size() > MAX_GROUPS) {
-                        return response.failed("可见消费组共 " + candidates.size() + " 个，超过查询上限 " + MAX_GROUPS
-                                + "，暂不支持全量扫描；请在消费组页按组 ID 查看");
-                    }
-                }
-                if (candidates.isEmpty()) {
-                    return response.data(new Detail(topic, fromCache, partitions.size(), 0, 0, List.of(), List.of(), null)).success();
-                }
-                var scan = scanCommittedOffsets(admin, candidates, partitions, fromCache, deadline);
-                updateCache(cacheKey, fromCache, scan);
-
-                var related = scan.related();
-                var memberResult = related.isEmpty() ? MemberResult.EMPTY
-                        : describeMembers(admin, topic, related, deadline);
-                var endOffsetResult = related.isEmpty() ? EndOffsetResult.EMPTY
-                        : fetchEndOffsets(admin, related, deadline);
-
-                var detail = assembleDetail(topic, fromCache, partitions.size(), candidates.size(),
-                        scan, memberResult, endOffsetResult);
-                return response.data(detail).success();
-            });
-        } catch (RuntimeException e) {
-            if (isInterrupted(e)) {
-                Thread.currentThread().interrupt();
-            }
-            return response.failed("查询 Topic 消费详情失败，" + reason(e));
-        } finally {
-            permit.release();
-        }
+        return result.error() == null ? response.data(result.detail()).success() : response.failed(result.error());
     }
 
     @Override
     public ResponseData<Set<String>> getSubscribedGroups(String topic) {
+        var result = query(topic, false, false);
+        var response = new ResponseData<Set<String>>();
+        if (result.error() != null) return response.failed(result.error());
+        if (result.warning() != null && result.ids().isEmpty()) return response.failed(result.warning());
+        response.data(new LinkedHashSet<>(result.ids()));
+        return result.warning() == null ? response.success() : response.success(result.warning());
+    }
+
+    private Result query(String topic, boolean refresh, boolean details) {
         var context = ContextConfigHolder.CONTEXT_CONFIG.get();
-        clusterRoles.requireClusterAccess(context.getClusterInfoId());
-        var response = ResponseData.create(Set.class);
-        if (topic == null || topic.isBlank()) {
-            return response.failed("请指定有效的 Topic");
-        }
-        var cacheKey = new CacheKey(context.getClusterInfoId(), topic);
-        var cached = relatedGroupsCache.getIfPresent(cacheKey);
-        if (cached != null) {
-            return response.data(new LinkedHashSet<>(cached)).success();
-        }
-        var permit = slots.tryAcquire(context.getClusterInfoId());
-        if (permit == null) {
-            return response.failed("当前集群的消费状态查询繁忙，请稍后重试");
-        }
+        var grants = clusterRoles.requireClusterAccess(context.getClusterInfoId());
+        if (topic == null || topic.isBlank()) return Result.failed("请指定有效的 Topic");
         try {
             long deadline = clock.read() + MILLISECONDS.toNanos(TIMEOUT_MS);
-            return withAdminClient(admin -> {
-                var partitions = describeTopicPartitions(admin, topic, deadline, clock);
-                if (partitions.isEmpty()) {
-                    return response.data(Collections.<String>emptySet()).success();
-                }
-                var candidates = listConsumerGroups(admin, deadline, clock);
-                if (candidates.size() > MAX_GROUPS) {
-                    return response.failed("可见消费组共 " + candidates.size() + " 个，超过查询上限 " + MAX_GROUPS
-                            + "，暂不支持全量扫描；请在消费组页按组 ID 查看");
-                }
-                if (candidates.isEmpty()) {
-                    return response.data(Collections.<String>emptySet()).success();
-                }
-                var scan = scanCommittedOffsets(admin, candidates, partitions, false, deadline);
-                updateCache(cacheKey, false, scan);
-                var ids = new LinkedHashSet<String>();
-                for (var group : scan.related()) {
-                    ids.add(group.id);
-                }
-                return response.data(ids).success();
-            });
+            var key = new TopicSubscriptionCache.Key(ConsumerQueryScope.current(grants), topic);
+            return subscriptions.query(key, refresh, details, deadline, load ->
+                    withAdminClient(admin -> loadSubscriptions(admin, topic, load, deadline)));
         } catch (RuntimeException e) {
-            if (isInterrupted(e)) {
-                Thread.currentThread().interrupt();
+            return Result.failed("查询 Topic 消费详情失败，" + reason(e));
+        }
+    }
+
+    private Result loadSubscriptions(Admin admin, String topic, TopicSubscriptionCache.Load load, long deadline) {
+        var partitions = describeTopicPartitions(admin, topic, deadline, clock);
+        if (partitions.isEmpty()) return Result.failed("未获取到 Topic 分区，无法确认消费组");
+        var candidates = load.candidates();
+        boolean fromCache = candidates != null;
+        if (!fromCache) {
+            candidates = listConsumerGroups(admin, deadline, clock);
+            if (candidates.size() > MAX_GROUPS) {
+                return Result.failed("可见消费组共 " + candidates.size() + " 个，超过查询上限 " + MAX_GROUPS
+                        + "，暂不支持全量扫描；请在消费组页按组 ID 查看");
             }
-            return response.failed("查询 Topic 相关消费组失败，" + reason(e));
-        } finally {
-            permit.release();
         }
-    }
+        var scan = scanCommittedOffsets(admin, candidates, partitions, fromCache, deadline);
+        var related = scan.related();
+        var ids = related.stream().map(g -> g.id).toList();
+        var idsOnly = new Result(ids, null, buildTopWarning(scan, List.of(), 0), null);
+        if (related.isEmpty() && idsOnly.warning() == null) checkRemainingMs(deadline, clock);
+        if (subscriptions.finishIfIdsOnly(load, idsOnly, deadline)) return idsOnly;
 
-    private void updateCache(CacheKey cacheKey, boolean fromCache, OffsetScanResult scan) {
-        if (!scan.complete()) {
-            return;
-        }
-        var relatedIds = scan.related().stream().map(g -> g.id).toList();
-        if (!relatedIds.isEmpty()) {
-            relatedGroupsCache.put(cacheKey, relatedIds);
-        } else if (fromCache) {
-            relatedGroupsCache.invalidate(cacheKey);
-        }
-    }
-
-    void invalidateCache() {
-        relatedGroupsCache.invalidateAll();
+        var members = related.isEmpty() ? MemberResult.EMPTY : describeMembers(admin, topic, related, deadline);
+        var endOffsets = related.isEmpty() ? EndOffsetResult.EMPTY : fetchEndOffsets(admin, related, deadline);
+        var detail = assembleDetail(topic, fromCache, partitions.size(), candidates.size(), scan, members, endOffsets);
+        return new Result(ids, detail, detail.warning(), null);
     }
 
     private OffsetScanResult scanCommittedOffsets(Admin admin, List<String> candidates,
@@ -204,6 +124,7 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
         int failed = 0;
         int pending = 0;
         int incompleteRelated = 0;
+        String failureReason = stopped;
         for (var group : progress) {
             if (!group.committed.isEmpty()) {
                 if (!group.finished) {
@@ -215,11 +136,12 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
                 related.add(group);
             } else if (group.offsetError != null || !group.missingPartitions.isEmpty()) {
                 failed++;
+                if (failureReason == null) failureReason = group.offsetError;
             } else if (!group.finished) {
                 pending++;
             }
         }
-        return new OffsetScanResult(related, failed, pending, incompleteRelated, stopped);
+        return new OffsetScanResult(related, failed, pending, incompleteRelated, failureReason);
     }
 
     private void scanBatch(Admin admin, List<GroupOffsetScan> groups, List<TopicPartition> partitions,
@@ -421,7 +343,7 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
             String groupWarning = buildGroupWarning(missingCommitted, group.offsetError, missingEndList, memberWarning);
             groupDetails.add(new GroupDetail(
                     group.id,
-                    rows,
+                    List.copyOf(rows),
                     totalLag,
                     lagComplete,
                     partialLag,
@@ -434,7 +356,7 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
         var missingEndAll = List.copyOf(endOffsets.errors().keySet());
         String topWarning = buildTopWarning(scan, missingEndAll, members.warnings().size());
         return new Detail(topic, fromCache, totalPartitions, visibleGroups, groupDetails.size(),
-                groupDetails, missingEndAll, topWarning);
+                List.copyOf(groupDetails), missingEndAll, topWarning);
     }
 
     private static String buildGroupWarning(List<Integer> missingCommitted, String offsetError,
@@ -459,7 +381,7 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
         var parts = new ArrayList<String>();
         if (scan.failedGroups() > 0 || scan.pendingGroups() > 0) {
             parts.add("消费组扫描不完整（" + scan.failedGroups() + " 个组失败，" + scan.pendingGroups() + " 个组未查完"
-                    + (scan.stopped() == null ? "" : "：" + scan.stopped()) + "）");
+                    + (scan.failureReason() == null ? "" : "：" + scan.failureReason()) + "）");
         }
         if (scan.incompleteRelatedGroups() > 0) {
             parts.add(scan.incompleteRelatedGroups() + " 个相关组部分分区提交位点未获取");
@@ -519,12 +441,8 @@ public class TopicConsumerServiceImpl extends KafkaConsole implements TopicConsu
             int failedGroups,
             int pendingGroups,
             int incompleteRelatedGroups,
-            String stopped
-    ) {
-        boolean complete() {
-            return failedGroups == 0 && pendingGroups == 0 && incompleteRelatedGroups == 0;
-        }
-    }
+            String failureReason
+    ) {}
 
     private record MemberResult(
             Map<String, Map<TopicPartition, MemberDescription>> assignments,

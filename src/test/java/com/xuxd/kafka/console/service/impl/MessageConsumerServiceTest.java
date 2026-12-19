@@ -151,6 +151,7 @@ class MessageConsumerServiceTest {
         for (Runnable change : List.<Runnable>of(() -> user.setUsername("other"),
                 () -> user.setRoleIdList(List.of(2L)), () -> context.setClusterInfoId(2L),
                 () -> context.getProperties().setProperty("client.id", "changed"),
+                () -> when(roles.requireClusterAccess(2L)).thenReturn(Set.of(42L)),
                 () -> now.addAndGet(TimeUnit.SECONDS.toNanos(61)))) {
             String token = service.query(all(null)).getData().confirmationToken();
             change.run();

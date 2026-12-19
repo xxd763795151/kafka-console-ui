@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -50,17 +51,21 @@ public class ClusterRoleRelationServiceImpl implements ClusterRoleRelationServic
     }
 
     @Override
-    public void requireClusterAccess(Long clusterInfoId) {
+    public Set<Long> requireClusterAccess(Long clusterInfoId) {
         if (!authConfig.isEnable() || !authConfig.isEnableClusterAuthority()) {
-            return;
+            return Set.of();
         }
         var credentials = CredentialsContext.get();
         var roles = credentials == null ? null : credentials.getRoleIdList();
-        if (clusterInfoId == null || roles == null || roles.isEmpty()
-                || !mapper.exists(new QueryWrapper<ClusterRoleRelationDO>()
-                .eq("cluster_info_id", clusterInfoId).in("role_id", roles))) {
+        if (clusterInfoId == null || roles == null || roles.isEmpty()) {
             throw new UnAuthorizedException("无权访问当前集群");
         }
+        var grants = mapper.<Long>selectObjs(new QueryWrapper<ClusterRoleRelationDO>()
+                .select("id").eq("cluster_info_id", clusterInfoId).in("role_id", roles));
+        if (grants.isEmpty()) {
+            throw new UnAuthorizedException("无权访问当前集群");
+        }
+        return Set.copyOf(grants);
     }
 
     @Override

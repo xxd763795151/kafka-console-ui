@@ -23,6 +23,8 @@ import org.apache.kafka.common.Node;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -175,6 +177,8 @@ public class ClusterServiceImpl implements ClusterService {
             // null 的话不更新，这个是bug，设置为空字符串解决
             infoDO.setProperties("");
         }
+        // 即使改回原地址和属性，旧请求的订阅关系也不能在新版本下复用。
+        infoDO.setUpdateTime(Timestamp.from(Instant.now()).toString());
         clusterInfoMapper.updateById(infoDO);
         return ResponseData.create().success();
     }

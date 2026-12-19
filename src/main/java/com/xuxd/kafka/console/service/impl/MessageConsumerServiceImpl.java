@@ -7,10 +7,8 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.vo.MessageDetailVO;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
-import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.MessageConsumerService;
-import kafka.console.ClientCacheKey;
 import kafka.console.KafkaConsole;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
@@ -32,13 +30,7 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
     private final Cache<String, Preview> previews;
     private final Ticker clock;
 
-    private record Scope(ClientCacheKey connection, String username, Set<Long> roles, TopicPartition partition, long offset) {
-        static Scope current(TopicPartition tp, long offset) {
-            var user = CredentialsContext.get();
-            return new Scope(ClientCacheKey.current(new Properties()), user == null ? null : user.getUsername(),
-                    user == null || user.getRoleIdList() == null ? Set.of() : Set.copyOf(user.getRoleIdList()), tp, offset);
-        }
-    }
+    private record Scope(ConsumerQueryScope access, TopicPartition partition, long offset) {}
 
     private record Preview(Scope scope, List<String> groups, long remainingNanos) {}
 
@@ -63,7 +55,7 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
 
     @Override
     public ResponseData<Result> query(Query query) {
-        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
+        var grants = clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
         if (query.topic() == null || query.topic().isBlank() || query.partition() == null || query.partition() < 0
                 || query.offset() == null || query.offset() < 0) {
             return ResponseData.create(Result.class).failed("请指定有效的 Topic、分区和消息偏移");
@@ -73,13 +65,14 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
                 || (!query.all() && (!hasGroup || query.confirmationToken() != null))) {
             return ResponseData.create(Result.class).failed("请输入消费组 ID 或选择查询全部消费组");
         }
-        return execute(query, false);
+        return execute(query, false, grants);
     }
 
     @Override
     public void populateLegacyConsumers(MessageDetailVO detail) {
         // 旧详情只包含在目标分区有提交记录的组，任何查询失败均不能阻止消息内容返回。
-        var response = execute(new Query(detail.getTopic(), detail.getPartition(), detail.getOffset(), null, true, null), true);
+        var query = new Query(detail.getTopic(), detail.getPartition(), detail.getOffset(), null, true, null);
+        var response = execute(query, true, Set.of());
         var rows = new ArrayList<MessageDetailVO.ConsumerVO>();
         if (response.getCode() == ResponseData.SUCCESS_CODE) {
             var result = response.getData();
@@ -97,7 +90,7 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
         detail.setConsumers(rows);
     }
 
-    private ResponseData<Result> execute(Query query, boolean legacy) {
+    private ResponseData<Result> execute(Query query, boolean legacy, Set<Long> grants) {
         var context = ContextConfigHolder.CONTEXT_CONFIG.get();
         var permit = slots.tryAcquire(context.getClusterInfoId());
         var response = ResponseData.create(Result.class);
@@ -107,6 +100,7 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
         try {
             long start = clock.read();
             var tp = new TopicPartition(query.topic(), query.partition());
+            var scope = query.all() && !legacy ? new Scope(ConsumerQueryScope.current(grants), tp, query.offset()) : null;
             long budget = MILLISECONDS.toNanos(TIMEOUT_MS);
             List<String> selected;
             if (!query.all()) {
@@ -114,7 +108,7 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
             } else if (query.confirmationToken() != null) {
                 // 一次性确认，只能继续本次预检，不能由浏览器提交组列表或组数。
                 var preview = previews.asMap().remove(query.confirmationToken());
-                if (preview == null || !preview.scope().equals(Scope.current(tp, query.offset()))) {
+                if (preview == null || !preview.scope().equals(scope)) {
                     return response.failed("确认已失效，请重新查询全部消费组");
                 }
                 selected = preview.groups();
@@ -132,7 +126,7 @@ public class MessageConsumerServiceImpl extends KafkaConsole implements MessageC
                     }
                     if (!legacy && ids.size() >= config.getConsumerConfirmThreshold()) {
                         String token = UUID.randomUUID().toString();
-                        previews.put(token, new Preview(Scope.current(tp, query.offset()), ids, deadline - clock.read()));
+                        previews.put(token, new Preview(scope, ids, deadline - clock.read()));
                         return response.data(new Result(ids.size(), token, List.of(), null)).success();
                     }
                 }
