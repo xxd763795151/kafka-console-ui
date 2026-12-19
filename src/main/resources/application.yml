@@ -22,6 +22,8 @@ kafka:
     cache-consumer-connection: false
     # 在消息详情点击“查询全部消费组”时，可见组数达到该值需二次确认
     consumer-confirm-threshold: 50
+    # 页面新增、编辑及测试连接时允许的 Broker 和 Controller 入口地址，按 host:port 匹配。空列表不限制。
+    # allowed-bootstrap-addresses: ["broker.example.com:9092", "controller.example.com:9093"]
 
 spring:
   application:

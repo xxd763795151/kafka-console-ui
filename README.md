@@ -86,6 +86,11 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 
 连接 Kafka 时以表单中的集群地址为准，附加属性中的 `bootstrap.servers` 不会覆盖该地址。首页的默认客户端属性只显示属性名，属性值以星号显示。
 
+在“运维 → 集群切换”新增或编辑连接时，填写 Broker 地址和属性后可以点“测试连接”。测试无需先选中集群，也不会保存配置或切换集群。修改地址或属性后，请重新测试。测试通过后仍需点击“保存”。
+
+- 地址使用 `host:port`，多个地址用逗号分隔。属性按每行 `key=value` 填写。默认请求超时 5 秒，整次测试最多等待 15 秒。显式配置 `bootstrap.controllers` 时，管理台用同一套认证属性单独连接 Controller，核对两端的集群 ID。旧版 Broker 不支持查询隔离状态时显示“未知”。
+- 新增、编辑和测试连接时，表单限制自定义扩展类、配置提供器、外部命令和 URL 属性。JAAS 仅接受单个内置的 PLAIN、SCRAM、Kerberos 或 OAuthBearer 登录模块。已有连接不会自动改写，重新保存时会按上述规则校验。
+
 跨集群转发单条消息时，控制台用源集群的连接读取消息，再用目标集群的认证及超时配置发送。启用登录认证后需要“消息转发”权限，启用集群数据权限后还需同时有权访问两个集群。“相同分区”选“是”时，目标 Topic 必须存在对应分区。选“否”时，由目标 Producer 选择分区。
 
 按时间检索消息时，管理台强制禁用自动提交（`enable.auto.commit=false`），并按单次扫描上限（默认 5,000 条、最高 100,000 条）、返回上限（最高 5,000 条）、列表摘要累计字节上限（1 MiB，Key 预览最多 256 字节并标明截断）以及共享查询总耗时上限（最高 15 秒，保留更短的 `request.timeout.ms`）执行保护。触及限制或部分分区失败时，页面会明确提示结果未查全及原因，不将返回行数视为全部命中数。
@@ -98,6 +103,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 | --- | --- | --- |
 | `server.servlet.context-path` | `/` | 应用上下文路径，支持自定义为单级或多级前缀（如 `/kc`、`/ops/kc`）。修改后需通过对应前缀访问（如 `http://127.0.0.1:7766/kc/`），根路径 `/` 不会自动跳转；同一份发行包无需重新构建前端即可直接生效。 |
 | `kafka.config.cache-admin-connection` | `true` | 是否缓存 Kafka `AdminClient` 连接。关闭时每次请求都会重新建连；开启可显著提升查询速度（尤其是开启 ACL/认证的集群）。 |
+| `kafka.config.allowed-bootstrap-addresses` | 空列表 | 限制表单中每个 Broker 和 Controller 入口，示例为 `["broker.example.com:9092", "controller.example.com:9093"]`。空列表允许任意有效入口。按主机名和端口匹配，若要限制 DNS 解析后的 IP 或 Kafka 返回的其他节点，请在部署环境配置出站网络规则。 |
 | `kafka.config.cache-producer-connection` | `false` | 是否缓存 Kafka `Producer` 连接。频繁通过管理台发送、重发消息时可按需开启。 |
 | `kafka.config.cache-consumer-connection` | `false` | 兼容保留配置项（已停用）。为避免并发检索串扰，Consumer 已改为每次操作独占创建并在结束后关闭；旧配置为 `true` 时仅在启动时输出行为变更警告，不再复用连接。 |
 | `kafka.config.consumer-confirm-threshold` | `50` | 消息详情点击“查询全部消费组”时，可见组数达到该值需二次确认。结果仅显示在当前 Topic 有提交记录的组，进度按消息所在分区判断。设为 `1` 可对所有非空查询弹窗。超过 1,000 组时请按消费组 ID 查询。 |

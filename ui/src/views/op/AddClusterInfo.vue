@@ -1,6 +1,6 @@
 <template>
   <a-modal
-    title="增加集群配置"
+    :title="isModify ? '编辑集群配置' : '增加集群配置'"
     :open="show"
     :width="1000"
     :mask="false"
@@ -34,7 +34,7 @@
           >
             <a-input
               v-model:value="formState.address"
-              placeholder="输入集群地址"
+              placeholder="broker1:9092,broker2:9092"
             />
           </a-form-item>
           <a-form-item label="属性" name="properties">
@@ -49,8 +49,35 @@ sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule require
 '
             />
           </a-form-item>
-          <a-form-item :wrapper-col="{ span: 12, offset: 5 }">
-            <a-button type="primary" html-type="submit"> 提交</a-button>
+          <a-form-item v-if="result" :wrapper-col="{ span: 17, offset: 5 }">
+            <a-alert show-icon :type="result.code === 0 ? 'success' : 'error'" role="status">
+              <template #message>
+                {{ result.msg }}
+                <span v-if="result.data">（{{ result.data.elapsedMs }} ms）</span>
+              </template>
+              <template v-if="result.data" #description>
+                <div class="endpoint">
+                  <strong>Broker</strong> · {{ result.data.broker.message }}
+                  <template v-if="result.data.broker.connected">
+                    <div>集群 ID {{ result.data.broker.clusterId }}</div>
+                    在线 {{ result.data.broker.onlineBrokers }} 台 ·
+                    已隔离 {{ result.data.broker.fencedBrokers == null ? "未知" : result.data.broker.fencedBrokers + " 台" }}
+                  </template>
+                </div>
+                <div v-if="result.data.controller" class="endpoint">
+                  <strong>Controller</strong> · {{ result.data.controller.message }}
+                  <div v-if="result.data.controller.connected">集群 ID {{ result.data.controller.clusterId }}</div>
+                </div>
+              </template>
+            </a-alert>
+          </a-form-item>
+          <a-form-item :wrapper-col="{ span: 17, offset: 5 }">
+            <a-space wrap>
+              <a-button v-action:[testAction] html-type="button" :loading="testing" @click="testConnection">
+                测试连接
+              </a-button>
+              <a-button type="primary" html-type="submit" :disabled="testing">保存</a-button>
+            </a-space>
           </a-form-item>
         </a-form>
       </a-spin>
@@ -69,6 +96,20 @@ import { getClusterInfo } from "@/utils/local-cache";
 import { CLUSTER } from "@/store/mutation-types";
 
 const defaultInfo = { clusterName: "", address: "", properties: "" };
+
+interface Endpoint {
+  connected: boolean;
+  clusterId: string | null;
+  onlineBrokers: number | null;
+  fencedBrokers: number | null;
+  message: string;
+}
+
+interface TestResult {
+  code: number;
+  msg: string;
+  data?: { broker: Endpoint; controller: Endpoint | null; elapsedMs: number };
+}
 
 export default defineComponent({
   name: "AddClusterInfo",
@@ -101,7 +142,10 @@ export default defineComponent({
     );
     const show = ref(modalOpen.value);
     const loading = ref(false);
-    const data = ref<any[]>([]);
+    const testAction = computed(() => props.isModify ? "op:cluster-switch:edit" : "op:cluster-switch:add");
+    const testing = ref(false);
+    const result = ref<TestResult>();
+    let sequence = 0;
 
     const parsePropertiesToText = (properties: any): string => {
       if (properties == null) {
@@ -132,8 +176,8 @@ export default defineComponent({
           }
         } catch (e) {}
         return str
-          .split(/\r?\n|,/)
-          .map((s) => s.trim().replace(/^["']+|["']+$/g, ""))
+          .split(/\r?\n/)
+          .map((s) => s.trim())
           .filter((s) => s.length > 0)
           .join("\n");
       }
@@ -145,6 +189,37 @@ export default defineComponent({
       address: props.clusterInfo?.address || "",
       properties: parsePropertiesToText(props.clusterInfo?.properties || ""),
     });
+
+    function clearTest() {
+      sequence++;
+      testing.value = false;
+      result.value = undefined;
+    }
+
+    watch([modalOpen, () => props.clusterInfo?.id, () => formState.address, () => formState.properties],
+      clearTest, { flush: "sync" });
+
+    async function testConnection() {
+      if (testing.value || loading.value) return;
+      if (!formState.address.trim()) {
+        result.value = { code: -1, msg: "请填写 Broker 地址" };
+        return;
+      }
+      const current = ++sequence;
+      testing.value = true;
+      result.value = undefined;
+      try {
+        const response = await request<unknown, TestResult>({
+          ...KafkaClusterApi.testClusterInfo,
+          data: { ...formState, id: props.isModify ? props.clusterInfo.id : undefined },
+        });
+        if (current === sequence) result.value = response;
+      } catch {
+        if (current === sequence) result.value = { code: -1, msg: "测试失败，请检查权限和网络连接" };
+      } finally {
+        if (current === sequence) testing.value = false;
+      }
+    }
 
     watch(modalOpen, (v) => {
       show.value = v;
@@ -166,6 +241,7 @@ export default defineComponent({
     };
 
     const handleSubmit = (values: any) => {
+      if (testing.value || loading.value) return;
       loading.value = true;
       const api = props.isModify
         ? KafkaClusterApi.updateClusterInfo
@@ -178,7 +254,6 @@ export default defineComponent({
         method: api.method,
         data: submitData,
       }).then((res: any) => {
-        loading.value = false;
         if (res.code == 0) {
           message.success(res.msg);
           emit(props.closeDialogEvent, { refresh: true });
@@ -198,18 +273,23 @@ export default defineComponent({
             description: res.msg,
           });
         }
-      });
+      }).catch(() => {
+        // 请求拦截器统一显示网络和权限错误，保留表单供修改。
+      }).finally(() => { loading.value = false; });
     };
 
     const handleCancel = () => {
-      data.value = [];
+      clearTest();
       emit(props.closeDialogEvent, { refresh: false });
     };
 
     return {
       show,
       loading,
-      data,
+      result,
+      testing,
+      testAction,
+      testConnection,
       formState,
       handleSubmit,
       handleCancel,
@@ -218,4 +298,11 @@ export default defineComponent({
 });
 </script>
 
-<style scoped></style>
+<style scoped>
+.endpoint {
+  overflow-wrap: anywhere;
+}
+.endpoint + .endpoint {
+  margin-top: 8px;
+}
+</style>

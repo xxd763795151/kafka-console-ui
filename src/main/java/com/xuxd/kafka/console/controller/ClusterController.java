@@ -2,9 +2,13 @@ package com.xuxd.kafka.console.controller;
 
 import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
+import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.ClusterInfoDTO;
+import com.xuxd.kafka.console.config.ClusterConnectionForm;
+import com.xuxd.kafka.console.service.ClusterConnectionTestService;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.ClusterService;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -14,11 +18,25 @@ import org.springframework.web.bind.annotation.*;
  * @date 2021-10-08 14:26:11
  **/
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/cluster")
 public class ClusterController {
 
-    @Autowired
-    private ClusterService clusterService;
+    private final ClusterService clusterService;
+    private final ClusterConnectionForm connectionForm;
+    private final ClusterConnectionTestService connectionTests;
+    private final ClusterRoleRelationService clusterRoles;
+
+    @ExceptionHandler(ClusterConnectionForm.InvalidForm.class)
+    public Object invalidForm(ClusterConnectionForm.InvalidForm error) {
+        return ResponseData.create().failed(error.getMessage());
+    }
+
+    @Permission({"op:cluster-switch:add", "op:cluster-switch:edit"})
+    @PostMapping("/info/test")
+    public Object testClusterInfo(@RequestBody ClusterInfoDTO dto) {
+        return connectionTests.test(dto);
+    }
 
     @GetMapping
     public Object getClusterInfo(@RequestParam(defaultValue = "false") boolean includeFenced) {
@@ -47,7 +65,7 @@ public class ClusterController {
     @Permission("op:cluster-switch:add")
     @PostMapping("/info")
     public Object addClusterInfo(@RequestBody ClusterInfoDTO dto) {
-        return clusterService.addClusterInfo(dto.to());
+        return clusterService.addClusterInfo(connectionForm.parse(dto));
     }
 
     @ControllerLog("删除集群信息")
@@ -61,7 +79,8 @@ public class ClusterController {
     @Permission("op:cluster-switch:edit")
     @PutMapping("/info")
     public Object updateClusterInfo(@RequestBody ClusterInfoDTO dto) {
-        return clusterService.updateClusterInfo(dto.to());
+        clusterRoles.requireClusterAccess(dto.getId());
+        return clusterService.updateClusterInfo(connectionForm.parse(dto));
     }
 
     @Permission

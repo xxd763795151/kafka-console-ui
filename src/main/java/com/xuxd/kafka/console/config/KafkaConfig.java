@@ -1,6 +1,7 @@
 package com.xuxd.kafka.console.config;
 
 import java.util.Properties;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -27,6 +28,16 @@ public class KafkaConfig {
     private boolean cacheConsumerConnection;
 
     private int consumerConfirmThreshold = 50;
+
+    private Set<String> allowedBootstrapAddresses = Set.of();
+
+    public Set<String> getAllowedBootstrapAddresses() {
+        return allowedBootstrapAddresses;
+    }
+
+    public void setAllowedBootstrapAddresses(Set<String> addresses) {
+        allowedBootstrapAddresses = Set.copyOf(addresses);
+    }
 
     public int getConsumerConfirmThreshold() {
         return consumerConfirmThreshold;

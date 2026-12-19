@@ -126,7 +126,8 @@ class MessageForwardControllerTest {
 
     @Test
     void clusterWritesAndDefaultConfigNeverEchoSecrets(CapturedOutput output) throws Exception {
-        String properties = "sasl.jaas.config=private-jaas\nssl.key.password=private-password\nssl.keystore.key=private-key";
+        String properties = "sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required "
+                + "username=\"reader\" password=\"private-jaas\";\nssl.key.password=private-password\nssl.keystore.key=private-key";
         String body = ConvertUtil.toJsonString(Map.of("id", 13, "clusterName", "added",
                 "address", "added:9092", "properties", properties));
         for (var method : new MockHttpServletRequestBuilder[]{post("/cluster/info"), put("/cluster/info")}) {

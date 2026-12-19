@@ -2,7 +2,7 @@ package kafka.console
 
 import com.google.common.cache.{CacheLoader, RemovalListener, RemovalNotification}
 import com.xuxd.kafka.console.cache.TimeBasedCache
-import com.xuxd.kafka.console.config.{ContextConfigHolder, KafkaConfig}
+import com.xuxd.kafka.console.config.{ContextConfig, ContextConfigHolder, KafkaConfig}
 import org.apache.kafka.clients.admin._
 import org.apache.kafka.clients.consumer.{CloseOptions, ConsumerConfig, KafkaConsumer, OffsetAndMetadata}
 import org.apache.kafka.clients.producer.KafkaProducer
@@ -161,8 +161,9 @@ object KafkaConsole {
         new KafkaProducer(props, new ByteArraySerializer, new ByteArraySerializer)
     }
 
-    def getProps(): Properties = {
-        val context = ContextConfigHolder.CONTEXT_CONFIG.get()
+    def getProps(): Properties = brokerProperties(ContextConfigHolder.CONTEXT_CONFIG.get())
+
+    def brokerProperties(context: ContextConfig): Properties = {
         val props = brokerProperties(context.getProperties())
         // 连接记录的地址优先，附加属性不能将请求重定向到其他集群。
         props.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, context.getBootstrapServer())

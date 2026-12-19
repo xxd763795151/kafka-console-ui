@@ -33,6 +33,7 @@ public class ConfigController {
 
     public ConfigController(KafkaConfig config, ConfigService configService) {
         this.configMap = ConvertUtil.toMap(config);
+        this.configMap.remove("allowedBootstrapAddresses");
         // 首页仅展示已配置的属性名，不能把默认集群的凭据发给浏览器。
         if (config.getProperties() != null) {
             Map<String, String> masked = new HashMap<>();
