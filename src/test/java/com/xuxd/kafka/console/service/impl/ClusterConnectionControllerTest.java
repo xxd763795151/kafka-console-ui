@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
@@ -29,8 +30,9 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:connection_test",
@@ -54,19 +56,38 @@ class ClusterConnectionControllerTest {
         jdbc.update("insert into t_cluster_role_relation(role_id,cluster_info_id) values (12,31)");
     }
 
-    private ResultActions request(String user, Map<String, ?> form) throws Exception {
+    private ResultActions testAdd(String user, Map<String, ?> form) throws Exception {
+        return testRequest(post("/cluster/info/test"), user, form);
+    }
+
+    private ResultActions testUpdate(String user, Map<String, ?> form) throws Exception {
+        return testRequest(put("/cluster/info/test"), user, form);
+    }
+
+    private ResultActions testRequest(MockHttpServletRequestBuilder builder, String user, Map<String, ?> form) throws Exception {
         var credentials = new Credentials();
         credentials.setUsername(user);
         credentials.setExpiration(System.currentTimeMillis() + 60000);
-        return mvc.perform(post("/cluster/info/test").header("X-Auth-Token", AuthUtil.generateToken(auth.getSecret(), credentials))
+        return mvc.perform(builder.header("X-Auth-Token", AuthUtil.generateToken(auth.getSecret(), credentials))
                 .contentType(MediaType.APPLICATION_JSON).content(ConvertUtil.toJsonString(form)));
     }
 
     @Test void requiresMatchingActionAndClusterGrantBeforeConnecting() throws Exception {
-        request("creator", Map.of("id", 31)).andExpect(status().isForbidden());
-        request("editor", Map.of("address", "broker:9092")).andExpect(status().isForbidden());
-        request("viewer", Map.of()).andExpect(status().isForbidden());
-        request("editor", Map.of("id", 32)).andExpect(status().isForbidden());
+        testUpdate("creator", Map.of("id", 31)).andExpect(status().isForbidden());
+        testAdd("editor", Map.of("address", "broker:9092")).andExpect(status().isForbidden());
+        testUpdate("editor", Map.of("address", "broker:9092")).andExpect(status().isForbidden());
+        testAdd("viewer", Map.of()).andExpect(status().isForbidden());
+        testUpdate("viewer", Map.of("id", 31)).andExpect(status().isForbidden());
+        testUpdate("editor", Map.of("id", 32)).andExpect(status().isForbidden());
+        verifyNoInteractions(probe);
+    }
+
+    @Test void rejectsMissingClusterOnUpdateTest() throws Exception {
+        jdbc.update("insert into t_cluster_role_relation(role_id,cluster_info_id) values (12,99)");
+        testUpdate("editor", Map.of("id", 99, "address", "broker:9092"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-9999))
+                .andExpect(jsonPath("$.msg").value(containsString("不存在")));
         verifyNoInteractions(probe);
     }
 
@@ -75,9 +96,9 @@ class ClusterConnectionControllerTest {
         var controller = new Endpoint(true, "b", null, null, "已连通");
         when(probe.test(any())).thenReturn(new Report(broker, null, 1), new Report(broker, controller, 5));
         var before = jdbc.queryForList("select * from t_cluster_info");
-        request("creator", Map.of("address", "broker:9092"))
+        testAdd("creator", Map.of("address", "broker:9092"))
                 .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.broker.onlineBrokers").value(2));
-        request("editor", Map.of("id", 31, "address", "broker:9092", "properties", "bootstrap.controllers=ctrl:9093"))
+        testUpdate("editor", Map.of("id", 31, "address", "broker:9092", "properties", "bootstrap.controllers=ctrl:9093"))
                 .andExpect(jsonPath("$.code").value(-9999)).andExpect(jsonPath("$.msg").value(containsString("不一致")))
                 .andExpect(jsonPath("$.data.broker.clusterId").value("a"))
                 .andExpect(jsonPath("$.data.controller.clusterId").value("b"));
@@ -87,7 +108,7 @@ class ClusterConnectionControllerTest {
 
     @Test void blocksInvalidInputsOnTestAndSave() throws Exception {
         var data = Map.of("address", "broker:9092", "properties", "bootstrap.controllers=private-host:9093");
-        request("creator", data).andExpect(jsonPath("$.code").value(-9999))
+        testAdd("creator", data).andExpect(jsonPath("$.code").value(-9999))
                 .andExpect(content().string(not(containsString("private-host"))));
         var user = new Credentials();
         user.setUsername("creator");

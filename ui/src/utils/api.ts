@@ -292,9 +292,13 @@ export const KafkaClusterApi: Record<string, ApiConfig> = {
     url: '/cluster/info',
     method: 'post',
   },
-  testClusterInfo: {
+  testAddClusterInfo: {
     url: '/cluster/info/test',
     method: 'post',
+  },
+  testUpdateClusterInfo: {
+    url: '/cluster/info/test',
+    method: 'put',
   },
   deleteClusterInfo: {
     url: '/cluster/info',

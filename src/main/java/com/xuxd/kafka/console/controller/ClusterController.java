@@ -32,10 +32,16 @@ public class ClusterController {
         return ResponseData.create().failed(error.getMessage());
     }
 
-    @Permission({"op:cluster-switch:add", "op:cluster-switch:edit"})
+    @Permission("op:cluster-switch:add")
     @PostMapping("/info/test")
-    public Object testClusterInfo(@RequestBody ClusterInfoDTO dto) {
-        return connectionTests.test(dto);
+    public Object testAddClusterInfo(@RequestBody ClusterInfoDTO dto) {
+        return connectionTests.testAdd(dto);
+    }
+
+    @Permission("op:cluster-switch:edit")
+    @PutMapping("/info/test")
+    public Object testUpdateClusterInfo(@RequestBody ClusterInfoDTO dto) {
+        return connectionTests.testUpdate(dto);
     }
 
     @GetMapping

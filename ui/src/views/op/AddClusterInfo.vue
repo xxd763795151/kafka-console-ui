@@ -211,9 +211,14 @@ export default defineComponent({
       testing.value = true;
       result.value = undefined;
       try {
+        const api = props.isModify
+          ? KafkaClusterApi.testUpdateClusterInfo
+          : KafkaClusterApi.testAddClusterInfo;
         const response = await request<unknown, TestResult>({
-          ...KafkaClusterApi.testClusterInfo,
-          data: { ...formState, id: props.isModify ? props.clusterInfo.id : undefined },
+          ...api,
+          data: props.isModify
+            ? { ...formState, id: props.clusterInfo.id }
+            : { ...formState },
         });
         if (current === sequence) {
           result.value = response;
