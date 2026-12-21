@@ -6,7 +6,6 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AlterClientQuotaDTO;
 import com.xuxd.kafka.console.beans.dto.QueryClientQuotaDTO;
 import com.xuxd.kafka.console.service.ClientQuotaService;
-import org.apache.commons.collections.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -33,12 +32,8 @@ public class ClientQuotaController {
     @Permission({"quota:user:add", "quota:client:add", "quota:user-client:add", "quota:edit"})
     @PostMapping
     public Object alterClientQuotaConfigs(@RequestBody AlterClientQuotaDTO request) {
-        if (request.getTypes().size() != 2) {
-            if (CollectionUtils.isEmpty(request.getTypes())
-                    || CollectionUtils.isEmpty(request.getNames())
-                    || request.getTypes().size() != request.getNames().size()) {
-                return ResponseData.create().failed("types length and names length is invalid.");
-            }
+        if (!validDimensions(request)) {
+            return ResponseData.create().failed("types length and names length is invalid.");
         }
         return clientQuotaService.alterClientQuotaConfigs(request);
     }
@@ -47,13 +42,16 @@ public class ClientQuotaController {
     @Permission("quota:del")
     @DeleteMapping
     public Object deleteClientQuotaConfigs(@RequestBody AlterClientQuotaDTO request) {
-        if (request.getTypes().size() != 2) {
-            if (CollectionUtils.isEmpty(request.getTypes())
-                    || CollectionUtils.isEmpty(request.getNames())
-                    || request.getTypes().size() != request.getNames().size()) {
-                return ResponseData.create().failed("types length and names length is invalid.");
-            }
+        if (!validDimensions(request)) {
+            return ResponseData.create().failed("types length and names length is invalid.");
         }
         return clientQuotaService.deleteClientQuotaConfigs(request);
+    }
+
+    private boolean validDimensions(AlterClientQuotaDTO request) {
+        var types = request.getTypes();
+        var names = request.getNames();
+        return types != null && !types.isEmpty()
+                && (types.size() == 2 || names != null && types.size() == names.size());
     }
 }

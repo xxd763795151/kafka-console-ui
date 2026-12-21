@@ -51,7 +51,7 @@ class ConsumerLifecycleConcurrencyTest {
             public KafkaConsumer<byte[], byte[]> createConsumer(ClientCacheKey key) {
                 createdCount.incrementAndGet();
                 openCount.incrementAndGet();
-                autoCommitValues.add(String.valueOf(key.settings().apply(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG)));
+                autoCommitValues.add(String.valueOf(key.settings().get(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG)));
 
                 @SuppressWarnings("unchecked")
                 KafkaConsumer<byte[], byte[]> mockConsumer = mock(KafkaConsumer.class);
@@ -241,7 +241,7 @@ class ConsumerLifecycleConcurrencyTest {
         MessageConsole console = new MessageConsole(kafkaConfig) {
             @Override
             public KafkaConsumer<byte[], byte[]> createConsumer(ClientCacheKey key) {
-                assertEquals("false", key.settings().apply(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
+                assertEquals("false", key.settings().get(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
                 openCount.incrementAndGet();
                 @SuppressWarnings("unchecked")
                 KafkaConsumer<byte[], byte[]> consumer = mock(KafkaConsumer.class);

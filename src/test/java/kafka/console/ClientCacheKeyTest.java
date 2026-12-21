@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ClientCacheKeyTest {
     private final ContextConfig context = new ContextConfig();
-    private final Properties extra = new Properties();
 
     @BeforeEach
     void selectCluster() {
@@ -28,26 +27,27 @@ class ClientCacheKeyTest {
     @Test
     void credentialsAndClusterIdentityArePartOfTheKey() {
         context.getProperties().setProperty("sasl.jaas.config", "test-setting");
-        ClientCacheKey first = ClientCacheKey.current(extra);
-        assertEquals(first, ClientCacheKey.current(extra));
-        assertFalse(first.toString().contains("test-setting"));
+        ClientCacheKey first = ClientCacheKey.current();
+        assertEquals(first, ClientCacheKey.current());
+        assertEquals("cluster=1", first.toString());
+        assertThrows(UnsupportedOperationException.class, () -> first.settings().clear());
         context.getProperties().setProperty("sasl.jaas.config", "changed-setting");
-        assertNotEquals(first, ClientCacheKey.current(extra));
+        assertNotEquals(first, ClientCacheKey.current());
         context.getProperties().setProperty("sasl.jaas.config", "test-setting");
         context.setClusterInfoId(2L);
-        assertNotEquals(first, ClientCacheKey.current(extra));
+        assertNotEquals(first, ClientCacheKey.current());
     }
 
     @Test
     void controllerAndBrokerUseSeparateEndpointsAndRetainClusterSettings() {
         context.getProperties().setProperty("bootstrap.controllers", "localhost:9093");
         context.getProperties().setProperty("security.protocol", "SSL");
-        var broker = ClientCacheKey.current(extra);
+        var broker = ClientCacheKey.current();
         var controller = broker.forControllers("localhost:9093");
-        assertFalse(broker.settings().contains("bootstrap.controllers"));
-        assertFalse(controller.settings().contains("bootstrap.servers"));
-        assertEquals("localhost:9093", controller.settings().apply("bootstrap.controllers"));
-        assertEquals("SSL", controller.settings().apply("security.protocol"));
+        assertFalse(broker.settings().containsKey("bootstrap.controllers"));
+        assertFalse(controller.settings().containsKey("bootstrap.servers"));
+        assertEquals("localhost:9093", controller.settings().get("bootstrap.controllers"));
+        assertEquals("SSL", controller.settings().get("security.protocol"));
         assertEquals(broker.clusterId(), controller.clusterId());
         assertNotEquals(broker, controller);
         assertEquals("localhost:9093", context.getProperties().getProperty("bootstrap.controllers"));
@@ -55,13 +55,28 @@ class ClientCacheKeyTest {
 
     @Test
     void usesSnapshotOfEffectiveConsumerProperties() {
+        var extra = new Properties();
         context.getProperties().setProperty("group.id", "default-group");
         extra.setProperty("group.id", "first-group");
-        ClientCacheKey first = ClientCacheKey.current(extra);
+        ClientCacheKey first = ClientCacheKey.forConsumer(extra);
         extra.setProperty("group.id", "second-group");
-        assertNotEquals(first, ClientCacheKey.current(extra));
+        assertNotEquals(first, ClientCacheKey.forConsumer(extra));
         extra.setProperty("group.id", "first-group");
         context.getProperties().setProperty("group.id", "other-default");
-        assertEquals(first, ClientCacheKey.current(extra));
+        assertEquals(first, ClientCacheKey.forConsumer(extra));
+    }
+
+    @Test
+    void extraSettingsCannotRedirectConsumerOrEnableAutoCommit() {
+        var extra = new Properties();
+        extra.setProperty("bootstrap.servers", "other:9092");
+        extra.setProperty("bootstrap.controllers", "other:9093");
+        extra.setProperty("enable.auto.commit", "true");
+        var key = ClientCacheKey.forConsumer(extra);
+        assertEquals("localhost:9092", key.settings().get("bootstrap.servers"));
+        assertFalse(key.settings().containsKey("bootstrap.controllers"));
+        assertEquals("false", key.settings().get("enable.auto.commit"));
+        assertEquals("true", extra.getProperty("enable.auto.commit"));
+        assertTrue(context.getProperties().isEmpty());
     }
 }

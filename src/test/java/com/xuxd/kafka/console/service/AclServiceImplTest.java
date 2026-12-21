@@ -35,10 +35,10 @@ import org.apache.kafka.server.common.MetadataVersion;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -47,7 +47,7 @@ class AclServiceImplTest {
     private static final String CIDR = "2001:db8::/32";
     private final Admin admin = mock(Admin.class);
     private final KafkaAclConsole console = new KafkaAclConsole(new KafkaConfig()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };

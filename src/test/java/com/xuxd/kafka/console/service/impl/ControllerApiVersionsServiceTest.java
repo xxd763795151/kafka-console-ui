@@ -14,10 +14,10 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.apache.kafka.common.message.ApiVersionsResponseData.ApiVersion;
 import org.apache.kafka.common.protocol.ApiKeys;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -41,8 +41,8 @@ class ControllerApiVersionsServiceTest {
         var context = new ContextConfig();
         context.getProperties().setProperty("bootstrap.controllers", "localhost:9093");
         var service = new ControllerApiVersionsServiceImpl(new KafkaConfig()) {
-            @Override public <T> T withAdminClient(Function1<Admin, T> f) { return f.apply(broker); }
-            @Override public <T> T withControllerAdmin(String addresses, Function1<Admin, T> f) {
+            @Override public <T> T withAdminClient(Function<Admin, T> f) { return f.apply(broker); }
+            @Override public <T> T withControllerAdmin(String addresses, Function<Admin, T> f) {
                 assertEquals("localhost:9093", addresses);
                 return f.apply(controller);
             }

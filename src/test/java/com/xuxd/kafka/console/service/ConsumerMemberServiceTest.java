@@ -15,12 +15,12 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -31,7 +31,7 @@ class ConsumerMemberServiceTest {
     private static final Identity DYNAMIC = new Identity("member-2", null, "client", "/host", null);
     private final Admin admin = mock(Admin.class);
     private final ConsumerMemberService service = new ConsumerMemberServiceImpl(new KafkaConfig()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };

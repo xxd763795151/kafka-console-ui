@@ -4,7 +4,7 @@ import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.service.ClusterConnectionTestService.Endpoint;
 import com.xuxd.kafka.console.service.ClusterConnectionTestService.Report;
 import jakarta.annotation.PreDestroy;
-import kafka.console.KafkaConsole$;
+import kafka.console.KafkaConsole;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.DescribeClusterOptions;
 import org.apache.kafka.common.Node;
@@ -49,7 +49,7 @@ class ClusterConnectionProbe {
     Report test(ContextConfig context) {
         long start = System.nanoTime();
         long deadline = start + budget.toNanos();
-        var broker = check(KafkaConsole$.MODULE$.brokerProperties(context), false, deadline);
+        var broker = check(KafkaConsole.brokerProperties(context), false, deadline);
         Endpoint controller = null;
         if (context.getProperties().containsKey(BOOTSTRAP_CONTROLLERS_CONFIG)) {
             var props = new Properties();

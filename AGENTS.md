@@ -6,7 +6,7 @@
 
 | 工作内容 | 仓库入口 |
 | --- | --- |
-| Kafka 请求、客户端生命周期、集群连接配置 | `src/main/scala/kafka/console/`，先看 `KafkaConsole.scala` 和对应业务的 Console |
+| Kafka 请求、客户端生命周期、集群连接配置 | 先看 [KafkaConsole.java](src/main/java/kafka/console/KafkaConsole.java) 和 [ClientCacheKey.java](src/main/java/kafka/console/ClientCacheKey.java)。迁移期间业务 Console 分布在 [Java](src/main/java/kafka/console/) 和 [Scala](src/main/scala/kafka/console/) 目录 |
 | HTTP 接口、业务编排、返回字段 | `src/main/java/com/xuxd/kafka/console/` 下的 `controller/`、`service/` 和 `beans/` |
 | 页面、路由、前端 API | `ui/src/views/`、`ui/src/router/index.ts`、`ui/src/utils/api.ts` |
 | 应用配置与 H2 初始化 | `src/main/resources/application.yml`、`src/main/resources/db/` |

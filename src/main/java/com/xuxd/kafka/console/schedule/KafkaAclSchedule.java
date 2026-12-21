@@ -60,7 +60,7 @@ public class KafkaAclSchedule {
                             try {
                                 userMapper.deleteById(u.getId());
                             } catch (Exception e) {
-                                log.error("userMapper.deleteById error, user: " + u, e);
+                                log.error("清理 Kafka 用户记录失败，记录 ID={}，异常类型={}", u.getId(), e.getClass().getSimpleName());
                             }
                         }
                     });

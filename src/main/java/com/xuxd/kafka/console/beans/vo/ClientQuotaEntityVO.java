@@ -1,11 +1,10 @@
 package com.xuxd.kafka.console.beans.vo;
 
 import lombok.Data;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.kafka.server.config.QuotaConfig;
 import org.apache.kafka.common.quota.ClientQuotaEntity;
+import org.apache.kafka.server.config.QuotaConfig;
 
-import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -26,57 +25,29 @@ public class ClientQuotaEntityVO {
 
     private String requestPercentage;
 
-    public static ClientQuotaEntityVO from(ClientQuotaEntity entity, List<String> entityTypes, Map<String, Object> config) {
+    public static ClientQuotaEntityVO from(ClientQuotaEntity entity, Map<String, Double> config) {
         ClientQuotaEntityVO entityVO = new ClientQuotaEntityVO();
         Map<String, String> entries = entity.entries();
-        entityTypes.forEach(type -> {
-            switch (type) {
-                case ClientQuotaEntity.USER:
-                    entityVO.setUser(entries.get(type));
-                    break;
-                case ClientQuotaEntity.CLIENT_ID:
-                    entityVO.setClient(entries.get(type));
-                    break;
-                case ClientQuotaEntity.IP:
-                    entityVO.setIp(entries.get(type));
-                    break;
-                default:
-                    break;
-            }
-        });
-        entityVO.setConsumerRate(convert(config.getOrDefault(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, "")));
-        entityVO.setProducerRate(convert(config.getOrDefault(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, "")));
-        entityVO.setRequestPercentage(config.getOrDefault(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG, "").toString());
+        entityVO.setUser(entries.get(ClientQuotaEntity.USER));
+        entityVO.setClient(entries.get(ClientQuotaEntity.CLIENT_ID));
+        entityVO.setIp(entries.get(ClientQuotaEntity.IP));
+        entityVO.setConsumerRate(convert(config.get(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG)));
+        entityVO.setProducerRate(convert(config.get(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG)));
+        var percentage = config.get(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
+        entityVO.setRequestPercentage(percentage == null ? "" : percentage.toString());
         return entityVO;
     }
 
-
-    public static String convert(Object num) {
-        if (num == null) {
-            return null;
+    private static String convert(Double value) {
+        if (value == null) {
+            return "";
         }
-
-        if (num instanceof String) {
-            if ((StringUtils.isBlank((String) num))) {
-                return (String) num;
-            }
+        if (value < 1024) {
+            return value + " Byte";
         }
-
-        if (num instanceof Number) {
-            Number number = (Number) num;
-            double value = number.doubleValue();
-            double _1kb = 1024;
-            double _1mb = 1024 * _1kb;
-            if (value < _1kb) {
-                return value + " Byte";
-            }
-            if (value < _1mb) {
-                return String.format("%.1f KB", (value / _1kb));
-            }
-            if (value >= _1mb) {
-                return String.format("%.1f MB", (value / _1mb));
-            }
+        if (value < 1024 * 1024) {
+            return String.format(Locale.ROOT, "%.1f KB", value / 1024);
         }
-        return String.valueOf(num);
+        return String.format(Locale.ROOT, "%.1f MB", value / (1024 * 1024));
     }
 }

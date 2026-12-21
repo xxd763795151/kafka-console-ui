@@ -5,13 +5,20 @@ import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.errors.*;
 
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 public final class KafkaAdminResults {
     private KafkaAdminResults() {}
 
     public static <T> T await(KafkaFuture<T> future) {
+        return await(future, null);
+    }
+
+    public static <T> T await(KafkaFuture<T> future, Integer timeoutMs) {
         try {
-            return future.get();
+            return timeoutMs == null ? future.get() : future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException ex) {
+            throw new TimeoutException("Kafka request timed out", ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new KafkaException("Interrupted", ex);

@@ -21,9 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import scala.Function1;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,11 +42,11 @@ class ControllerAdminServiceTest {
     private final Admin controllerAdmin = mock(Admin.class);
     private final ClusterRoleRelationService clusterRoles = mock();
     private final ControllerAdminService service = new ControllerAdminServiceImpl(new KafkaConfig(), clusterRoles) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(brokerAdmin);
         }
 
-        @Override public <T> T withControllerAdmin(String bootstrapControllers, Function1<Admin, T> operation) {
+        @Override public <T> T withControllerAdmin(String bootstrapControllers, Function<Admin, T> operation) {
             return operation.apply(controllerAdmin);
         }
     };

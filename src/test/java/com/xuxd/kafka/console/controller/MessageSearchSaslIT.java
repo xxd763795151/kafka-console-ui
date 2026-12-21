@@ -124,7 +124,7 @@ class MessageSearchSaslIT {
             MessageConsole console = new MessageConsole(cfg) {
                 @Override
                 public KafkaConsumer<byte[], byte[]> createConsumer(kafka.console.ClientCacheKey key) {
-                    assertEquals("false", key.settings().apply(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
+                    assertEquals("false", key.settings().get(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
                     long t0 = System.nanoTime();
                     KafkaConsumer<byte[], byte[]> c = super.createConsumer(key);
                     connectCostMs.add(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0));

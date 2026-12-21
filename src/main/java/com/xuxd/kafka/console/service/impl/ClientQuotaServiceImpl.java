@@ -4,46 +4,34 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dto.AlterClientQuotaDTO;
 import com.xuxd.kafka.console.beans.vo.ClientQuotaEntityVO;
 import com.xuxd.kafka.console.service.ClientQuotaService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import kafka.console.ClientQuotaConsole;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.kafka.server.config.QuotaConfig;
-import org.apache.kafka.common.quota.ClientQuotaEntity;
+import org.apache.kafka.common.KafkaException;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import static org.apache.kafka.common.quota.ClientQuotaEntity.*;
+import static org.apache.kafka.server.config.QuotaConfig.*;
 
 /**
  * @author 晓东哥哥
  */
-@Slf4j
 @Service
 public class ClientQuotaServiceImpl implements ClientQuotaService {
 
+    private static final Map<String, List<String>> ENTITY_TYPES = Map.of(
+            USER, List.of(USER), CLIENT_ID, List.of(CLIENT_ID), IP, List.of(IP),
+            "user&client-id", List.of(USER, CLIENT_ID));
+    private static final Map<String, String> CONFIG_NAMES = Map.of(
+            "producerRate", PRODUCER_BYTE_RATE_OVERRIDE_CONFIG,
+            "consumerRate", CONSUMER_BYTE_RATE_OVERRIDE_CONFIG,
+            "requestPercentage", REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
+
     private final ClientQuotaConsole clientQuotaConsole;
-
-    private final Map<String, String> typeDict = new HashMap<>();
-
-    private final Map<String, String> configDict = new HashMap<>();
-
-    private final String USER = "user";
-    private final String CLIENT_ID = "client-id";
-    private final String IP = "ip";
-    private final String USER_CLIENT = "user&client-id";
-
-    {
-        typeDict.put(USER, ClientQuotaEntity.USER);
-        typeDict.put(CLIENT_ID, ClientQuotaEntity.CLIENT_ID);
-        typeDict.put(IP, ClientQuotaEntity.IP);
-        typeDict.put(USER_CLIENT, USER_CLIENT);
-
-        configDict.put("producerRate", QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG);
-        configDict.put("consumerRate", QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG);
-        configDict.put("requestPercentage", QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
-    }
 
     public ClientQuotaServiceImpl(ClientQuotaConsole clientQuotaConsole) {
         this.clientQuotaConsole = clientQuotaConsole;
@@ -51,122 +39,89 @@ public class ClientQuotaServiceImpl implements ClientQuotaService {
 
     @Override
     public ResponseData getClientQuotaConfigs(List<String> types, List<String> names) {
-        List<String> entityNames = names == null ? Collections.emptyList() : new ArrayList<>(names);
-        List<String> entityTypes = types.stream().map(e -> typeDict.get(e)).filter(e -> e != null).collect(Collectors.toList());
-        if (entityTypes.isEmpty() || entityTypes.size() != types.size()) {
-            throw new IllegalArgumentException("types illegal.");
+        if (types == null || (!ENTITY_TYPES.containsValue(types) && !List.of(CLIENT_ID, USER).equals(types))
+                || (names != null && names.size() > types.size())) {
+            return ResponseData.create().failed("types illegal.");
         }
-
-        boolean userAndClientFilterClientOnly = false;
-        // only type: [user and client-id], type.size == 2
-        if (entityTypes.size() == 2) {
-            if (names.size() == 2 && StringUtils.isBlank(names.get(0)) && StringUtils.isNotBlank(names.get(1))) {
-                userAndClientFilterClientOnly = true;
-            }
+        var filters = names == null ? new ArrayList<String>() : new ArrayList<>(names);
+        // 联合查询只填 Client ID 时，页面在用户名位置传空串，匹配所有用户。
+        if (filters.size() == 2 && USER.equals(types.get(0))
+                && StringUtils.isBlank(filters.get(0)) && StringUtils.isNotBlank(filters.get(1))) {
+            filters.set(0, null);
         }
-        Map<ClientQuotaEntity, Map<String, Object>> clientQuotasConfigs = clientQuotaConsole.getClientQuotasConfigs(entityTypes,
-                userAndClientFilterClientOnly ? Collections.emptyList() : entityNames);
-
-        List<ClientQuotaEntityVO> voList = clientQuotasConfigs.entrySet().stream().map(entry -> ClientQuotaEntityVO.from(
-                entry.getKey(), entityTypes, entry.getValue())).collect(Collectors.toList());
-        if (!userAndClientFilterClientOnly) {
-            return ResponseData.create().data(voList).success();
+        try {
+            var quotas = clientQuotaConsole.getClientQuotasConfigs(types, filters);
+            var rows = quotas.entrySet().stream()
+                    .map(entry -> ClientQuotaEntityVO.from(entry.getKey(), entry.getValue())).toList();
+            return ResponseData.create().data(rows).success();
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
         }
-        List<ClientQuotaEntityVO> list = voList.stream().filter(e -> names.get(1).equals(e.getClient())).collect(Collectors.toList());
-
-        return ResponseData.create().data(list).success();
     }
 
     @Override
     public ResponseData alterClientQuotaConfigs(AlterClientQuotaDTO request) {
-
-        if (StringUtils.isEmpty(request.getType()) || !typeDict.containsKey(request.getType())) {
-            return ResponseData.create().failed("Unknown type.");
+        var changes = new LinkedHashMap<String, Double>();
+        try {
+            addRate(changes, PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, request.getProducerRate());
+            addRate(changes, CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, request.getConsumerRate());
+            addRate(changes, REQUEST_PERCENTAGE_OVERRIDE_CONFIG, request.getRequestPercentage());
+        } catch (NumberFormatException ex) {
+            return ResponseData.create().failed("配额必须是有效数字");
         }
-
-        List<String> types = new ArrayList<>();
-        List<String> names = new ArrayList<>();
-        parseTypesAndNames(request, types, names, request.getType());
-        Map<String, String> configsToBeAddedMap = new HashMap<>();
-
-        if (StringUtils.isNotEmpty(request.getProducerRate())) {
-            configsToBeAddedMap.put(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getProducerRate()))));
-        }
-        if (StringUtils.isNotEmpty(request.getConsumerRate())) {
-            configsToBeAddedMap.put(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getConsumerRate()))));
-        }
-        if (StringUtils.isNotEmpty(request.getRequestPercentage())) {
-            configsToBeAddedMap.put(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG, String.valueOf(Math.floor(Double.valueOf(request.getRequestPercentage()))));
-        }
-
-        Tuple2<Object, String> tuple2 = clientQuotaConsole.addQuotaConfigs(types, names, configsToBeAddedMap);
-        if (!(Boolean) tuple2._1) {
-            return ResponseData.create().failed(tuple2._2);
-        }
-        if (CollectionUtils.isNotEmpty(request.getDeleteConfigs())) {
-            List<String> delete = request.getDeleteConfigs().stream().map(key -> configDict.get(key)).collect(Collectors.toList());
-            Tuple2<Object, String> tuple2Del = clientQuotaConsole.deleteQuotaConfigs(types, names, delete);
-            if (!(Boolean) tuple2Del._1) {
-                return ResponseData.create().failed(tuple2Del._2);
+        if (request.getDeleteConfigs() != null) {
+            for (var field : request.getDeleteConfigs()) {
+                if (field == null || !CONFIG_NAMES.containsKey(field)) {
+                    return ResponseData.create().failed("未知的配额项");
+                }
+                changes.put(CONFIG_NAMES.get(field), null);
             }
         }
-        return ResponseData.create().success();
+        return applyChanges(request, changes);
+    }
+
+    private static void addRate(Map<String, Double> changes, String key, String value) {
+        if (StringUtils.isNotEmpty(value)) {
+            double rate = Double.parseDouble(value);
+            if (!Double.isFinite(rate)) {
+                throw new NumberFormatException();
+            }
+            changes.put(key, Math.floor(rate));
+        }
     }
 
     @Override
     public ResponseData deleteClientQuotaConfigs(AlterClientQuotaDTO request) {
-        if (StringUtils.isEmpty(request.getType()) || !typeDict.containsKey(request.getType())) {
+        var changes = new LinkedHashMap<String, Double>();
+        CONFIG_NAMES.values().forEach(key -> changes.put(key, null));
+        return applyChanges(request, changes);
+    }
+
+    private ResponseData applyChanges(AlterClientQuotaDTO request, Map<String, Double> changes) {
+        if (request.getType() == null || !ENTITY_TYPES.containsKey(request.getType())) {
             return ResponseData.create().failed("Unknown type.");
         }
-        List<String> types = new ArrayList<>();
-        List<String> names = new ArrayList<>();
-        parseTypesAndNames(request, types, names, request.getType());
-        List<String> configs = new ArrayList<>();
-        configs.add(QuotaConfig.PRODUCER_BYTE_RATE_OVERRIDE_CONFIG);
-        configs.add(QuotaConfig.CONSUMER_BYTE_RATE_OVERRIDE_CONFIG);
-        configs.add(QuotaConfig.REQUEST_PERCENTAGE_OVERRIDE_CONFIG);
-        Tuple2<Object, String> tuple2 = clientQuotaConsole.deleteQuotaConfigs(types, names, configs);
-        if (!(Boolean) tuple2._1) {
-            return ResponseData.create().failed(tuple2._2);
+        if (changes.isEmpty()) {
+            return ResponseData.create().failed("请至少指定一项配额");
         }
-        return ResponseData.create().success();
-    }
-
-    private void parseTypesAndNames(AlterClientQuotaDTO request, List<String> types, List<String> names, String type) {
-        switch (request.getType()) {
-            case USER:
-                getTypesAndNames(request, types, names, USER);
-                break;
-            case CLIENT_ID:
-                getTypesAndNames(request, types, names, CLIENT_ID);
-                break;
-            case IP:
-                getTypesAndNames(request, types, names, IP);
-                break;
-            case USER_CLIENT:
-                getTypesAndNames(request, types, names, USER);
-                getTypesAndNames(request, types, names, CLIENT_ID);
-                break;
-        }
-    }
-
-    private void getTypesAndNames(AlterClientQuotaDTO request, List<String> types, List<String> names, String type) {
-        int index = -1;
-        for (int i = 0; i < request.getTypes().size(); i++) {
-            if (type.equals(request.getTypes().get(i))) {
-                index = i;
-                break;
+        var entity = new LinkedHashMap<String, String>();
+        for (String type : ENTITY_TYPES.get(request.getType())) {
+            int index = request.getTypes() == null ? -1 : request.getTypes().indexOf(type);
+            if (index < 0) {
+                return ResponseData.create().failed("Does not contain the type：" + type);
             }
+            var names = request.getNames();
+            String name = names != null && index < names.size() ? names.get(index) : "";
+            if (name == null) {
+                return ResponseData.create().failed("配额实体名称不能为 null");
+            }
+            entity.put(type, name.isEmpty() ? null : name);
         }
-        if (index < 0) {
-            throw new IllegalArgumentException("Does not contain the type：" + type);
-        }
-        types.add(request.getTypes().get(index));
-        if (CollectionUtils.isNotEmpty(request.getNames()) && request.getNames().size() > index) {
-            names.add(request.getNames().get(index));
-        } else {
-            names.add("");
+        try {
+            clientQuotaConsole.alterQuotaConfigs(entity, changes);
+            return ResponseData.create().success();
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
         }
     }
-
 }

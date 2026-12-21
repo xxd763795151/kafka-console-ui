@@ -15,11 +15,11 @@ import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.dao.ClusterRoleRelationMapper;
 import com.xuxd.kafka.console.filter.CredentialsContext;
 import com.xuxd.kafka.console.service.ClusterService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.ClusterConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
-import org.apache.kafka.clients.NodeApiVersions;
-import org.apache.kafka.common.Node;
+import org.apache.kafka.common.KafkaException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -64,7 +64,12 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData getClusterInfo(boolean includeFenced) {
-        ClusterInfo clusterInfo = clusterConsole.clusterInfo(includeFenced);
+        ClusterInfo clusterInfo;
+        try {
+            clusterInfo = clusterConsole.clusterInfo(includeFenced);
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
+        }
         Set<BrokerNode> nodes = clusterInfo.getNodes();
         if (nodes == null) {
             log.error("集群节点信息为空，集群地址可能不正确或集群内没有活跃节点");
@@ -192,11 +197,15 @@ public class ClusterServiceImpl implements ClusterService {
 
     @Override
     public ResponseData getBrokerApiVersionInfo() {
-        HashMap<Node, NodeApiVersions> map = clusterConsole.listBrokerVersionInfo();
-        List<BrokerApiVersionVO> list = new ArrayList<>(map.size());
-        map.forEach((node, versions) -> list.add(BrokerApiVersionVO.from(node, versions)));
-        Collections.sort(list, Comparator.comparingInt(BrokerApiVersionVO::getBrokerId));
-        return ResponseData.create().data(list).success();
+        try {
+            var map = clusterConsole.listBrokerVersionInfo();
+            List<BrokerApiVersionVO> list = new ArrayList<>(map.size());
+            map.forEach((node, versions) -> list.add(BrokerApiVersionVO.from(node, versions)));
+            list.sort(Comparator.comparingInt(BrokerApiVersionVO::getBrokerId));
+            return ResponseData.create().data(list).success();
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
+        }
     }
 
 }

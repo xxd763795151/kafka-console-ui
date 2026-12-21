@@ -11,17 +11,18 @@ import kafka.console.ConfigConsole;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.config.ConfigResource;
+import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.apache.kafka.common.errors.InvalidConfigurationException;
 import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import static org.apache.kafka.clients.admin.AlterConfigOp.OpType.*;
 import static org.apache.kafka.clients.admin.ConfigEntry.ConfigSource.*;
@@ -34,7 +35,7 @@ class ConfigServiceImplTest {
     private static final String BYTES = "remote.copy.lag.bytes";
     private final Admin admin = mock(Admin.class);
     private final ConfigService service = new ConfigServiceImpl(new ConfigConsole(new KafkaConfig()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> query) {
+        @Override public <T> T withAdminClient(Function<Admin, T> query) {
             return query.apply(admin);
         }
     });
@@ -78,6 +79,48 @@ class ConfigServiceImplTest {
         var response = service.getTopicConfig("orders");
         assertEquals(ResponseData.FAILED_CODE, response.getCode());
         assertEquals("Kafka 拒绝授权", response.getMsg());
+    }
+
+    @Test void brokerAndLoggerUseDistinctResourcesAndClusterTimeout() {
+        for (var type : List.of(ConfigResource.Type.BROKER, ConfigResource.Type.BROKER_LOGGER)) {
+            var resource = new ConfigResource(type, "12");
+            var entry = new ConfigEntry("key", "value");
+            var result = mock(DescribeConfigsResult.class);
+            when(admin.describeConfigs(eq(Set.of(resource)),
+                    argThat(o -> !o.includeSynonyms() && o.timeoutMs() == 2300))).thenReturn(result);
+            when(result.values()).thenReturn(Map.of(resource, KafkaFuture.completedFuture(new Config(List.of(entry)))));
+            boolean logger = type == ConfigResource.Type.BROKER_LOGGER;
+            var response = logger ? service.getBrokerLoggerConfig("12") : service.getBrokerConfig("12");
+            assertEquals(List.of(ConfigEntryVO.from(entry)), response.getData());
+
+            for (var action : AlterType.values()) {
+                var expected = action == AlterType.SET ? new AlterConfigOp(entry, SET)
+                        : new AlterConfigOp(new ConfigEntry("key", null), DELETE);
+                var update = mock(AlterConfigsResult.class);
+                when(update.all()).thenReturn(KafkaFuture.completedFuture(null));
+                when(admin.incrementalAlterConfigs(eq(Map.of(resource, List.of(expected))),
+                        argThat(o -> o.timeoutMs() == 2300))).thenReturn(update);
+                var changed = logger ? service.alterBrokerLoggerConfig("12", entry, action)
+                        : service.alterBrokerConfig("12", entry, action);
+                assertEquals(0, changed.getCode());
+            }
+        }
+    }
+
+    @Test void invalidBrokerIdIsRejectedBeforeContactingKafka() {
+        assertEquals(ResponseData.FAILED_CODE, service.getBrokerConfig("bad").getCode());
+        assertEquals(ResponseData.FAILED_CODE,
+                service.alterBrokerLoggerConfig("bad", new ConfigEntry("root", "INFO"), AlterType.SET).getCode());
+        verifyNoInteractions(admin);
+    }
+
+    @Test void missingResourceAndDeniedBrokerQueriesAreFailures() {
+        var result = mock(DescribeConfigsResult.class);
+        when(result.values()).thenReturn(Map.of());
+        when(admin.describeConfigs(anyCollection(), any())).thenReturn(result)
+                .thenThrow(new ClusterAuthorizationException("denied"));
+        assertEquals(ResponseData.FAILED_CODE, service.getBrokerConfig("3").getCode());
+        assertEquals("Kafka 拒绝授权", service.getBrokerLoggerConfig("3").getMsg());
     }
 
     @Test void thresholdsUseOneIncrementalRequestWithoutRounding() {

@@ -18,9 +18,9 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -33,7 +33,7 @@ class ConsumerOffsetServiceTest {
     private static final GroupOffsetInput SECOND = new GroupOffsetInput("old", 0, Long.toString(Long.MAX_VALUE));
     private final Admin admin = mock(Admin.class);
     private final ConsumerOffsetService service = new ConsumerOffsetServiceImpl(new KafkaConfig()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };

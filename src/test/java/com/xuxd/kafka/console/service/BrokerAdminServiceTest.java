@@ -23,9 +23,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import scala.Function1;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,9 +41,14 @@ class BrokerAdminServiceTest {
     private static final Node BROKER_3_ONLINE = new Node(3, "127.0.0.1", 9096, "rack-c", false);
 
     private final Admin admin = mock(Admin.class);
+    private final ClusterConsole console = new ClusterConsole(new KafkaConfig()) {
+        @Override public <T> T withAdminClient(Function<Admin, T> f) {
+            return f.apply(admin);
+        }
+    };
     private final ClusterRoleRelationService clusterRoles = mock();
     private final BrokerAdminService service = new BrokerAdminServiceImpl(new KafkaConfig(), clusterRoles) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };
@@ -438,12 +443,6 @@ class BrokerAdminServiceTest {
     }
 
     @Test void clusterConsoleIncludesFencedAndFallsBackWhenUnsupported() {
-        var console = new ClusterConsole(new KafkaConfig()) {
-            @Override public <T> T withAdminClient(Function1<Admin, T> f) {
-                return f.apply(admin);
-            }
-        };
-
         var supportedResult = clusterResult(CLUSTER_ID, BROKER_1_ONLINE, BROKER_1_ONLINE, BROKER_3_FENCED);
         when(supportedResult.authorizedOperations()).thenReturn(KafkaFuture.completedFuture(Set.of()));
         when(admin.describeCluster(any(DescribeClusterOptions.class))).thenReturn(supportedResult);
@@ -465,5 +464,34 @@ class BrokerAdminServiceTest {
         var fallback = console.clusterInfo(true);
         assertFalse(fallback.isFencedBrokersSupported());
         assertEquals(List.of(1), fallback.getNodes().stream().map(BrokerNode::getId).toList());
+    }
+
+    @Test void directVersionRejectionFallsBackOnceAndToleratesMissingControllerAndOperations() {
+        var online = clusterResult(CLUSTER_ID, null, BROKER_1_ONLINE);
+        when(online.authorizedOperations()).thenReturn(KafkaFuture.completedFuture(null));
+        when(admin.describeCluster(any())).thenAnswer(call -> {
+            var options = call.<DescribeClusterOptions>getArgument(0);
+            assertEquals(3000, options.timeoutMs());
+            if (options.includeFencedBrokers()) {
+                throw new UnsupportedVersionException("old broker");
+            }
+            return online;
+        });
+        var result = console.clusterInfo(true);
+        assertFalse(result.isFencedBrokersSupported());
+        assertEquals(CLUSTER_ID, result.getClusterId());
+        assertTrue(result.getAuthorizedOperations().isEmpty());
+        assertFalse(result.getNodes().iterator().next().isController());
+        verify(admin, times(2)).describeCluster(any());
+    }
+
+    @Test void timeoutAndAuthorizationNeverTriggerVersionFallback() {
+        var denied = failedClusterResult(new ClusterAuthorizationException("denied"));
+        var timeout = failedClusterResult(new TimeoutException("timeout"));
+        when(admin.describeCluster(any())).thenReturn(denied, timeout);
+        assertThrows(ClusterAuthorizationException.class, () -> console.clusterInfo(true));
+        assertThrows(TimeoutException.class, () -> console.clusterInfo(true));
+        verify(admin, times(2)).describeCluster(argThat(DescribeClusterOptions::includeFencedBrokers));
+        verifyNoMoreInteractions(admin);
     }
 }

@@ -20,11 +20,11 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import scala.Function1;
 
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,7 +39,7 @@ class MessageConsumerServiceTest {
     private final AtomicLong now = new AtomicLong();
     private final MessageConsumerServiceImpl service = new MessageConsumerServiceImpl(config, roles,
             new Ticker() { public long read() { return now.get(); } }) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };

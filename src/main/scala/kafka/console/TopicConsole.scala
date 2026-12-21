@@ -204,8 +204,8 @@ class TopicConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaConfig
                 case None => throw new IllegalArgumentException("topic is not exist.")
             }
             val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-            val offsetMap = KafkaConsole.getLogTimestampOffsets(admin, partitions, timestamp, timeoutMs)
-            offsetMap.map(tuple2 => (tuple2._1, tuple2._2.offset())).toMap.asJava
+            val offsetMap = TimestampOffsets.resolve(admin, partitions.asJava, timestamp, timeoutMs)
+            offsetMap.asScala.map { case (tp, offset) => tp -> offset.offset() }.toMap.asJava
         }, e => {
             log.error("clearThrottle error, ", e)
             Collections.emptyMap()

@@ -14,9 +14,9 @@ import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.apache.kafka.clients.admin.AlterConfigOp.OpType.DELETE;
 import static org.apache.kafka.clients.admin.AlterConfigOp.OpType.SET;
@@ -30,7 +30,7 @@ class ClientMetricsServiceTest {
     private final Admin admin = mock(Admin.class);
     private final AlterConfigsResult writeResult = mock(AlterConfigsResult.class);
     private final ClientMetricsService service = new ClientMetricsServiceImpl(new KafkaConfig()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };

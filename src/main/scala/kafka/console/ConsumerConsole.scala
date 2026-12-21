@@ -6,7 +6,6 @@ import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo
 import org.apache.kafka.clients.admin._
 import org.apache.kafka.clients.consumer.{ConsumerConfig, OffsetAndMetadata}
 import org.apache.kafka.common.errors.GroupIdNotFoundException
-import org.apache.kafka.common.requests.ListOffsetsResponse
 import org.apache.kafka.common.{GroupState, GroupType, TopicPartition}
 
 import java.time.Duration
@@ -14,7 +13,7 @@ import java.util
 import java.util.concurrent.{ExecutionException, TimeUnit}
 import java.util.{Collections, Locale, Properties, Set}
 import scala.beans.BeanProperty
-import scala.collection.{Map, Seq, mutable}
+import scala.collection.{Map, mutable}
 import scala.jdk.CollectionConverters._
 import scala.concurrent.duration.DurationInt
 import scala.util.Using
@@ -161,7 +160,7 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
         Option(requestedType).foreach(t => props.put(ConsumerConfig.GROUP_PROTOCOL_CONFIG, t.name().toLowerCase(Locale.ROOT)))
         // This member must leave the group once its initial offsets have been committed.
-        Using.resource(ClientCacheKey.current(props).createConsumer()) { consumer =>
+        Using.resource(ClientCacheKey.forConsumer(props).createConsumer()) { consumer =>
             consumer.subscribe(Collections.singletonList(topic))
             val deadline = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs().millis.fromNow
             while (!consumer.assignment().containsAll(offsets.keySet()) && deadline.hasTimeLeft()) {
@@ -207,9 +206,9 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
     def resetOffsetByTimestamp(groupId: String, topicPartitions: util.List[TopicPartition],
         timestamp: java.lang.Long): (Boolean, String) = {
         withAdminClientAndCatchError(admin => {
-            val logOffsets = getLogTimestampOffsets(admin, groupId, topicPartitions.asScala, timestamp)
             val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-            admin.alterConsumerGroupOffsets(groupId, logOffsets.asJava).all().get(timeoutMs, TimeUnit.MILLISECONDS)
+            val logOffsets = TimestampOffsets.resolve(admin, topicPartitions, timestamp, timeoutMs)
+            admin.alterConsumerGroupOffsets(groupId, logOffsets).all().get(timeoutMs, TimeUnit.MILLISECONDS)
             (true, "")
         }, e => {
             log.error("resetOffsetByTimestamp error.", e)
@@ -279,51 +278,6 @@ class ConsumerConsole(config: KafkaConfig) extends KafkaConsole(config: KafkaCon
             log.error("describeConsumerGroups error.", e)
             mutable.Map.empty
         }).asInstanceOf[Map[TopicPartition, OffsetAndMetadata]]
-    }
-
-    private def getLogTimestampOffsets(admin: Admin, groupId: String, topicPartitions: Seq[TopicPartition],
-        timestamp: java.lang.Long): Map[TopicPartition, OffsetAndMetadata] = {
-        val timestampOffsets = topicPartitions.map { topicPartition =>
-            topicPartition -> OffsetSpec.forTimestamp(timestamp)
-        }.toMap
-        val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-        val offsets = admin.listOffsets(
-            timestampOffsets.asJava,
-            new ListOffsetsOptions().timeoutMs(timeoutMs)
-        ).all.get
-        val (successfulOffsetsForTimes, unsuccessfulOffsetsForTimes) =
-            offsets.asScala.partition(_._2.offset != ListOffsetsResponse.UNKNOWN_OFFSET)
-
-        val successfulLogTimestampOffsets = successfulOffsetsForTimes.map {
-            case (topicPartition, listOffsetsResultInfo) => topicPartition -> new OffsetAndMetadata(listOffsetsResultInfo.offset)
-        }.toMap
-
-        unsuccessfulOffsetsForTimes.foreach { entry =>
-            log.warn(s"\nWarn: Partition " + entry._1.partition() + " from topic " + entry._1.topic() +
-                " is empty. Falling back to latest known offset.")
-        }
-
-        successfulLogTimestampOffsets ++ getLogEndOffsets(admin, unsuccessfulOffsetsForTimes.keySet.toSeq)
-    }
-
-    private def getLogEndOffsets(admin: Admin,
-        topicPartitions: Seq[TopicPartition]): Predef.Map[TopicPartition, OffsetAndMetadata] = {
-        val endOffsets = topicPartitions.map { topicPartition =>
-            topicPartition -> OffsetSpec.latest
-        }.toMap
-        val timeoutMs = ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs()
-        val offsets = admin.listOffsets(
-            endOffsets.asJava,
-            new ListOffsetsOptions().timeoutMs(timeoutMs)
-        ).all.get
-        val res = topicPartitions.map { topicPartition =>
-            Option(offsets.get(topicPartition)) match {
-                case Some(listOffsetsResultInfo) => topicPartition -> new OffsetAndMetadata(listOffsetsResultInfo.offset)
-                case _ =>
-                    throw new IllegalArgumentException
-            }
-        }.toMap
-        res
     }
 
     class TopicPartitionConsumeInfo {

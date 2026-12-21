@@ -24,9 +24,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import scala.Function1;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.*;
 class DiagnosticsServiceTest {
     private final Admin admin = mock(Admin.class);
     private final DiagnosticsService service = new DiagnosticsServiceImpl(new KafkaConfig(), mock()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> query) {
+        @Override public <T> T withAdminClient(Function<Admin, T> query) {
             return query.apply(admin);
         }
     };

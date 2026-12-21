@@ -7,16 +7,15 @@ import com.xuxd.kafka.console.service.ConfigService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import kafka.console.ConfigConsole;
 import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.clients.admin.ConfigEntry;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.config.ConfigResource.Type;
 import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.errors.InvalidConfigurationException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
 /**
  * kafka-console-ui.
@@ -34,59 +33,46 @@ public class ConfigServiceImpl implements ConfigService {
     }
 
     @Override public ResponseData getTopicConfig(String topic) {
-        try {
-            var entries = configConsole.getTopicConfig(topic).stream().map(ConfigEntryVO::from).sorted().toList();
-            return ResponseData.create().data(entries).success();
-        } catch (KafkaException e) {
-            return configFailure(e);
-        }
+        return getConfig(Type.TOPIC, topic);
     }
 
     @Override public ResponseData getBrokerConfig(String brokerId) {
-        List<ConfigEntry> configEntries = configConsole.getBrokerConfig(brokerId);
-        List<ConfigEntryVO> vos = configEntries.stream().map(ConfigEntryVO::from).sorted().collect(Collectors.toList());
-        return ResponseData.create().data(vos).success();
+        return getConfig(Type.BROKER, brokerId);
     }
 
     @Override public ResponseData getBrokerLoggerConfig(String brokerId) {
-        List<ConfigEntry> configEntries = configConsole.getBrokerLoggerConfig(brokerId);
-        List<ConfigEntryVO> vos = configEntries.stream().map(ConfigEntryVO::from).sorted().collect(Collectors.toList());
-        return ResponseData.create().data(vos).success();
+        return getConfig(Type.BROKER_LOGGER, brokerId);
+    }
+
+    private ResponseData getConfig(Type type, String name) {
+        try {
+            var entries = configConsole.getConfig(type, name).stream().map(ConfigEntryVO::from).sorted().toList();
+            return ResponseData.create().data(entries).success();
+        } catch (KafkaException ex) {
+            return configFailure(type, ex);
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed("配置资源名称或 Broker ID 无效");
+        }
     }
 
     @Override public ResponseData alterBrokerConfig(String brokerId, ConfigEntry entry, AlterType type) {
-        Tuple2<Object, String> tuple2 = null;
-        switch (type) {
-            case SET:
-                tuple2 = configConsole.setBrokerConfig(brokerId, entry);
-                break;
-            case DELETE:
-                tuple2 = configConsole.deleteBrokerConfig(brokerId, entry);
-                break;
-        }
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return applyChanges(Type.BROKER, brokerId, List.of(change(entry, type)));
     }
 
     @Override public ResponseData alterBrokerLoggerConfig(String brokerId, ConfigEntry entry, AlterType type) {
-        Tuple2<Object, String> tuple2 = null;
-        switch (type) {
-            case SET:
-                tuple2 = configConsole.setBrokerLoggerConfig(brokerId, entry);
-                break;
-            case DELETE:
-                tuple2 = configConsole.deleteBrokerLoggerConfig(brokerId, entry);
-                break;
-        }
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return applyChanges(Type.BROKER_LOGGER, brokerId, List.of(change(entry, type)));
     }
 
     @Override
     public ResponseData alterTopicConfig(String topic, ConfigEntry entry, AlterType type) {
-        AlterConfigOp change = switch (type) {
+        return applyTopicChanges(topic, List.of(change(entry, type)));
+    }
+
+    private static AlterConfigOp change(ConfigEntry entry, AlterType type) {
+        return switch (type) {
             case SET -> new AlterConfigOp(entry, AlterConfigOp.OpType.SET);
             case DELETE -> new AlterConfigOp(new ConfigEntry(entry.name(), null), AlterConfigOp.OpType.DELETE);
         };
-        return applyTopicChanges(topic, List.of(change));
     }
 
     @Override
@@ -116,11 +102,17 @@ public class ConfigServiceImpl implements ConfigService {
                 return ResponseData.create().failed(change.configEntry().name() + " 必须是 -1 到 " + Long.MAX_VALUE + " 之间的整数");
             }
         }
+        return applyChanges(Type.TOPIC, topic, changes);
+    }
+
+    private ResponseData applyChanges(Type type, String name, List<AlterConfigOp> changes) {
         try {
-            configConsole.alterTopicConfigs(topic, changes);
+            configConsole.alterConfigs(type, name, changes);
             return ResponseData.create().success();
         } catch (KafkaException e) {
-            return configFailure(e);
+            return configFailure(type, e);
+        } catch (IllegalArgumentException ex) {
+            return ResponseData.create().failed("配置资源名称或 Broker ID 无效");
         }
     }
 
@@ -136,9 +128,9 @@ public class ConfigServiceImpl implements ConfigService {
         }
     }
 
-    private ResponseData configFailure(KafkaException e) {
+    private ResponseData configFailure(Type type, KafkaException e) {
         // AuthenticationException and AuthorizationException also extend InvalidConfigurationException.
-        if (e.getClass() == InvalidConfigurationException.class) {
+        if (type == Type.TOPIC && e.getClass() == InvalidConfigurationException.class) {
             return ResponseData.create().failed("Kafka 拒绝了配置变更。" + e.getMessage());
         }
         if (e instanceof UnknownTopicOrPartitionException) {

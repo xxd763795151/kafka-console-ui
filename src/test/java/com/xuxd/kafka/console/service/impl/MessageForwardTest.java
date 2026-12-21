@@ -9,7 +9,7 @@ import com.xuxd.kafka.console.beans.vo.ClusterInfoVO;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.service.ClusterRoleRelationService;
-import kafka.console.KafkaConsole$;
+import kafka.console.KafkaConsole;
 import kafka.console.MessageConsole;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -131,7 +131,7 @@ class MessageForwardTest {
             assertEquals(12L, context.getClusterInfoId());
             assertEquals("target", context.getClusterName());
             assertEquals(3100, context.getRequestTimeoutMs());
-            var props = KafkaConsole$.MODULE$.getProps();
+            var props = KafkaConsole.getProps();
             assertEquals("target:9094", props.getProperty("bootstrap.servers"));
             assertFalse(props.containsKey("bootstrap.controllers"));
             assertEquals("3100", props.getProperty("request.timeout.ms"));

@@ -60,6 +60,8 @@ class ClusterConnectionIT {
         var plainForm = Map.of("clusterName", "plain", "address", plain, "properties",
                 "bootstrap.servers=127.0.0.1:1\nbootstrap.controllers=" + System.getenv("KCU_PLAIN_CONTROLLER"));
         var saslForm = Map.of("clusterName", "sasl", "address", sasl, "properties", props);
+        // 同一 JVM 的其他用例可能已缓存 Admin。只检查本轮探测新建的线程是否全部退出。
+        var existingThreads = Thread.getAllStackTraces().keySet();
         var plainId = probe(plainForm, true);
         var saslId = probe(saslForm, true);
         assertNotEquals(plainId, saslId);
@@ -72,7 +74,7 @@ class ClusterConnectionIT {
                 "request.timeout.ms=1500\nbootstrap.controllers=127.0.0.1:1"), false));
         assertEquals(before, jdbc.queryForList("select * from t_cluster_info"));
         await().atMost(5, TimeUnit.SECONDS).until(() -> Thread.getAllStackTraces().keySet().stream()
-                .noneMatch(t -> t.getName().startsWith("kafka-admin-client-thread")));
+                .noneMatch(t -> t.getName().startsWith("kafka-admin-client-thread") && !existingThreads.contains(t)));
         assertFalse(output.getAll().contains("private-negative"));
         assertFalse(output.getAll().contains("ScramLoginModule"));
         saveAndRead(plainForm, plainId);

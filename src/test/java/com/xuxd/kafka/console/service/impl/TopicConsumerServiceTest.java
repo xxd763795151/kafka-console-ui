@@ -28,12 +28,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import scala.Function1;
 
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 import static org.awaitility.Awaitility.await;
@@ -56,7 +56,7 @@ class TopicConsumerServiceTest {
     private final ConsumerQuerySlots sharedSlots = new ConsumerQuerySlots();
     private final TopicConsumerServiceImpl service = new TopicConsumerServiceImpl(config, roles, sharedSlots, ticker) {
         @Override
-        public <T> T withAdminClient(Function1<Admin, T> operation) {
+        public <T> T withAdminClient(Function<Admin, T> operation) {
             return operation.apply(admin);
         }
     };
@@ -248,7 +248,7 @@ class TopicConsumerServiceTest {
         assertEquals(Set.of("matched"), service.getSubscribedGroups(TOPIC).getData());
         config.setConsumerConfirmThreshold(2);
         var messages = new MessageConsumerServiceImpl(config, roles, sharedSlots, ticker) {
-            @Override public <T> T withAdminClient(Function1<Admin, T> operation) {
+            @Override public <T> T withAdminClient(Function<Admin, T> operation) {
                 return operation.apply(admin);
             }
         };
@@ -844,7 +844,7 @@ class TopicConsumerServiceTest {
 
         var d1 = new MessageConsumerServiceImpl(config, roles, sharedSlots, ticker) {
             @Override
-            public <T> T withAdminClient(Function1<Admin, T> operation) {
+            public <T> T withAdminClient(Function<Admin, T> operation) {
                 return operation.apply(admin);
             }
         };

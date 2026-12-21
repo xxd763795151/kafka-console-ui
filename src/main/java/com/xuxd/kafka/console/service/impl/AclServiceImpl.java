@@ -45,7 +45,6 @@ import org.apache.kafka.common.security.auth.KafkaPrincipal;
 import org.apache.kafka.server.authorizer.internals.CidrUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -261,9 +260,8 @@ public class AclServiceImpl implements AclService {
     @Override public ResponseData<Set<String>> getUserList() {
         try {
             return ResponseData.create(Set.class).data(configConsole.getUserList(null)).success();
-        } catch (Exception e) {
-            log.error("getUserList error.", e);
-            return ResponseData.create().failed();
+        } catch (KafkaException e) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(e));
         }
     }
 
@@ -274,11 +272,13 @@ public class AclServiceImpl implements AclService {
         if (!isEnableScram()) {
             return ResponseData.create().failed("Only support SASL_SCRAM.");
         }
-        log.info("add or update user, username: {}, password: {}", name, pass);
-        Tuple2<Object, String> tuple2 = configConsole.addOrUpdateUser(name, pass);
-        if (!(boolean) tuple2._1()) {
-            log.error("add user to kafka failed.");
-            return ResponseData.create().failed("add user to kafka failed: " + tuple2._2());
+        if (StringUtils.isBlank(name) || StringUtils.isEmpty(pass)) {
+            return ResponseData.create().failed("用户名和密码不能为空");
+        }
+        try {
+            configConsole.addOrUpdateUser(name, pass);
+        } catch (KafkaException ex) {
+            return ResponseData.create().failed(KafkaAdminResults.reason(ex));
         }
         // save user info to database.
         KafkaUserDO userDO = new KafkaUserDO();
@@ -291,8 +291,8 @@ public class AclServiceImpl implements AclService {
             kafkaUserMapper.deleteByMap(map);
             kafkaUserMapper.insert(userDO);
         } catch (Exception e) {
-            log.error("kafkaUserMapper.insert error.", e);
-            return ResponseData.create().failed(e.getMessage());
+            log.error("保存 SCRAM 用户记录失败，异常类型={}", e.getClass().getSimpleName());
+            return ResponseData.create().failed("Kafka 用户已更新，管理台保存用户记录失败");
         }
         return ResponseData.create().success();
     }
@@ -304,9 +304,7 @@ public class AclServiceImpl implements AclService {
         if (!isEnableScram()) {
             return ResponseData.create().failed("Only support SASL_SCRAM.");
         }
-        log.info("delete user: {}", name);
-        Tuple2<Object, String> tuple2 = configConsole.deleteUser(name);
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return deleteScramUser(name, false);
     }
 
     @Override public ResponseData deleteUserAndAuth(String name) {
@@ -319,16 +317,20 @@ public class AclServiceImpl implements AclService {
         log.info("delete user and authority: {}", name);
         AclEntry entry = new AclEntry();
         entry.setPrincipal(name);
-        if (aclConsole.deleteUserAcl(entry)) {
-            Tuple2<Object, String> delUR = configConsole.deleteUser(name);
-            if (!((boolean) delUR._1())) {
-                return ResponseData.create().failed("用户权限删除成功，但是用户信息删除失败: " + delUR._2());
-            }
-        } else {
+        if (!aclConsole.deleteUserAcl(entry)) {
             return ResponseData.create().failed("删除用户权限失败");
         }
+        return deleteScramUser(name, true);
+    }
 
-        return ResponseData.create().success();
+    private ResponseData deleteScramUser(String name, boolean aclDeleted) {
+        try {
+            configConsole.deleteUser(name);
+            return ResponseData.create().success();
+        } catch (KafkaException ex) {
+            String prefix = aclDeleted ? "用户权限删除成功，但是用户信息删除失败: " : "";
+            return ResponseData.create().failed(prefix + KafkaAdminResults.reason(ex));
+        }
     }
 
     @Override public ResponseData getAclDetailList(AclEntry entry) {
@@ -524,14 +526,4 @@ public class AclServiceImpl implements AclService {
         return ResponseData.create().data(new CounterMap<>(resultMap)).success();
     }
 
-//    @Override public void afterSingletonsInstantiated() {
-//        if (kafkaConfig.isEnableAcl() && kafkaConfig.isAdminCreate()) {
-//            log.info("Start create admin user, username: {}, password: {}", kafkaConfig.getAdminUsername(), kafkaConfig.getAdminPassword());
-//            boolean done = configConsole.addOrUpdateUserWithZK(kafkaConfig.getAdminUsername(), kafkaConfig.getAdminPassword());
-//            if (!done) {
-//                log.error("Create admin failed.");
-//                throw new IllegalStateException();
-//            }
-//        }
-//    }
 }

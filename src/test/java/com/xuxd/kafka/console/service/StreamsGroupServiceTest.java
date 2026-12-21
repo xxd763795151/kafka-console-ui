@@ -15,9 +15,9 @@ import org.apache.kafka.common.errors.GroupNotEmptyException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.*;
-import scala.Function1;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -26,7 +26,7 @@ import static org.mockito.Mockito.*;
 class StreamsGroupServiceTest {
     private final Admin admin = mock(Admin.class);
     private final StreamsGroupService service = new StreamsGroupServiceImpl(new KafkaConfig()) {
-        @Override public <T> T withAdminClient(Function1<Admin, T> operation) { return operation.apply(admin); }
+        @Override public <T> T withAdminClient(Function<Admin, T> operation) { return operation.apply(admin); }
     };
     private final TopicPartition first = new TopicPartition("input", 0);
     private final TopicPartition second = new TopicPartition("input", 1);

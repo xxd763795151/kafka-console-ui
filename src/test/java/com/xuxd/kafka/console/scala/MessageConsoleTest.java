@@ -28,13 +28,13 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import scala.Function1;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -46,7 +46,7 @@ class MessageConsoleTest {
 
     private final MessageConsole console = new MessageConsole(new KafkaConfig()) {
         @Override
-        public Object withAdminClientAndCatchError(Function1<Admin, Object> f, Function1<Exception, Object> eh) {
+        public <T> T withAdminClientAndCatchError(Function<Admin, ? extends T> f, Function<Exception, ? extends T> eh) {
             try {
                 return f.apply(admin);
             } catch (Exception ex) {
@@ -55,8 +55,8 @@ class MessageConsoleTest {
         }
 
         @Override
-        public Object withConsumerAndCatchError(Function1<KafkaConsumer<byte[], byte[]>, Object> read,
-                                                Function1<Exception, Object> onError, Properties extra) {
+        public <T> T withConsumerAndCatchError(Function<KafkaConsumer<byte[], byte[]>, ? extends T> read,
+                                                Function<Exception, ? extends T> onError, Properties extra) {
             consumerInvocations.incrementAndGet();
             assertEquals("false", extra.getProperty(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG));
             try {
