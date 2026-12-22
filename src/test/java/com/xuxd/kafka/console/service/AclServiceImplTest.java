@@ -18,6 +18,8 @@ import kafka.console.KafkaAclConsole;
 import org.apache.kafka.clients.admin.*;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.acl.AclBinding;
+import org.apache.kafka.common.acl.AclBindingFilter;
+import org.apache.kafka.common.errors.SecurityDisabledException;
 import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.apache.kafka.common.errors.DelegationTokenAuthorizationException;
 import org.apache.kafka.common.errors.DelegationTokenDisabledException;
@@ -515,10 +517,23 @@ class AclServiceImplTest {
         assertEquals(0, service.addAcl(entry(CIDR)).getCode());
     }
 
+    @Test void disabledAuthorizerKeepsThePageHintWithoutEchoingBrokerDetails() {
+        var result = mock(DescribeAclsResult.class);
+        when(admin.describeAcls(eq(AclBindingFilter.ANY), argThat(o -> o.timeoutMs() == 2300))).thenReturn(result);
+        var failed = new KafkaFutureImpl<Collection<AclBinding>>();
+        failed.completeExceptionally(new SecurityDisabledException("private-broker-details"));
+        when(result.values()).thenReturn(failed);
+        var response = service.getAclList(new AclEntry());
+        assertEquals(ResponseData.SUCCESS_CODE, response.getCode());
+        var hint = assertInstanceOf(Map.class, response.getData()).get("hint").toString();
+        assertTrue(hint.contains("Security Disabled"));
+        assertFalse(hint.contains("private-broker-details"));
+    }
+
     @Test void deletingCidrMatchesExactHostWithoutFeatureCheck() {
         var binding = entry(CIDR).toAclBinding();
         var deleted = mock(DeleteAclsResult.class);
-        when(admin.deleteAcls(Collections.singleton(binding.toFilter()))).thenReturn(deleted);
+        when(admin.deleteAcls(eq(List.of(binding.toFilter())), argThat(o -> o.timeoutMs() == 2300))).thenReturn(deleted);
         when(deleted.all()).thenReturn(KafkaFuture.completedFuture(List.of(binding)));
         assertEquals(0, service.deleteAcl(AclEntry.valueOf(binding)).getCode());
         verify(admin, never()).describeFeatures(any());

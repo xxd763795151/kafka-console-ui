@@ -1,13 +1,20 @@
 package kafka.console;
 
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 import com.xuxd.kafka.console.beans.ReplicaAssignment;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AlterConfigsOptions;
+import org.apache.kafka.clients.admin.AlterPartitionReassignmentsOptions;
+import org.apache.kafka.clients.admin.DescribeClusterOptions;
+import org.apache.kafka.clients.admin.DescribeTopicsOptions;
+import org.apache.kafka.clients.admin.ListPartitionReassignmentsOptions;
+import org.apache.kafka.common.errors.InterruptException;
 import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.clients.admin.AlterReplicaLogDirsOptions;
 import org.apache.kafka.clients.admin.ConfigEntry;
 import org.apache.kafka.clients.admin.NewPartitionReassignment;
 import org.apache.kafka.common.DirectoryId;
-import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.TopicPartitionInfo;
@@ -22,18 +29,19 @@ import org.apache.kafka.metadata.placement.UsableBroker;
 import org.apache.kafka.server.config.QuotaConfig;
 
 import java.util.*;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
+
+import static com.xuxd.kafka.console.utils.KafkaAdminResults.await;
 
 /** Kafka operations behind the replica assignment and replication throttle pages. */
 public final class ReplicaReassignments {
     private ReplicaReassignments() {}
 
-    public static ReplicaAssignment current(Admin admin, String topic) throws Exception {
+    public static ReplicaAssignment current(Admin admin, String topic, int timeoutMs) {
         List<ReplicaAssignment.Partition> rows = new ArrayList<>();
-        for (TopicPartitionInfo info : admin.describeTopics(List.of(topic)).topicNameValues().get(topic).get().partitions()) {
+        var description = admin.describeTopics(List.of(topic), new DescribeTopicsOptions().timeoutMs(timeoutMs));
+        for (TopicPartitionInfo info : await(description.topicNameValues().get(topic), timeoutMs).partitions()) {
             ReplicaAssignment.Partition row = new ReplicaAssignment.Partition();
             row.setTopic(topic);
             row.setPartition(info.partition());
@@ -46,8 +54,8 @@ public final class ReplicaReassignments {
         return result;
     }
 
-    public static Map<TopicPartition, List<Integer>> propose(Admin admin, String topic, List<Integer> brokerIds) throws Exception {
-        List<UsableBroker> brokers = admin.describeCluster().nodes().get().stream()
+    public static Map<TopicPartition, List<Integer>> propose(Admin admin, String topic, List<Integer> brokerIds, int timeoutMs) {
+        List<UsableBroker> brokers = await(admin.describeCluster(new DescribeClusterOptions().timeoutMs(timeoutMs)).nodes(), timeoutMs).stream()
             .filter(n -> brokerIds.contains(n.id()))
             .map(n -> new UsableBroker(n.id(), Optional.ofNullable(n.rack()), false)).toList();
         if (brokers.isEmpty() || brokers.size() != brokerIds.size()) {
@@ -61,7 +69,7 @@ public final class ReplicaReassignments {
             public Iterator<UsableBroker> usableBrokers() { return brokers.iterator(); }
             public Uuid defaultDir(int brokerId) { return DirectoryId.MIGRATING; }
         };
-        var partitions = current(admin, topic).getPartitions();
+        var partitions = current(admin, topic, timeoutMs).getPartitions();
         // Preserve each partition's replication factor even during a partial factor change.
         var byFactor = partitions.stream().collect(Collectors.groupingBy(p -> p.getReplicas().size()));
         var placer = new StripedReplicaPlacer(new Random());
@@ -77,14 +85,15 @@ public final class ReplicaReassignments {
         return proposed;
     }
 
-    public static void execute(Admin admin, ReplicaAssignment plan, int timeoutMs) throws Exception {
+    public static void execute(Admin admin, ReplicaAssignment plan, int timeoutMs) {
         if (plan.getVersion() != 1 || plan.getPartitions() == null || plan.getPartitions().isEmpty()) {
             throw new IllegalArgumentException("Expected a version 1 assignment with partitions");
         }
-        if (!admin.listPartitionReassignments().reassignments().get().isEmpty()) {
+        var active = admin.listPartitionReassignments(new ListPartitionReassignmentsOptions().timeoutMs(timeoutMs));
+        if (!await(active.reassignments(), timeoutMs).isEmpty()) {
             throw new IllegalStateException("Cannot execute because there is an existing partition assignment");
         }
-        var brokerIds = admin.describeCluster().nodes().get().stream().map(Node::id).collect(Collectors.toSet());
+        var brokerIds = await(admin.describeCluster(new DescribeClusterOptions().timeoutMs(timeoutMs)).nodes(), timeoutMs).stream().map(Node::id).collect(Collectors.toSet());
         Map<TopicPartition, Optional<NewPartitionReassignment>> changes = new LinkedHashMap<>();
         Map<TopicPartitionReplica, String> directories = new HashMap<>();
         for (var row : plan.getPartitions()) {
@@ -112,7 +121,7 @@ public final class ReplicaReassignments {
             }
         }
         var topics = changes.keySet().stream().map(TopicPartition::topic).collect(Collectors.toSet());
-        var descriptions = admin.describeTopics(topics).allTopicNames().get();
+        var descriptions = await(admin.describeTopics(topics, new DescribeTopicsOptions().timeoutMs(timeoutMs)).allTopicNames(), timeoutMs);
         Map<TopicPartition, List<Integer>> sources = new HashMap<>();
         descriptions.forEach((topic, description) -> description.partitions().forEach(p ->
             sources.put(new TopicPartition(topic, p.partition()), p.replicas().stream().map(Node::id).toList())));
@@ -132,41 +141,48 @@ public final class ReplicaReassignments {
                     .forEach(id -> follower.add(tp.partition() + ":" + id));
             });
             for (String topic : topics) {
-                topicThrottle(admin, topic, String.join(",", leaders.get(topic)), String.join(",", followers.get(topic)));
+                topicThrottle(admin, topic, String.join(",", leaders.get(topic)), String.join(",", followers.get(topic)), timeoutMs);
             }
         }
-        var failures = partitionErrors(admin.alterPartitionReassignments(changes).values());
+        var failures = alter(admin, changes, timeoutMs);
         directories.keySet().removeIf(replica -> failures.containsKey(new TopicPartition(replica.topic(), replica.partition())));
         if (!directories.isEmpty()) {
             try {
                 moveDirectories(admin, directories, timeoutMs);
-            } catch (ExecutionException | TimeoutException e) {
-                throw new IllegalStateException("Log directory moves pending: " + directories +
-                    "; partition reassignment failures: " + failures + "; " + e.getMessage(), e);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new InterruptException(ex);
+            } catch (RuntimeException ex) {
+                throw new IllegalStateException("Log directory moves pending: " + directories.keySet()
+                        + ", partition reassignment failures: " + failures.keySet() + ", " + KafkaAdminResults.reason(ex), ex);
             }
         }
         if (!failures.isEmpty()) {
-            throw new IllegalStateException("Partition reassignment failed: " + failures);
+            throw new IllegalStateException("Partition reassignment failed: " + failureReasons(failures));
         }
     }
 
-    private static void moveDirectories(Admin admin, Map<TopicPartitionReplica, String> pending, int timeoutMs) throws Exception {
+    private static Map<TopicPartition, String> failureReasons(Map<TopicPartition, Throwable> errors) {
+        var reasons = new LinkedHashMap<TopicPartition, String>();
+        errors.forEach((tp, error) -> reasons.put(tp, KafkaAdminResults.reason(error)));
+        return reasons;
+    }
+
+    private static void moveDirectories(Admin admin, Map<TopicPartitionReplica, String> pending, int timeoutMs)
+            throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         while (!pending.isEmpty()) {
-            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            int remaining = (int) TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
             if (remaining <= 0) {
-                throw new TimeoutException("Log directory moves still pending: " + pending.keySet());
+                throw new org.apache.kafka.common.errors.TimeoutException();
             }
-            var result = admin.alterReplicaLogDirs(Map.copyOf(pending), new AlterReplicaLogDirsOptions().timeoutMs((int) remaining));
+            var result = admin.alterReplicaLogDirs(Map.copyOf(pending), new AlterReplicaLogDirsOptions().timeoutMs(remaining));
             for (var entry : result.values().entrySet()) {
                 try {
-                    entry.getValue().get();
+                    await(entry.getValue(), (int) Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
                     pending.remove(entry.getKey());
-                } catch (ExecutionException e) {
-                    // A newly assigned replica may not exist on its destination broker yet.
-                    if (!(e.getCause() instanceof ReplicaNotAvailableException)) {
-                        throw e;
-                    }
+                } catch (ReplicaNotAvailableException ex) {
+                    // 新分配的副本可能尚未在目标 Broker 上创建，下一轮只重试未完成的目录。
                 }
             }
             if (!pending.isEmpty()) {
@@ -175,25 +191,20 @@ public final class ReplicaReassignments {
         }
     }
 
-    public static Map<TopicPartition, Throwable> cancel(Admin admin, Set<TopicPartition> partitions) throws InterruptedException {
+    public static Map<TopicPartition, Throwable> cancel(Admin admin, Set<TopicPartition> partitions, int timeoutMs) {
         Map<TopicPartition, Optional<NewPartitionReassignment>> changes = new HashMap<>();
         partitions.forEach(tp -> changes.put(tp, Optional.empty()));
-        return partitionErrors(admin.alterPartitionReassignments(changes).values());
+        return alter(admin, changes, timeoutMs);
     }
 
-    private static Map<TopicPartition, Throwable> partitionErrors(Map<TopicPartition, KafkaFuture<Void>> results) throws InterruptedException {
-        Map<TopicPartition, Throwable> errors = new LinkedHashMap<>();
-        for (var entry : results.entrySet()) {
-            try {
-                entry.getValue().get();
-            } catch (ExecutionException e) {
-                errors.put(entry.getKey(), e.getCause());
-            }
-        }
-        return errors;
+    private static Map<TopicPartition, Throwable> alter(Admin admin,
+            Map<TopicPartition, Optional<NewPartitionReassignment>> changes, int timeoutMs) {
+        var options = new AlterPartitionReassignmentsOptions().timeoutMs(timeoutMs);
+        var results = admin.alterPartitionReassignments(changes, options).values();
+        return KafkaAdminResults.failures(changes.keySet(), results::get, timeoutMs);
     }
 
-    public static void brokerThrottle(Admin admin, Set<Integer> brokers, String rate) throws Exception {
+    public static KafkaOperationResult brokerThrottle(Admin admin, Set<Integer> brokers, String rate, int timeoutMs) {
         List<AlterConfigOp> ops = new ArrayList<>(List.of(
             configOp(QuotaConfig.LEADER_REPLICATION_THROTTLED_RATE_CONFIG, rate),
             configOp(QuotaConfig.FOLLOWER_REPLICATION_THROTTLED_RATE_CONFIG, rate)));
@@ -202,13 +213,15 @@ public final class ReplicaReassignments {
         }
         Map<ConfigResource, Collection<AlterConfigOp>> updates = new HashMap<>();
         brokers.forEach(id -> updates.put(new ConfigResource(ConfigResource.Type.BROKER, id.toString()), ops));
-        admin.incrementalAlterConfigs(updates).all().get();
+        var results = admin.incrementalAlterConfigs(updates, new AlterConfigsOptions().timeoutMs(timeoutMs)).values();
+        return KafkaAdminResults.batch(updates.keySet(), results::get, timeoutMs);
     }
 
-    public static void topicThrottle(Admin admin, String topic, String leaders, String followers) throws Exception {
-        admin.incrementalAlterConfigs(Map.of(new ConfigResource(ConfigResource.Type.TOPIC, topic), List.of(
+    public static void topicThrottle(Admin admin, String topic, String leaders, String followers, int timeoutMs) {
+        await(admin.incrementalAlterConfigs(Map.of(new ConfigResource(ConfigResource.Type.TOPIC, topic), List.of(
             configOp(QuotaConfig.LEADER_REPLICATION_THROTTLED_REPLICAS_CONFIG, leaders),
-            configOp(QuotaConfig.FOLLOWER_REPLICATION_THROTTLED_REPLICAS_CONFIG, followers)))).all().get();
+            configOp(QuotaConfig.FOLLOWER_REPLICATION_THROTTLED_REPLICAS_CONFIG, followers))),
+                new AlterConfigsOptions().timeoutMs(timeoutMs)).all(), timeoutMs);
     }
 
     private static AlterConfigOp configOp(String key, String value) {

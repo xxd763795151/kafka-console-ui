@@ -26,7 +26,6 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -270,15 +269,14 @@ public class MessageServiceImpl implements MessageService {
                 headers.add(header);
             }
         }
-        Tuple2<Object, String> tuple2 = messageConsole.send(message.getTopic(),
+        return messageConsole.send(message.getTopic(),
                 message.getPartition(),
                 message.getKey(),
                 message.getBody(),
                 message.getNum(),
                 headers.stream().map(SendMessage.Header::getHeaderKey).toArray(String[]::new),
                 headers.stream().map(SendMessage.Header::getHeaderValue).toArray(String[]::new),
-                message.isSync());
-        return (boolean) tuple2._1 ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2);
+                message.isSync()).toResponse();
     }
 
     @Override
@@ -293,9 +291,8 @@ public class MessageServiceImpl implements MessageService {
             return ResponseData.create().failed("未找到原消息，已取消重发");
         }
         ProducerRecord<byte[], byte[]> producerRecord = new ProducerRecord<>(record.topic(), record.partition(), record.key(), record.value(), record.headers());
-        Tuple2<Object, String> tuple2 = messageConsole.sendSync(producerRecord);
-        boolean success = (boolean) tuple2._1();
-        return success ? ResponseData.create().success("success: " + tuple2._2()) : ResponseData.create().failed(tuple2._2());
+        var result = messageConsole.sendSync(producerRecord);
+        return result.success() ? ResponseData.create().success("success: " + result.message()) : result.toResponse();
     }
 
     @Override
@@ -305,39 +302,26 @@ public class MessageServiceImpl implements MessageService {
         messages.forEach(message -> {
             params.put(new TopicPartition(message.getTopic(), message.getPartition()), RecordsToDelete.beforeOffset(message.getOffset()));
         });
-        Tuple2<Object, String> tuple2 = messageConsole.delete(params);
-        boolean success = (boolean) tuple2._1();
-        return success ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return messageConsole.delete(params).toResponse();
     }
 
     @Override
     public ResponseData sendStatisticsByTime(QuerySendStatisticsDTO request) {
 
-        if (request.getPartition() != null && request.getPartition().contains(-1)) {
-            request.setPartition(Collections.emptySet());
+        var start = topicConsole.getOffsetForTimestamp(request.getTopic(), request.getStartTime().getTime());
+        var end = topicConsole.getOffsetForTimestamp(request.getTopic(), request.getEndTime().getTime());
+        if (!start.keySet().equals(end.keySet())) {
+            return ResponseData.create().failed("统计期间分区发生变化，请重新查询");
         }
-
-        Map<Integer, Long> startOffsetMap = topicConsole.getOffsetForTimestamp(request.getTopic(), request.getStartTime().getTime()).
-                entrySet().stream().collect(Collectors.toMap(e -> e.getKey().partition(), Map.Entry::getValue, (e1, e2) -> e2));
-        Map<Integer, Long> endOffsetMap = topicConsole.getOffsetForTimestamp(request.getTopic(), request.getEndTime().getTime()).
-                entrySet().stream().collect(Collectors.toMap(e -> e.getKey().partition(), Map.Entry::getValue, (e1, e2) -> e2));
-
-        Map<Integer, Long> diffOffsetMap = endOffsetMap.entrySet().stream().
-                collect(Collectors.toMap(e -> e.getKey(),
-                        e -> Arrays.asList(e.getValue(), startOffsetMap.getOrDefault(e.getKey(), 0L)).
-                                stream().reduce((a, b) -> a - b).get()));
-
-        if (CollectionUtils.isNotEmpty(request.getPartition())) {
-            Iterator<Map.Entry<Integer, Long>> iterator = diffOffsetMap.entrySet().iterator();
-            while (iterator.hasNext()) {
-                Integer partition = iterator.next().getKey();
-                if (!request.getPartition().contains(partition)) {
-                    iterator.remove();
-                }
+        var partitions = request.getPartition();
+        boolean all = CollectionUtils.isEmpty(partitions) || partitions.contains(-1);
+        Map<Integer, Long> diffOffsetMap = new HashMap<>();
+        end.forEach((tp, offset) -> {
+            if (all || partitions.contains(tp.partition())) {
+                diffOffsetMap.put(tp.partition(), offset - start.get(tp));
             }
-        }
-
-        Long total = diffOffsetMap.values().stream().reduce(0L, (a, b) -> a + b);
+        });
+        long total = diffOffsetMap.values().stream().mapToLong(Long::longValue).sum();
         QuerySendStatisticsVO vo = new QuerySendStatisticsVO();
         vo.setTopic(request.getTopic());
         vo.setTotal(total);
@@ -376,8 +360,8 @@ public class MessageServiceImpl implements MessageService {
 
         try {
             ContextConfigHolder.CONTEXT_CONFIG.set(target);
-            Tuple2<Object, String> result = messageConsole.sendSync(record);
-            return (boolean) result._1() ? ResponseData.create().success()
+            var result = messageConsole.sendSync(record);
+            return result.success() ? ResponseData.create().success()
                     : ResponseData.create().failed("转发失败，请检查目标集群连接、权限及分区配置");
         } finally {
             ContextConfigHolder.CONTEXT_CONFIG.set(source);
@@ -387,7 +371,7 @@ public class MessageServiceImpl implements MessageService {
     private Map<TopicPartition, ConsumerRecord<byte[], byte[]>> searchRecordByOffset(QueryMessage queryMessage) {
         Set<TopicPartition> partitions = getPartitions(queryMessage);
 
-        Map<TopicPartition, Object> offsetTable = new HashMap<>();
+        Map<TopicPartition, Long> offsetTable = new HashMap<>();
         partitions.forEach(tp -> {
             offsetTable.put(tp, queryMessage.getOffset());
         });

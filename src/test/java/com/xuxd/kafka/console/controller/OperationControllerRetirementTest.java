@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
-import scala.Tuple2;
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -171,7 +171,7 @@ class OperationControllerRetirementTest {
     @Test
     void remainingOperationRoutesContinueWorkingWithoutConsumerConsoleInjection() throws Exception {
         var tp = new TopicPartition("orders", 0);
-        when(operationConsole.electPreferredLeader(Set.of(tp))).thenReturn(new Tuple2<>(true, ""));
+        when(operationConsole.electPreferredLeader(Set.of(tp))).thenReturn(KafkaOperationResult.ok());
         when(operationConsole.currentReassignments()).thenReturn(Map.of());
 
         mvc.perform(post("/op/replication/preferred")

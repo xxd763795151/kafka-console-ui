@@ -1,5 +1,6 @@
 package com.xuxd.kafka.console.service.impl;
 
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 import com.xuxd.kafka.console.beans.CounterList;
 import com.xuxd.kafka.console.beans.vo.ConsumerGroupVO;
 import kafka.console.ConsumerConsole;
@@ -12,9 +13,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import scala.Tuple2;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import org.apache.kafka.common.TopicPartition;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -34,7 +37,7 @@ class ConsumerServiceImplTest {
 
     @Test void subscriptionForwardsOnlyTheSelectedProtocol() {
         for (GroupType type : new GroupType[]{null, GroupType.CLASSIC, GroupType.CONSUMER}) {
-            when(consumers.addSubscription("orders", "input", type)).thenReturn(new Tuple2<>(true, ""));
+            when(consumers.addSubscription("orders", "input", type)).thenReturn(KafkaOperationResult.ok());
             var response = service.addSubscription("orders", "input", type == null ? null : type.toString());
             assertEquals(0, response.getCode());
             verify(consumers).addSubscription("orders", "input", type);
@@ -46,6 +49,25 @@ class ConsumerServiceImplTest {
             assertNotEquals(0, service.addSubscription("orders", "input", type).getCode());
         }
         verifyNoInteractions(consumers);
+    }
+
+    @Test void unknownEndOffsetCannotReduceTheTotalLag() {
+        var known = new ConsumerConsole.TopicPartitionConsumeInfo(new TopicPartition("orders", 0),
+                "reader", 3, 8L, 5, "", "", "");
+        var unknown = new ConsumerConsole.TopicPartitionConsumeInfo(new TopicPartition("orders", 1),
+                "reader", 7, null, -1, "", "", "");
+        when(consumers.getConsumerDetail("reader")).thenReturn(List.of(unknown, known));
+        var topics = assertInstanceOf(Map.class, service.getConsumerDetail("reader").getData());
+        var detail = assertInstanceOf(Map.class, topics.get("orders"));
+        assertEquals(-1L, detail.get("lag"));
+        assertEquals(2, assertInstanceOf(List.class, detail.get("data")).size());
+    }
+
+    @Test void emptyStateFilterResultSkipsDescriptions() {
+        when(consumers.getConsumerGroupIdList(Set.of(GroupState.EMPTY))).thenReturn(Set.of());
+        var data = service.getConsumerGroupList(null, Set.of(GroupState.EMPTY)).getData();
+        assertEquals(0, assertInstanceOf(CounterList.class, data).getTotal());
+        verify(consumers, never()).getConsumerGroupList(any());
     }
 
     @Test void getConsumerGroupList() {

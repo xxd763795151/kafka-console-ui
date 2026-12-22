@@ -2,7 +2,6 @@ package com.xuxd.kafka.console.dao.init;
 
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import scala.collection.mutable.StringBuilder;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -67,10 +66,7 @@ public class SqlParse {
     }
 
     public String getMergeSql(String table) {
-        List<String> list = getSqlList(table);
-        StringBuilder sb = new StringBuilder();
-        list.forEach(sql -> sb.append(sql));
-        return sb.toString();
+        return String.join("", getSqlList(table));
     }
 
     private boolean isSql(String str) {

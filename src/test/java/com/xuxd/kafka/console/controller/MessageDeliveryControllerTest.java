@@ -1,5 +1,6 @@
 package com.xuxd.kafka.console.controller;
 
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 import com.xuxd.kafka.console.beans.Credentials;
 import com.xuxd.kafka.console.cache.RolePermCache;
 import com.xuxd.kafka.console.config.AuthConfig;
@@ -24,7 +25,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
-import scala.Tuple2;
 
 import java.nio.ByteBuffer;
 import java.util.Map;
@@ -139,17 +139,17 @@ class MessageDeliveryControllerTest {
         permissions("message:send");
         mvc.perform(request("resend", "\"body\":\"changed\"")).andExpect(status().isForbidden());
         when(console.send("orders", 1, "", "", 1, new String[]{"dup", "dup", "dup", ""},
-                new String[]{null, "", "null", ""}, false)).thenReturn(new Tuple2<>(true, ""));
+                new String[]{null, "", "null", ""}, false)).thenReturn(KafkaOperationResult.ok());
         mvc.perform(request("send", """
                 "num":1,"key":"","body":"","headers":[{},{"headerKey":"","headerValue":""},
                 {"headerKey":"dup","headerValue":null},{"headerKey":"dup","headerValue":""},
                 {"headerKey":"dup","headerValue":"null"},{"headerKey":"","headerValue":"","preserveEmpty":true}]
                 """)).andExpect(jsonPath("$.code").value(0));
         when(console.send("orders", 1, null, "null", 1, new String[0], new String[0], false))
-                .thenReturn(new Tuple2<>(true, ""));
+                .thenReturn(KafkaOperationResult.ok());
         mvc.perform(request("send", "\"num\":1,\"key\":null,\"body\":\"null\"")).andExpect(jsonPath("$.code").value(0));
         when(console.send("orders", 1, "键", null, 1, new String[0], new String[0], true))
-                .thenReturn(new Tuple2<>(true, ""));
+                .thenReturn(KafkaOperationResult.ok());
         mvc.perform(request("send", "\"num\":1,\"sync\":true,\"key\":\"键\",\"tombstone\":true,\"body\":null"))
                 .andExpect(jsonPath("$.code").value(0));
         verify(console, never()).searchBy(anyMap());
@@ -177,7 +177,7 @@ class MessageDeliveryControllerTest {
             assertArrayEquals(original.key(), replay.key());
             assertArrayEquals(original.value(), replay.value());
             assertArrayEquals(original.headers().toArray(), replay.headers().toArray());
-            return new Tuple2<>(true, "");
+            return KafkaOperationResult.ok();
         });
         mvc.perform(request("resend", "\"body\":\"changed\"")).andExpect(jsonPath("$.code").value(0));
         when(console.searchBy(Map.of(tp, 5L))).thenReturn(Map.of());

@@ -69,8 +69,8 @@ class TimestampOffsetsTest {
         try {
             for (int i = 0; i < 2; i++) {
                 var result = console.resetOffsetByTimestamp("group", List.of(first, second), 1000L);
-                assertEquals(false, result._1());
-                assertTrue(result._2().contains(second.toString()));
+                assertFalse(result.success());
+                assertTrue(result.message().contains(second.toString()));
             }
         } finally {
             ContextConfigHolder.CONTEXT_CONFIG.remove();

@@ -1,7 +1,9 @@
 package com.xuxd.kafka.console.exception;
 
 import com.xuxd.kafka.console.beans.ResponseData;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.common.KafkaException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -28,6 +30,12 @@ public class GlobalExceptionHandler {
     public Object unAuthorizedExceptionHandler(HttpServletRequest req, Exception ex) {
         log.warn("操作权限校验失败");
         return ResponseData.create().failed("无权限执行此操作");
+    }
+
+    @ExceptionHandler(KafkaException.class)
+    @ResponseBody
+    public ResponseData<Void> kafkaExceptionHandler(KafkaException ex) {
+        return new ResponseData<Void>().failed(KafkaAdminResults.reason(ex));
     }
 
     @ExceptionHandler(value = Exception.class)

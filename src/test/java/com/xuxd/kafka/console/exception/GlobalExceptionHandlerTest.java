@@ -1,6 +1,7 @@
 package com.xuxd.kafka.console.exception;
 
 import com.xuxd.kafka.console.beans.ResponseData;
+import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -18,6 +19,14 @@ class GlobalExceptionHandlerTest {
         assertEquals(ResponseData.FAILED_CODE, response.getCode());
         assertEquals("操作失败，请稍后重试或联系管理员", response.getMsg());
         assertFalse(response.getMsg().contains(sqlError));
+    }
+
+    @Test
+    void kafkaFailureExposesTheCategoryWithoutTheRawBrokerMessage() {
+        var response = new GlobalExceptionHandler().kafkaExceptionHandler(new ClusterAuthorizationException("private-broker-details"));
+        assertEquals(ResponseData.FAILED_CODE, response.getCode());
+        assertEquals("Kafka 拒绝授权", response.getMsg());
+        assertFalse(response.toString().contains("private-broker-details"));
     }
 
     @Test

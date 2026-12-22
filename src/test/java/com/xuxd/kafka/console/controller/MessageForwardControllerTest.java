@@ -1,5 +1,6 @@
 package com.xuxd.kafka.console.controller;
 
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 import com.xuxd.kafka.console.beans.Credentials;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.config.AuthConfig;
@@ -29,7 +30,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
-import scala.Tuple2;
 
 import java.util.Map;
 
@@ -112,8 +112,8 @@ class MessageForwardControllerTest {
         var tp = new TopicPartition("orders", 0);
         var record = new ConsumerRecord<byte[], byte[]>("orders", 0, 1, null, null);
         when(messages.searchBy(Map.of(tp, 1L))).thenReturn(Map.of(tp, record));
-        when(messages.sendSync(any())).thenReturn(new Tuple2<>(true, "private-result"))
-                .thenReturn(new Tuple2<>(false, "private-producer"))
+        when(messages.sendSync(any())).thenReturn(new KafkaOperationResult(true, "private-result"))
+                .thenReturn(new KafkaOperationResult(false, "private-producer"))
                 .thenThrow(new KafkaException("private-exception", new RuntimeException("private-cause")));
 
         for (int code : new int[]{0, ResponseData.FAILED_CODE, ResponseData.FAILED_CODE}) {

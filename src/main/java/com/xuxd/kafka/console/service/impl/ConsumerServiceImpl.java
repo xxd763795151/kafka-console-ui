@@ -35,7 +35,6 @@ import org.apache.kafka.common.internals.Topic;
 import org.apache.kafka.common.utils.Utils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
 /**
  * kafka-console-ui.
@@ -56,7 +55,6 @@ public class ConsumerServiceImpl implements ConsumerService {
     private TopicConsumerService topicConsumerService;
 
     @Override public ResponseData getConsumerGroupList(List<String> groupIds, Set<GroupState> states) {
-        String simulateGroup = "inner_xxx_not_exit_group_###" + System.currentTimeMillis();
         Set<String> groupList = new HashSet<>();
         if (groupIds != null && !groupIds.isEmpty()) {
             if (states != null && !states.isEmpty()) {
@@ -72,22 +70,18 @@ public class ConsumerServiceImpl implements ConsumerService {
             }
         } else {
             groupList.addAll(consumerConsole.getConsumerGroupIdList(states));
-            if (groupList.isEmpty()) {
-                // The consumer groupId that match the specified states could not find, so simulate an impossible groupId.
-                groupList.add(simulateGroup);
-            }
         }
-        List<ConsumerGroupVO> consumerGroupVOS = consumerConsole.getConsumerGroupList(groupList).stream().map(c -> ConsumerGroupVO.from(c)).collect(Collectors.toList());
-        if (consumerGroupVOS.size() == 1 && consumerGroupVOS.get(0).getGroupId().equals(simulateGroup)) {
-            consumerGroupVOS.clear();
+        if (groupList.isEmpty()) {
+            return ResponseData.create().data(new CounterList<>(List.of())).success();
         }
+        List<ConsumerGroupVO> consumerGroupVOS = consumerConsole.getConsumerGroupList(groupList).stream()
+                .map(ConsumerGroupVO::from).collect(Collectors.toList());
         consumerGroupVOS.sort(Comparator.comparing(ConsumerGroupVO::getGroupId));
         return ResponseData.create().data(new CounterList<>(consumerGroupVOS)).success();
     }
 
     @Override public ResponseData deleteConsumerGroup(String groupId) {
-        Tuple2<Object, String> tuple2 = consumerConsole.deleteConsumerGroups(Collections.singletonList(groupId));
-        return (Boolean) tuple2._1 ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2);
+        return consumerConsole.deleteConsumerGroups(Collections.singletonList(groupId)).toResponse();
     }
 
     @Override public ResponseData getConsumerMembers(String groupId) {
@@ -109,16 +103,14 @@ public class ConsumerServiceImpl implements ConsumerService {
             return ResponseData.create().failed(KafkaAdminResults.reason(ex));
         }
 
-        List<ConsumerDetailVO> collect = consumerDetail.stream().map(ConsumerDetailVO::from).collect(Collectors.toList());
-        Map<String, List<ConsumerDetailVO>> map = collect.stream().collect(Collectors.groupingBy(ConsumerDetailVO::getTopic));
-
+        var topics = consumerDetail.stream().collect(Collectors.groupingBy(row -> row.topicPartition().topic()));
         Map<String, Object> res = new HashMap<>();
-        map.forEach((topic, list) -> {
-            Map<String, Object> sorting = new HashMap<>();
-            Collections.sort(list);
-            sorting.put("data", list);
-            sorting.put("lag", list.stream().map(ConsumerDetailVO::getLag).reduce(Long::sum));
-            res.put(topic, sorting);
+        topics.forEach((topic, rows) -> {
+            var data = rows.stream().map(ConsumerDetailVO::from).sorted().toList();
+            // 只要有分区缺少末端位点，就不能把它的 -1 加进总积压。
+            long lag = rows.stream().anyMatch(row -> row.logEndOffset() == null)
+                    ? -1L : rows.stream().mapToLong(ConsumerConsole.TopicPartitionConsumeInfo::lag).sum();
+            res.put(topic, Map.of("data", data, "lag", lag));
         });
         return ResponseData.create().data(res).success();
     }
@@ -131,13 +123,11 @@ public class ConsumerServiceImpl implements ConsumerService {
         if (requested != null && requested != GroupType.CLASSIC && requested != GroupType.CONSUMER) {
             return ResponseData.create().failed("新增订阅仅支持 Classic 和 Consumer 类型");
         }
-        var result = consumerConsole.addSubscription(groupId, topic, requested);
-        return (boolean) result._1() ? ResponseData.create().success() : ResponseData.create().failed(result._2());
+        return consumerConsole.addSubscription(groupId, topic, requested).toResponse();
     }
 
     @Override public ResponseData resetOffsetToEndpoint(String groupId, String topic, OffsetSpec strategy) {
-        Tuple2<Object, String> tuple2 = consumerConsole.resetOffsetToEndpoint(groupId, topic, strategy);
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return consumerConsole.resetOffsetToEndpoint(groupId, topic, strategy).toResponse();
     }
 
     @Override public ResponseData resetOffsetByDate(String groupId, String topic, String dateStr) {
@@ -149,13 +139,11 @@ public class ConsumerServiceImpl implements ConsumerService {
             throw new IllegalArgumentException(e);
         }
         List<TopicPartition> partitions = consumerConsole.listSubscribeTopics(groupId).get(topic);
-        Tuple2<Object, String> tuple2 = consumerConsole.resetOffsetByTimestamp(groupId, partitions, timestamp);
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return consumerConsole.resetOffsetByTimestamp(groupId, partitions, timestamp).toResponse();
     }
 
     @Override public ResponseData resetPartitionToTargetOffset(String groupId, TopicPartition partition, long offset) {
-        Tuple2<Object, String> tuple2 = consumerConsole.resetPartitionToTargetOffset(groupId, partition, offset);
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return consumerConsole.resetPartitionToTargetOffset(groupId, partition, offset).toResponse();
     }
 
     @Override public ResponseData getGroupIdList() {

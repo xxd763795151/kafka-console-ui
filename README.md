@@ -104,7 +104,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 * JDK版本：最低要求 JDK 17
 * Node版本：最低要求 Node v24.13.0
 * Spring Boot版本：4.1.0
-* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。1.3.1 迭代规划与回归记录见[演进规划与进度](./document/develop/演进规划与进度.md)，历史 4.4.0 升级记录与 Windows 联调限制见[升级计划与回归记录](./document/develop/archive/Kafka-4.4.0升级计划与进度.md)。
+* 当前源码和发行包使用 Kafka 4.4.0 客户端，已在 Kafka 4.4.0 KRaft 集群验证。迭代规划与回归记录见[演进规划与进度](./document/develop/演进规划与进度.md)，历史 4.4.0 升级记录与 Windows 联调限制见[升级计划与回归记录](./document/develop/archive/Kafka-4.4.0升级计划与进度.md)。
 * 前端技术栈：Vue 3 + TypeScript + Vite + Ant Design Vue 4.x
 ## 监控
 仅提供运维管理功能，监控、告警需要配合其它组件，如有需要，建议请查看：https://blog.csdn.net/x763795151/article/details/119705372
@@ -113,7 +113,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 如果想通过源码打包，查看：[源码打包说明](./document/package/源码打包.md)
 
 ## 本地开发
-如果需要本地开发，开发环境配置查看：[本地开发](./document/develop/开发配置.md)
+后端使用 Java 17，在仓库根目录执行 `mvn clean test`。Kafka 客户端与业务操作位于 [kafka/console](./src/main/java/kafka/console/)。IDE 配置、前后端联调和隔离测试方法见[开发配置](./document/develop/开发配置.md)。
 
 ## 登录认证和权限
 1.0.7版本及之前，主分支不支持登录认证，感谢@dongyinuo 同学开发了一版支持登录认证，及相关的按钮权限（主要有两个角色：管理员和普通开发人员）。  

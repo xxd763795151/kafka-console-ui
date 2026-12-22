@@ -15,7 +15,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import scala.Tuple2;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +52,31 @@ class TopicServiceImplTest {
         assertEquals(1, rows.get(1).getPartitions());
     }
 
+    @Test void namedTopicIsFilteredWithoutEnumeratingTheCluster() {
+        var internal = new TopicDescription("__consumer_offsets", true, List.of());
+        when(topics.getTopicList(Set.of(internal.name()))).thenReturn(List.of(internal));
+        var normal = service.getTopicList(internal.name(), TopicType.NORMAL);
+        var system = service.getTopicList(internal.name(), TopicType.SYSTEM);
+        assertEquals(0, assertInstanceOf(Stream.class, normal.getData()).count());
+        assertEquals(1, assertInstanceOf(Stream.class, system.getData()).count());
+        verify(topics, never()).getInternalTopicNameList();
+        verify(topics, never()).getTopicNameList(anyBoolean());
+    }
+
+    @Test void dailyStatsRequireMatchingPartitionSets() {
+        var first = new TopicPartition("orders", 0);
+        var second = new TopicPartition("orders", 1);
+        when(topics.getOffsetForTimestamp(eq("orders"), anyLong()))
+                .thenReturn(Map.of(first, 12L), Map.of(first, 5L), Map.of(first, 2L),
+                        Map.of(first, 12L, second, 4L), Map.of(first, 5L), Map.of(first, 2L));
+        var data = assertInstanceOf(Map.class, service.sendStats("orders").getData());
+        assertEquals(Map.of("detail", List.of(Map.of("partition", 0, "num", 7L)), "total", 7L), data.get("today"));
+        assertEquals(Map.of("detail", List.of(Map.of("partition", 0, "num", 3L)), "total", 3L), data.get("yesterday"));
+        var changed = service.sendStats("orders");
+        assertNotEquals(0, changed.getCode());
+        assertNull(changed.getData());
+    }
+
     @Test void distinguishesEmptyElrFromUnreportedFields() {
         var leader = new Node(0, "broker", 9092);
         var replicas = List.of(leader);
@@ -74,7 +98,7 @@ class TopicServiceImplTest {
         var up = new TopicPartitionInfo(1, leader, replicas, List.of(leader), List.of(offline), List.of());
         var tp = new TopicPartition("orders", 1);
         when(topics.getTopicList(Set.of("orders"))).thenReturn(List.of(new TopicDescription("orders", false, List.of(down, up))));
-        when(topics.getTopicOffset("orders", List.of(tp))).thenReturn(new Tuple2<>(Map.of(tp, 0L), Map.of(tp, 3L)));
+        when(topics.getTopicOffset("orders", List.of(tp))).thenReturn(new TopicConsole.PartitionOffsets(Map.of(tp, 0L), Map.of(tp, 3L)));
         when(first.timestamp()).thenReturn(123L);
         when(messages.searchBy(Map.of(tp, 0L))).thenReturn(Map.of(tp, first));
         when(messages.searchBy(Map.of(tp, 2L))).thenReturn(Map.of());
@@ -123,7 +147,7 @@ class TopicServiceImplTest {
         var emptyTp = new TopicPartition("orders", 1);
         when(topics.getTopicList(Set.of("orders"))).thenReturn(List.of(new TopicDescription("orders", false, List.of(info, empty))));
         when(topics.getTopicOffset("orders", List.of(tp, emptyTp)))
-            .thenReturn(new Tuple2<>(Map.of(emptyTp, 0L), Map.of(emptyTp, 0L)));
+            .thenReturn(new TopicConsole.PartitionOffsets(Map.of(emptyTp, 0L), Map.of(emptyTp, 0L)));
 
         var rows = assertInstanceOf(List.class, service.getTopicPartitionInfo("orders").getData());
         var row = assertInstanceOf(TopicPartitionVO.class, rows.get(0));

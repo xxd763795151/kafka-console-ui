@@ -1,4 +1,4 @@
-package com.xuxd.kafka.console.scala;
+package kafka.console;
 
 import com.xuxd.kafka.console.beans.MessageFilter;
 import com.xuxd.kafka.console.beans.MessageSearchLimits;
@@ -8,7 +8,6 @@ import com.xuxd.kafka.console.beans.vo.ConsumerRecordVO;
 import com.xuxd.kafka.console.config.ContextConfig;
 import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.config.KafkaConfig;
-import kafka.console.MessageConsole;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.ListOffsetsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsResult;

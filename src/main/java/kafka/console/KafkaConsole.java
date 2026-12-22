@@ -73,8 +73,12 @@ public class KafkaConsole {
         return props;
     }
 
+    protected static int requestTimeoutMs() {
+        return ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs();
+    }
+
     protected <T extends AbstractOptions<T>> T withTimeoutMs(T options) {
-        return options.timeoutMs(ContextConfigHolder.CONTEXT_CONFIG.get().getRequestTimeoutMs());
+        return options.timeoutMs(requestTimeoutMs());
     }
 
     public <T> T withAdminClient(Function<Admin, T> operation) {

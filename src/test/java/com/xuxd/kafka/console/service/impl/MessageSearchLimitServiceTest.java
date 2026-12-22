@@ -7,6 +7,8 @@ import com.xuxd.kafka.console.beans.QueryMessage;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.enums.FilterType;
 import com.xuxd.kafka.console.beans.dto.QueryMessageDTO;
+import com.xuxd.kafka.console.beans.dto.QuerySendStatisticsDTO;
+import com.xuxd.kafka.console.beans.vo.QuerySendStatisticsVO;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,6 +31,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Date;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +48,23 @@ class MessageSearchLimitServiceTest {
     @Mock private ClusterRoleRelationService clusterRoles;
     @Mock private TopicConsole topicConsole;
     @InjectMocks private MessageServiceImpl service;
+
+    @Test void statisticsFilterPartitionsAndRejectIncompleteBounds() {
+        var request = new QuerySendStatisticsDTO();
+        request.setTopic("orders");
+        request.setStartTime(new Date(1000));
+        request.setEndTime(new Date(2000));
+        request.setPartition(Set.of(1));
+        var first = new TopicPartition("orders", 0);
+        var other = new TopicPartition("orders", 1);
+        when(topicConsole.getOffsetForTimestamp("orders", 1000))
+                .thenReturn(Map.of(first, 2L, other, 3L), Map.of(first, 2L));
+        when(topicConsole.getOffsetForTimestamp("orders", 2000)).thenReturn(Map.of(first, 10L, other, 5L));
+        var result = assertInstanceOf(QuerySendStatisticsVO.class, service.sendStatisticsByTime(request).getData());
+        assertEquals(Map.of(1, 2L), result.getDetail());
+        assertEquals(2L, result.getTotal());
+        assertEquals(ResponseData.FAILED_CODE, service.sendStatisticsByTime(request).getCode());
+    }
 
     @BeforeEach
     void setUp() {

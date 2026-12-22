@@ -40,8 +40,8 @@ public class ConsumerDetailVO implements Comparable {
         ConsumerDetailVO vo = new ConsumerDetailVO();
         vo.topic = info.topicPartition().topic();
         vo.partition = info.topicPartition().partition();
-        if (StringUtils.isNotEmpty(info.getGroupId())) {
-            vo.groupId = info.getGroupId();
+        if (StringUtils.isNotEmpty(info.groupId())) {
+            vo.groupId = info.groupId();
         }
 
         if (StringUtils.isNotEmpty(info.consumerId())) {
@@ -56,7 +56,7 @@ public class ConsumerDetailVO implements Comparable {
             vo.host = info.host();
         }
         vo.consumerOffset = info.consumerOffset();
-        vo.logEndOffset = info.logEndOffset();
+        vo.logEndOffset = info.logEndOffset() == null ? 0L : info.logEndOffset();
         vo.lag = info.lag();
         return vo;
     }

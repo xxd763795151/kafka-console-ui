@@ -1,5 +1,6 @@
 package com.xuxd.kafka.console.service.impl;
 
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 import com.xuxd.kafka.console.beans.ForwardMessage;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.SendMessage;
@@ -25,7 +26,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import scala.Tuple2;
 
 import java.util.Map;
 
@@ -105,7 +105,7 @@ class MessageForwardTest {
             ProducerRecord<byte[], byte[]> sent = call.getArgument(0);
             assertEquals(tp.topic(), sent.topic());
             assertNull(sent.partition());
-            return new Tuple2<>(true, "");
+            return KafkaOperationResult.ok();
         });
         assertEquals(ResponseData.SUCCESS_CODE, service.forward(request).getCode());
         assertSourceRestored();
@@ -144,7 +144,7 @@ class MessageForwardTest {
             assertArrayEquals(original.key(), sent.key());
             assertArrayEquals(original.value(), sent.value());
             assertArrayEquals(original.headers().toArray(), sent.headers().toArray());
-            return new Tuple2<>(true, "");
+            return KafkaOperationResult.ok();
         });
 
         assertEquals(ResponseData.SUCCESS_CODE, service.forward(request).getCode());
@@ -179,7 +179,7 @@ class MessageForwardTest {
     @Test
     void restoresSourceOnBothFailedResultAndProducerException() {
         stubRead();
-        when(console.sendSync(any())).thenReturn(new Tuple2<>(false, "private-error"))
+        when(console.sendSync(any())).thenReturn(new KafkaOperationResult(false, "private-error"))
                 .thenThrow(new KafkaException("private-error"));
         ResponseData<?> failure = service.forward(request);
         assertEquals(ResponseData.FAILED_CODE, failure.getCode());

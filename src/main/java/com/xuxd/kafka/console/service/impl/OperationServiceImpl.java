@@ -9,6 +9,7 @@ import com.xuxd.kafka.console.beans.dos.*;
 import com.xuxd.kafka.console.beans.vo.CurrentReassignmentVO;
 import com.xuxd.kafka.console.dao.*;
 import com.xuxd.kafka.console.service.OperationService;
+import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.OperationConsole;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
@@ -18,7 +19,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -62,30 +62,19 @@ public class OperationServiceImpl implements OperationService {
 
     @Override
     public ResponseData electPreferredLeader(String topic, int partition) {
-        Set<TopicPartition> partitions = new HashSet<>();
-        if (partition != -1) {
-            partitions.add(new TopicPartition(topic, partition));
-        } else {
-
-            partitions.addAll(operationConsole.getTopicPartitions(topic));
-        }
-        Tuple2<Object, String> tuple2 = operationConsole.electPreferredLeader(partitions);
-
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        Set<TopicPartition> partitions = partition == -1 ? operationConsole.getTopicPartitions(topic)
+                : Set.of(new TopicPartition(topic, partition));
+        return operationConsole.electPreferredLeader(partitions).toResponse();
     }
 
     @Override
     public ResponseData configThrottle(List<Integer> brokerList, long size) {
-        Tuple2<Object, String> tuple2 = operationConsole.modifyInterBrokerThrottle(new HashSet<>(brokerList), size);
-
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return operationConsole.modifyInterBrokerThrottle(new HashSet<>(brokerList), size).toResponse();
     }
 
     @Override
     public ResponseData removeThrottle(List<Integer> brokerList) {
-        Tuple2<Object, String> tuple2 = operationConsole.clearBrokerLevelThrottles(new HashSet<>(brokerList));
-
-        return (boolean) tuple2._1() ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return operationConsole.clearBrokerLevelThrottles(new HashSet<>(brokerList)).toResponse();
     }
 
     @Override
@@ -106,7 +95,7 @@ public class OperationServiceImpl implements OperationService {
         if (!res.isEmpty()) {
             StringBuilder sb = new StringBuilder("Failed: ");
             res.forEach((p, t) -> {
-                sb.append(p.toString()).append(": ").append(t.getMessage()).append(System.lineSeparator());
+                sb.append(p.toString()).append(": ").append(KafkaAdminResults.reason(t)).append(System.lineSeparator());
             });
             return ResponseData.create().failed(sb.toString());
         }

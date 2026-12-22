@@ -11,12 +11,36 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class DataInitTest {
+
+    @Test
+    void mergedPermissionsPreserveStatementBoundariesAndChineseNames() throws Exception {
+        var sql = new SqlParse();
+        JdbcDataSource dataSource = new JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:permission_seed_test");
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE t_sys_permission (id BIGINT PRIMARY KEY, name VARCHAR, type INT, "
+                    + "parent_id BIGINT, permission VARCHAR)");
+            statement.execute(sql.getMergeSql(SqlParse.PERM_TABLE));
+            try (var rows = statement.executeQuery("SELECT COUNT(*) FROM t_sys_permission")) {
+                rows.next();
+                assertEquals(sql.getSqlList(SqlParse.PERM_TABLE).size(), rows.getInt(1));
+            }
+            try (var rows = statement.executeQuery("SELECT name FROM t_sys_permission "
+                    + "WHERE permission IN ('home', 'op:console-import') ORDER BY id")) {
+                for (var name : List.of("主页", "控制台数据导入")) {
+                    rows.next();
+                    assertEquals(name, rows.getString(1));
+                }
+            }
+        }
+    }
 
     @Test
     void newRoleGetsIdAfterSeededRoles() throws Exception {

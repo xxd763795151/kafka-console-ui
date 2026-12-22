@@ -340,53 +340,18 @@ public class AclServiceImpl implements AclService {
     }
 
     @Override public ResponseData getAclList(AclEntry entry) {
-        List<AclBinding> aclBindingList = Collections.emptyList();
+        List<AclBinding> aclBindingList;
         try {
-            aclBindingList = entry.isNull() ? aclConsole.getAclList(null) : aclConsole.getAclList(entry);
-        }catch (Exception ex) {
-            if (ex.getCause() instanceof SecurityDisabledException) {
-                Throwable e = ex.getCause();
-                log.info("SecurityDisabledException: {}", e.getMessage());
-                Map<String, String> hint = new HashMap<>(2);
-                hint.put("hint", "Security Disabled: " + e.getMessage());
-                return ResponseData.create().data(hint).success();
-            }
-            throw new RuntimeException(ex.getCause());
+            aclBindingList = aclConsole.getAclList(entry);
+        } catch (SecurityDisabledException ex) {
+            return ResponseData.create().data(Map.of("hint", "Security Disabled: 集群未启用 ACL")).success();
         }
-//        List<AclBinding> aclBindingList = entry.isNull() ? aclConsole.getAclList(null) : aclConsole.getAclList(entry);
         List<AclEntry> entryList = aclBindingList.stream().map(x -> AclEntry.valueOf(x)).collect(Collectors.toList());
         Map<String, List<AclEntry>> entryMap = entryList.stream().collect(Collectors.groupingBy(AclEntry::getPrincipal));
         Map<String, Object> resultMap = new HashMap<>();
         entryMap.forEach((k, v) -> {
-            Map<String, List<AclEntry>> map = v.stream().collect(Collectors.groupingBy(e -> e.getResourceType() + "#" + e.getName()));
-//            String username = SaslUtil.findUsername(ContextConfigHolder.CONTEXT_CONFIG.get().getProperties().getProperty(SaslConfigs.SASL_JAAS_CONFIG));
-//            if (k.equals(username)) {
-//                Map<String, Object> map2 = new HashMap<>(map);
-//                Map<String, Object> userMap = new HashMap<>();
-//                userMap.put("role", "admin");
-//                map2.put("USER", userMap);
-//            }
-            resultMap.put(k, map);
+            resultMap.put(k, v.stream().collect(Collectors.groupingBy(e -> e.getResourceType() + "#" + e.getName())));
         });
-//        if (entry.isNull() || StringUtils.isNotBlank(entry.getPrincipal())) {
-//            Map<String, UserScramCredentialsDescription> detailList = configConsole.getUserDetailList(StringUtils.isNotBlank(entry.getPrincipal()) ? Collections.singletonList(entry.getPrincipal()) : null);
-//
-//            detailList.values().forEach(u -> {
-//                if (!resultMap.containsKey(u.name()) && !u.credentialInfos().isEmpty()) {
-//                    String username = SaslUtil.findUsername(ContextConfigHolder.CONTEXT_CONFIG.get().getProperties().getProperty(SaslConfigs.SASL_JAAS_CONFIG));
-//                    if (!u.name().equals(username)) {
-//                        resultMap.put(u.name(), Collections.emptyMap());
-//                    } else {
-//                        Map<String, Object> map2 = new HashMap<>();
-//                        Map<String, Object> userMap = new HashMap<>();
-//                        userMap.put("role", "admin");
-//                        map2.put("USER", userMap);
-//                        resultMap.put(u.name(), map2);
-//                    }
-//                }
-//            });
-//        }
-
         return ResponseData.create().data(new CounterMap<>(resultMap)).success();
     }
 
@@ -446,7 +411,7 @@ public class AclServiceImpl implements AclService {
         } catch (IllegalArgumentException ex) {
             return ResponseData.create().failed(ex.getMessage());
         } catch (KafkaException ex) {
-            log.error("create ACL failed", ex);
+            log.warn("Create ACL failed: {}", ex.getClass().getSimpleName());
             return ResponseData.create().failed("添加 ACL 失败，" + KafkaAdminResults.reason(ex));
         }
     }

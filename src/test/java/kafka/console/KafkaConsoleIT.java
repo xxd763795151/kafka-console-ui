@@ -49,14 +49,14 @@ class KafkaConsoleIT {
             var messages = new MessageConsole(config);
             for (int i = 0; i < 2; i++) {
                 var sent = messages.send(topic, 0, "key", "v" + i, 1, new String[0], new String[0], true);
-                assertEquals(true, sent._1(), sent._2());
+                assertTrue(sent.success(), sent.message());
             }
             var topics = new TopicConsole(config);
             assertEquals(Map.of(first, 0L, empty, 0L), topics.getOffsetForTimestamp(topic, 0L));
             assertEquals(Map.of(first, 2L, empty, 0L), topics.getOffsetForTimestamp(topic, Long.MAX_VALUE));
 
             var reset = new ConsumerConsole(config).resetOffsetByTimestamp(group, List.of(first, empty), Long.MAX_VALUE);
-            assertEquals(true, reset._1(), reset._2());
+            assertTrue(reset.success(), reset.message());
             try {
                 var offsets = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata()
                         .get(10, TimeUnit.SECONDS);

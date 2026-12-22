@@ -9,7 +9,6 @@ import com.xuxd.kafka.console.beans.vo.TopicPartitionVO;
 import com.xuxd.kafka.console.service.TopicService;
 import kafka.console.MessageConsole;
 import kafka.console.TopicConsole;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.admin.NewPartitions;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -17,11 +16,8 @@ import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import scala.Tuple2;
 
 import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 
 /**
  * kafka-console-ui.
@@ -29,7 +25,6 @@ import java.util.stream.Collectors;
  * @author xuxd
  * @date 2021-09-08 20:02:56
  **/
-@Slf4j
 @Service
 public class TopicServiceImpl implements TopicService {
 
@@ -44,40 +39,22 @@ public class TopicServiceImpl implements TopicService {
     }
 
     @Override public ResponseData getTopicList(String topic, TopicType type) {
-        Set<String> topicSet = new HashSet<>();
-        switch (type) {
-            case SYSTEM:
-                Set<String> internalTopicSet = topicConsole.getInternalTopicNameList();
-                if (StringUtils.isEmpty(topic)) {
-                    topicSet.addAll(internalTopicSet);
-                } else {
-                    if (internalTopicSet.contains(topic)) {
-                        topicSet.add(topic);
-                    } else {
-                        return ResponseData.create().data(Collections.emptyList()).success();
-                    }
-                }
-                break;
-            case NORMAL:
-                Set<String> internalTopicS = topicConsole.getInternalTopicNameList();
-                if (internalTopicS.contains(topic)) {
-                    return ResponseData.create().data(Collections.emptyList()).success();
-                }
-                topicSet.addAll(StringUtils.isEmpty(topic) ? topicConsole.getTopicNameList(false) : Collections.singleton(topic));
-                break;
-            default:
-                topicSet.addAll(StringUtils.isEmpty(topic) ? topicConsole.getTopicNameList(true) : Collections.singleton(topic));
-                break;
+        Set<String> names;
+        if (StringUtils.isNotEmpty(topic)) {
+            names = Set.of(topic);
+        } else {
+            names = type == TopicType.SYSTEM ? topicConsole.getInternalTopicNameList()
+                    : topicConsole.getTopicNameList(type == TopicType.ALL);
         }
-        List<TopicDescription> topicDescriptions = topicConsole.getTopicList(topicSet);
-        topicDescriptions.sort(Comparator.comparing(TopicDescription::name));
-
-        return ResponseData.create().data(topicDescriptions.stream().map(d -> TopicDescriptionVO.from(d))).success();
+        var rows = topicConsole.getTopicList(names).stream()
+                .filter(d -> type == TopicType.ALL || d.isInternal() == (type == TopicType.SYSTEM))
+                .sorted(Comparator.comparing(TopicDescription::name))
+                .map(TopicDescriptionVO::from);
+        return ResponseData.create().data(rows).success();
     }
 
     @Override public ResponseData deleteTopics(Collection<String> topics) {
-        Tuple2<Object, String> tuple2 = topicConsole.deleteTopics(topics);
-        return (Boolean) tuple2._1 ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2);
+        return topicConsole.deleteTopics(topics).toResponse();
     }
 
     @Override public ResponseData getTopicPartitionInfo(String topic) {
@@ -103,11 +80,11 @@ public class TopicServiceImpl implements TopicService {
         }
 
         var offsets = topicConsole.getTopicOffset(topic, new ArrayList<>(online.keySet()));
-        Map<TopicPartition, Object> first = new HashMap<>();
-        Map<TopicPartition, Object> last = new HashMap<>();
+        Map<TopicPartition, Long> first = new HashMap<>();
+        Map<TopicPartition, Long> last = new HashMap<>();
         online.forEach((partition, row) -> {
-            Long begin = (Long) offsets._1().get(partition);
-            Long end = (Long) offsets._2().get(partition);
+            Long begin = offsets.beginning().get(partition);
+            Long end = offsets.end().get(partition);
             row.setBeginOffset(begin);
             row.setEndOffset(end);
             if (begin != null && end != null) {
@@ -126,8 +103,7 @@ public class TopicServiceImpl implements TopicService {
     }
 
     @Override public ResponseData createTopic(NewTopic topic) {
-        Tuple2<Object, String> createResult = topicConsole.createTopic(topic);
-        return (boolean) createResult._1 ? ResponseData.create().success() : ResponseData.create().failed(String.valueOf(createResult._2));
+        return topicConsole.createTopic(topic).toResponse();
     }
 
     @Override public ResponseData addPartitions(String topic, int addNum, List<List<Integer>> newAssignments) {
@@ -135,48 +111,26 @@ public class TopicServiceImpl implements TopicService {
         if (list.isEmpty()) {
             return ResponseData.create().failed("topic not exist.");
         }
-        TopicDescription topicDescription = list.get(0);
-
-        Map<String, NewPartitions> param = new HashMap<>();
-        param.put(topic, (newAssignments.size() > 0 ? NewPartitions.increaseTo(topicDescription.partitions().size() + addNum, newAssignments) :
-            NewPartitions.increaseTo(topicDescription.partitions().size() + addNum)));
-
-        Tuple2<Object, String> tuple2 = topicConsole.createPartitions(param);
-        boolean success = (boolean) tuple2._1();
-
-        return success ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        int total = list.get(0).partitions().size() + addNum;
+        var additions = newAssignments.isEmpty() ? NewPartitions.increaseTo(total)
+                : NewPartitions.increaseTo(total, newAssignments);
+        return topicConsole.createPartitions(Map.of(topic, additions)).toResponse();
     }
 
     @Override public ResponseData getCurrentReplicaAssignment(String topic) {
-        try {
-            return ResponseData.create().data(topicConsole.currentReplicaAssignment(topic)).success();
-        } catch (Exception e) {
-            log.error("Failed to read replica assignment for {}", topic, e);
-            return ResponseData.create().failed(e.getMessage());
-        }
+        return ResponseData.create().data(topicConsole.currentReplicaAssignment(topic)).success();
     }
 
     @Override public ResponseData updateReplicaAssignment(ReplicaAssignment assignment) {
-        Tuple2<Object, String> tuple2 = topicConsole.updateReplicas(assignment);
-        boolean success = (boolean) tuple2._1();
-        return success ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return topicConsole.updateReplicas(assignment).toResponse();
     }
 
     @Override
     public ResponseData configThrottle(String topic, List<Integer> partitions, TopicThrottleSwitch throttleSwitch) {
-        Tuple2<Object, String> tuple2 = null;
-        switch (throttleSwitch) {
-            case ON:
-                tuple2 = topicConsole.configThrottle(topic, partitions);
-                break;
-            case OFF:
-                tuple2 = topicConsole.clearThrottle(topic);
-                break;
-            default:
-                throw new IllegalArgumentException("switch is unknown.");
-        }
-        boolean success = (boolean) tuple2._1();
-        return success ? ResponseData.create().success() : ResponseData.create().failed(tuple2._2());
+        return switch (throttleSwitch) {
+            case ON -> topicConsole.configThrottle(topic, partitions).toResponse();
+            case OFF -> topicConsole.clearThrottle(topic).toResponse();
+        };
     }
 
     @Override public ResponseData sendStats(String topic) {
@@ -196,44 +150,22 @@ public class TopicServiceImpl implements TopicService {
         Map<TopicPartition, Long> todayOffset = topicConsole.getOffsetForTimestamp(topic, today);
         Map<TopicPartition, Long> yesterdayOffset = topicConsole.getOffsetForTimestamp(topic, yesterday);
 
-        Map<String, Object> res = new HashMap<>();
-
-        // 昨天的消息数是今天减去昨天的
-        AtomicLong yesterdayTotal = new AtomicLong(0L), todayTotal = new AtomicLong(0L);
-        Map<Integer, Long> yesterdayDetail = new HashMap<>(), todayDetail = new HashMap<>();
-        todayOffset.forEach(((partition, aLong) -> {
-            Long last = yesterdayOffset.get(partition);
-            long diff = last == null ? aLong : aLong - last;
-            yesterdayDetail.put(partition.partition(), diff);
-            yesterdayTotal.addAndGet(diff);
-        }));
-        currentOffset.forEach(((partition, aLong) -> {
-            Long last = todayOffset.get(partition);
-            long diff = last == null ? aLong : aLong - last;
-            todayDetail.put(partition.partition(), diff);
-            todayTotal.addAndGet(diff);
-        }));
-
-        Map<String, Object> yes = new HashMap<>(), to = new HashMap<>();
-        yes.put("detail", convertList(yesterdayDetail));
-        yes.put("total", yesterdayTotal.get());
-        to.put("detail", convertList(todayDetail));
-        to.put("total", todayTotal.get());
-
-        res.put("yesterday", yes);
-        res.put("today", to);
-        // 今天的消息数是现在减去今天0时的
-        return ResponseData.create().data(res).success();
+        if (!currentOffset.keySet().equals(todayOffset.keySet()) || !todayOffset.keySet().equals(yesterdayOffset.keySet())) {
+            return ResponseData.create().failed("统计期间分区发生变化，请重新查询");
+        }
+        return ResponseData.create().data(Map.of(
+                "yesterday", sendCount(yesterdayOffset, todayOffset),
+                "today", sendCount(todayOffset, currentOffset))).success();
     }
 
-    private List<Map<String, Object>> convertList(Map<Integer, Long> source) {
-        List<Map<String, Object>> collect = source.entrySet().stream().map(entry -> {
-            Map<String, Object> map = new HashMap<>(3, 1.0f);
-            map.put("partition", entry.getKey());
-            map.put("num", entry.getValue());
-            return map;
-        }).collect(Collectors.toList());
-
-        return collect;
+    private Map<String, Object> sendCount(Map<TopicPartition, Long> start, Map<TopicPartition, Long> end) {
+        long total = 0;
+        List<Map<String, Object>> detail = new ArrayList<>(end.size());
+        for (var entry : end.entrySet()) {
+            long count = entry.getValue() - start.get(entry.getKey());
+            total += count;
+            detail.add(Map.of("partition", entry.getKey().partition(), "num", count));
+        }
+        return Map.of("detail", detail, "total", total);
     }
 }
