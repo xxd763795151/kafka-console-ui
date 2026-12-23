@@ -5,6 +5,7 @@ import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.dao.ClusterRoleRelationMapper;
 import com.xuxd.kafka.console.filter.AuthFilter;
 import com.xuxd.kafka.console.filter.ContextSetFilter;
+import com.xuxd.kafka.console.service.DiagnosticsService;
 import com.xuxd.kafka.console.utils.AuthUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,12 +13,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -32,6 +38,7 @@ class ClusterOptionsTest {
     private static final String OPTIONS = "/cluster/info/options";
     @Autowired private AuthConfig auth;
     @Autowired private JdbcTemplate jdbc;
+    @MockitoBean private DiagnosticsService diagnostics;
     private MockMvc mvc;
     private String token;
 
@@ -57,6 +64,60 @@ class ClusterOptionsTest {
     void restoreAuthority() {
         auth.setEnable(true);
         auth.setEnableClusterAuthority(true);
+    }
+
+    @Test
+    void diagnosticsCheckTheEffectiveClusterBeforeCallingKafka() throws Exception {
+        mvc.perform(get("/ops/kc/diagnostics/features").contextPath("/ops/kc")
+                        .header("X-Auth-Token", token).header("X-Cluster-Info-Id", "11"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
+        mvc.perform(get("/diagnostics/streams-topology").param("groupId", "example")
+                        .header("X-Auth-Token", token).header("X-Cluster-Info-Id", "12")
+                        .header("X-Specific-Cluster-Info-Id", "13"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(diagnostics);
+    }
+
+    @Test
+    void diagnosticsRecheckTheGrantForTheSameToken(@Autowired ClusterRoleRelationMapper relations) throws Exception {
+        mvc.perform(get("/diagnostics/features").header("X-Auth-Token", token)
+                        .header("X-Cluster-Info-Id", "11").header("X-Specific-Cluster-Info-Id", "12"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
+        Long grantId = jdbc.queryForObject(
+                "select id from t_cluster_role_relation where role_id=1 and cluster_info_id=12", Long.class);
+        assertThat(relations.deleteById(grantId)).isOne();
+        mvc.perform(get("/diagnostics/features").header("X-Auth-Token", token).header("X-Cluster-Info-Id", "12"))
+                .andExpect(status().isForbidden());
+        verify(diagnostics).features();
+    }
+
+    @Test
+    void removingUserRolesAlsoBlocksReadOnlyDiagnostics() throws Exception {
+        jdbc.update("update t_sys_user set role_ids='' where username='switcher'");
+        mvc.perform(get("/diagnostics/features").header("X-Auth-Token", token).header("X-Cluster-Info-Id", "12"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(diagnostics);
+    }
+
+    @Test
+    void disabledClusterAuthorityKeepsReadOnlyDiagnosticsAvailable() throws Exception {
+        auth.setEnableClusterAuthority(false);
+        mvc.perform(get("/diagnostics/features").header("X-Auth-Token", token).header("X-Cluster-Info-Id", "13"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
+        mvc.perform(get("/diagnostics/features").header("X-Cluster-Info-Id", "13"))
+                .andExpect(status().isUnauthorized());
+        verify(diagnostics).features();
+    }
+
+    @Test
+    void deletingAConnectionChecksTheTargetEvenWithAnAuthorizedSelection() throws Exception {
+        mvc.perform(delete("/cluster/info").header("X-Auth-Token", token).header("X-Cluster-Info-Id", "12")
+                        .contentType("application/json").content("{\"id\":13}"))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("select count(*) from t_cluster_info where id=13", Integer.class)).isOne();
+        mvc.perform(delete("/cluster/info").header("X-Auth-Token", token)
+                        .contentType("application/json").content("{\"id\":12}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
     }
 
     @Test

@@ -12,7 +12,6 @@ import com.xuxd.kafka.console.service.ConsumerService;
 import com.xuxd.kafka.console.service.TopicConsumerService;
 import com.xuxd.kafka.console.utils.GroupOffsets;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.GroupState;
@@ -22,6 +21,7 @@ import org.apache.kafka.common.errors.FencedInstanceIdException;
 import org.apache.kafka.common.errors.GroupAuthorizationException;
 import org.apache.kafka.common.errors.UnknownMemberIdException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -56,7 +56,7 @@ public class ConsumerController {
         List<String> groupIdList = StringUtils.isNotBlank(dto.getGroupId()) ? Collections.singletonList(dto.getGroupId()) : Collections.emptyList();
 
         Set<GroupState> stateSet = new HashSet<>();
-        if (CollectionUtils.isNotEmpty(dto.getStates())) {
+        if (!CollectionUtils.isEmpty(dto.getStates())) {
             dto.getStates().stream().forEach(s -> stateSet.add(GroupState.valueOf(s.toUpperCase())));
         }
         return consumerService.getConsumerGroupList(groupIdList, stateSet);

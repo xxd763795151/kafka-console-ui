@@ -43,7 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:forward_auth",
         "auth.enable=true", "auth.enable-cluster-authority=true", "log.print-controller-log=true",
-        "kafka.config.properties[ssl.key.password]=private-default"
+        "kafka.config.properties[ssl.key.password]=private-default",
+        "kafka.config.zookeeper-addr=legacy:2181"
 })
 @Transactional
 @ExtendWith(OutputCaptureExtension.class)
@@ -141,6 +142,7 @@ class MessageForwardControllerTest {
                 .andExpect(jsonPath("$.code").value(ResponseData.FAILED_CODE))
                 .andExpect(content().string(not(containsString("private-"))));
         mvc.perform(get("/config/console").header("X-Auth-Token", token))
+                .andExpect(jsonPath("$.data.zookeeperAddr").value("legacy:2181"))
                 .andExpect(jsonPath("$.data.properties['ssl.key.password']").value("******"))
                 .andExpect(content().string(not(containsString("private-"))));
         assertThat(output.getAll()).contains("操作=增加集群信息 结果=成功", "操作=编辑集群信息 结果=成功",

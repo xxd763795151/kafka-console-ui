@@ -7,11 +7,11 @@ import com.xuxd.kafka.console.dao.ClusterInfoMapper;
 import com.xuxd.kafka.console.utils.ConvertUtil;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
+import org.springframework.util.CollectionUtils;
 
 /**
  * kafka-console-ui.
@@ -55,7 +55,7 @@ public class Bootstrap implements SmartInitializingSingleton {
         QueryWrapper<ClusterInfoDO> clusterInfoDOQueryWrapper = new QueryWrapper<>();
         clusterInfoDOQueryWrapper.eq("cluster_name", DEFAULT_CLUSTER_NAME);
         List<Object> objects = clusterInfoMapper.selectObjs(clusterInfoDOQueryWrapper);
-        if (CollectionUtils.isNotEmpty(objects)) {
+        if (!CollectionUtils.isEmpty(objects)) {
             log.warn("default kafka cluster config has existed[any of cluster name or address].");
             return;
         }

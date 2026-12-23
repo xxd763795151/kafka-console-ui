@@ -7,7 +7,6 @@ import com.xuxd.kafka.console.beans.dto.AlterConfigDTO;
 import com.xuxd.kafka.console.beans.enums.AlterType;
 import com.xuxd.kafka.console.config.KafkaConfig;
 import com.xuxd.kafka.console.service.ConfigService;
-import com.xuxd.kafka.console.utils.ConvertUtil;
 import java.util.HashMap;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -32,8 +31,18 @@ public class ConfigController {
     private final ConfigService configService;
 
     public ConfigController(KafkaConfig config, ConfigService configService) {
-        this.configMap = ConvertUtil.toMap(config);
-        this.configMap.remove("allowedBootstrapAddresses");
+        // 只公开首页约定的字段，后续新增的连接配置不应自动出现在响应中。
+        this.configMap = new HashMap<>();
+        configMap.put("cacheAdminConnection", config.isCacheAdminConnection());
+        configMap.put("cacheProducerConnection", config.isCacheProducerConnection());
+        configMap.put("cacheConsumerConnection", config.isCacheConsumerConnection());
+        configMap.put("consumerConfirmThreshold", config.getConsumerConfirmThreshold());
+        if (config.getBootstrapServer() != null) {
+            configMap.put("bootstrapServer", config.getBootstrapServer());
+        }
+        if (config.getZookeeperAddr() != null) {
+            configMap.put("zookeeperAddr", config.getZookeeperAddr());
+        }
         // 首页仅展示已配置的属性名，不能把默认集群的凭据发给浏览器。
         if (config.getProperties() != null) {
             Map<String, String> masked = new HashMap<>();

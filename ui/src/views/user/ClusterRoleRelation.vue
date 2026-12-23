@@ -8,7 +8,7 @@
           @finish="handleSearch"
         >
           <a-row :gutter="24">
-            <a-col :span="16">
+            <a-col :xs="24" :sm="16">
               <a-form-item label="角色" name="roleName">
                 <a-input
                   v-model:value="formState.roleName"
@@ -17,7 +17,7 @@
                 />
               </a-form-item>
             </a-col>
-            <a-col :span="2" :style="{ textAlign: 'right' }">
+            <a-col :xs="24" :sm="8" :style="{ textAlign: 'right' }">
               <a-form-item>
                 <a-button
                   type="primary"
@@ -217,7 +217,7 @@ export default defineComponent({
 }
 
 .ant-advanced-search-form input {
-  width: 400px;
+  max-width: 400px;
 }
 
 .ant-advanced-search-form .ant-form-item-control-wrapper {

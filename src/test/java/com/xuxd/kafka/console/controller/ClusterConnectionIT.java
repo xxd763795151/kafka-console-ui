@@ -1,6 +1,5 @@
 package com.xuxd.kafka.console.controller;
 
-import com.google.gson.JsonParser;
 import com.xuxd.kafka.console.beans.Credentials;
 import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.filter.AuthFilter;
@@ -19,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -87,18 +87,18 @@ class ClusterConnectionIT {
                 .andExpect(status().isOk()).andExpect(content().string(not(containsString("private-negative"))))
                 .andExpect(jsonPath("$.code").value(success ? 0 : -9999))
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        var data = JsonParser.parseString(response).getAsJsonObject().getAsJsonObject("data");
-        var broker = data.getAsJsonObject("broker");
+        var data = JsonMapper.shared().readTree(response).required("data");
+        var broker = data.required("broker");
         System.out.printf("Probe %s ms, broker=%s%n", data.get("elapsedMs"), broker.get("message"));
-        if (!broker.get("connected").getAsBoolean()) {
+        if (!broker.required("connected").booleanValue()) {
             return null;
         }
-        String id = broker.get("clusterId").getAsString();
+        String id = broker.required("clusterId").stringValue();
         if (form.get("properties").contains("bootstrap.controllers=")) {
-            var controller = data.getAsJsonObject("controller");
-            assertEquals(success, controller.get("connected").getAsBoolean());
+            var controller = data.required("controller");
+            assertEquals(success, controller.required("connected").booleanValue());
             if (success) {
-                assertEquals(id, controller.get("clusterId").getAsString());
+                assertEquals(id, controller.required("clusterId").stringValue());
             }
         }
         return id;

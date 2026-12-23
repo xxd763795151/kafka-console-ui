@@ -5,7 +5,6 @@ import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.utils.AuthUtil;
 import com.xuxd.kafka.console.utils.ConvertUtil;
-import com.xuxd.kafka.console.utils.GsonUtil;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -23,6 +22,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.StringReader;
 import java.net.URI;
@@ -131,7 +131,7 @@ class MessageForwardIT {
         assertEquals(200, response.statusCode());
         assertFalse(response.body().contains("private-negative"));
         assertFalse(response.body().contains("ScramLoginModule"));
-        var result = GsonUtil.INSTANCE.get().fromJson(response.body(), ResponseData.class);
+        var result = JsonMapper.shared().readValue(response.body(), ResponseData.class);
         assertEquals(expectedCode, result.getCode());
     }
 

@@ -1,6 +1,5 @@
 package com.xuxd.kafka.console.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xuxd.kafka.console.aspect.annotation.ControllerLog;
 import com.xuxd.kafka.console.aspect.annotation.Permission;
 import com.xuxd.kafka.console.beans.ConsoleData;
@@ -13,8 +12,8 @@ import com.xuxd.kafka.console.service.OperationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-
-import java.nio.charset.StandardCharsets;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * kafka-console-ui.
@@ -80,9 +79,10 @@ public class OperationController {
     @PostMapping("/console/import")
     public Object importData(@RequestPart(value = "file", required = false) MultipartFile file) throws Exception {
         if (file != null && !file.isEmpty()) {
-            String fileContent = new String(file.getBytes(), StandardCharsets.UTF_8);
-            ObjectMapper objectMapper = new ObjectMapper();
-            ConsoleData data = objectMapper.readValue(fileContent, ConsoleData.class);
+            // 与旧版导入一致，遇到未知字段时拒绝整个文件，避免静默丢弃数据。
+            ConsoleData data = JsonMapper.shared().readerFor(ConsoleData.class)
+                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(file.getBytes());
             return operationService.importData(data);
         }
         return ResponseData.create().failed("Import data is empty");

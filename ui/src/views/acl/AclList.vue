@@ -9,7 +9,7 @@
             @finish="handleSearch"
           >
             <a-row :gutter="24">
-              <a-col :span="8">
+              <a-col :xs="24" :md="8">
                 <a-form-item :label="`主体`" name="username">
                   <a-input
                     v-model:value="formState.username"
@@ -18,7 +18,7 @@
                   />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+              <a-col :xs="24" :md="8">
                 <a-form-item :label="`topic`" name="topic">
                   <a-input
                     v-model:value="formState.topic"
@@ -27,7 +27,7 @@
                   />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+              <a-col :xs="24" :md="8">
                 <a-form-item :label="`消费组`" name="groupId">
                   <a-input
                     v-model:value="formState.groupId"
@@ -415,7 +415,7 @@ export default defineComponent({
 }
 
 .input-w {
-  width: 400px;
+  max-width: 400px;
 }
 
 .operation-row-button {

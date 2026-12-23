@@ -78,6 +78,7 @@ public class ClusterController {
     @Permission("op:cluster-switch:del")
     @DeleteMapping("/info")
     public Object deleteClusterInfo(@RequestBody ClusterInfoDTO dto) {
+        clusterRoles.requireClusterAccess(dto.getId());
         return clusterService.deleteClusterInfo(dto.getId());
     }
 

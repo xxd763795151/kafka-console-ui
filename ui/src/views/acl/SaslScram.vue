@@ -8,7 +8,7 @@
           @finish="handleSearch"
         >
           <a-row :gutter="24">
-            <a-col :span="8">
+            <a-col :xs="24" :sm="14">
               <a-form-item :label="`用户名`" name="username">
                 <a-input
                   v-model:value="formState.username"
@@ -17,7 +17,7 @@
                 />
               </a-form-item>
             </a-col>
-            <a-col :span="12" :style="{ textAlign: 'right' }">
+            <a-col :xs="24" :sm="10" :style="{ textAlign: 'right' }">
               <a-button type="primary" html-type="submit"> 搜索</a-button>
               <a-button :style="{ marginLeft: '8px' }" @click="handleReset">
                 重置
@@ -449,7 +449,7 @@ export default defineComponent({
 }
 
 .input-w {
-  width: 400px;
+  max-width: 400px;
 }
 
 .operation-row-button {

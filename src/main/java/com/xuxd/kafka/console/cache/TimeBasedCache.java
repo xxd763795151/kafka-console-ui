@@ -4,15 +4,12 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.cache.RemovalListener;
-import kafka.console.KafkaConsole;
 
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 public class TimeBasedCache<K, V> {
     private LoadingCache<K, V> cache;
-
-    private KafkaConsole console;
 
     public TimeBasedCache(CacheLoader<K, V> loader, RemovalListener<K, V> listener) {
         cache = CacheBuilder.newBuilder()

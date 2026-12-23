@@ -7,8 +7,6 @@ import com.xuxd.kafka.console.beans.dto.AddPartitionDTO;
 import com.xuxd.kafka.console.beans.dto.NewTopicDTO;
 import com.xuxd.kafka.console.beans.dto.TopicThrottleDTO;
 import com.xuxd.kafka.console.beans.enums.TopicType;
-import com.xuxd.kafka.console.config.ContextConfigHolder;
-import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import com.xuxd.kafka.console.service.TopicService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -31,14 +29,9 @@ public class TopicController {
     @Autowired
     private TopicService topicService;
 
-    @Autowired
-    private ClusterRoleRelationService clusterRoles;
-
     @Permission
     @GetMapping
     public Object getTopicNameList() {
-        // 转发弹窗可以通过 X-Specific-Cluster-Info-Id 指定另一连接。
-        clusterRoles.requireClusterAccess(ContextConfigHolder.CONTEXT_CONFIG.get().getClusterInfoId());
         return topicService.getTopicNameList(false);
     }
 

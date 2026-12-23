@@ -3,8 +3,8 @@ package com.xuxd.kafka.console.beans.dto;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.Data;
-import org.apache.commons.collections.MapUtils;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.util.CollectionUtils;
 
 /**
  * kafka-console-ui.
@@ -22,7 +22,7 @@ public class NewTopicDTO {
 
     public NewTopic toNewTopic() {
         NewTopic topic = new NewTopic(name.trim(), numPartitions, replicationFactor);
-        if (MapUtils.isNotEmpty(configs)) {
+        if (!CollectionUtils.isEmpty(configs)) {
             topic.configs(configs);
         }
         return topic;

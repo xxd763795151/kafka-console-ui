@@ -7,11 +7,11 @@
 ### 拉取和启动
 
 ```shell
-docker pull xiaodonggg/kafka-console-ui:1.3.1
-docker run -d --name kafka-console-ui --restart unless-stopped -p 7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.3.1
+docker pull xiaodonggg/kafka-console-ui:1.4.0
+docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.4.0
 ```
 
-访问 `http://localhost:7766`，在页面上添加 Kafka 集群。集群地址需要能从容器内访问。
+以下示例仅向本机开放端口。访问 `http://127.0.0.1:7766`，在页面上添加 Kafka 集群。集群地址需要能从容器内访问。
 
 `/app/data` 保存数据库，`/app/logs` 保存日志。以上使用 Docker 命名卷，容器删除后数据仍保留。如果改用宿主机目录挂载，需要让 UID `10001` 拥有目录写权限。
 
@@ -22,11 +22,11 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 7766:7766 -v k
 ```yaml
 services:
   kafka-console-ui:
-    image: xiaodonggg/kafka-console-ui:1.3.1
+    image: xiaodonggg/kafka-console-ui:1.4.0
     container_name: kafka-console-ui
     restart: unless-stopped
     ports:
-      - "7766:7766"
+      - "127.0.0.1:7766:7766"
     volumes:
       - kafka-console-ui-data:/app/data
       - kafka-console-ui-logs:/app/logs
@@ -43,14 +43,14 @@ volumes:
 本机需要 JDK 17、Maven 和正在运行的 Docker Linux 引擎；Maven 的 `deploy` profile 会安装 Node/npm 并构建前端。
 
 ```shell
-mvn -B -ntp clean package -Pdeploy "-Dtest=!ClientQuotaConsoleTest,!TopicServiceImplTest"
-docker build --platform linux/amd64 --build-arg APP_VERSION=1.3.1 -t xiaodonggg/kafka-console-ui:1.3.1 -t xiaodonggg/kafka-console-ui:latest .
+mvn -B -ntp clean package -Pdeploy "-Dspring.datasource.url=jdbc:h2:mem:kcu_package;DB_CLOSE_DELAY=-1"
+docker build --platform linux/amd64 --build-arg APP_VERSION=1.4.0 -t xiaodonggg/kafka-console-ui:1.4.0 -t xiaodonggg/kafka-console-ui:latest .
 docker login
-docker push xiaodonggg/kafka-console-ui:1.3.1
+docker push xiaodonggg/kafka-console-ui:1.4.0
 docker push xiaodonggg/kafka-console-ui:latest
 ```
 
-`ClientQuotaConsoleTest` 需要本机 `localhost:9092` 的 Kafka；`TopicServiceImplTest` 直接调用服务，但没有设置所需的集群线程上下文，会触发空指针异常。上面的构建命令排除这两组现有测试，其余测试仍执行。准备好 Kafka 并补齐测试上下文后，可去掉 `-Dtest` 参数运行完整测试。
+上述构建使用独立的内存 H2，执行全部默认测试。连接真实 Kafka 的联调用例以 `IT` 结尾，需单独在隔离集群运行，详见[开发配置](../develop/开发配置.md)。仅在确认发布时执行登录和推送命令。
 
 Dockerfile 只复制 `target/kafka-console-ui.jar`；`.dockerignore` 只允许该构建产物进入上下文，本机数据库、日志和其他文件不会进入镜像。
 

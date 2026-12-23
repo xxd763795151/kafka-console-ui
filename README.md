@@ -5,7 +5,11 @@
 
 ## 版本说明
 
-当前管理台版本为 **1.3.1**，Kafka 内核为 **4.4.0**。如果你的集群使用 Kafka 3.5 或更早版本，可以从 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载管理台 **1.2.0**。
+当前管理台版本为 **1.4.0**，Kafka 内核为 **4.4.0**。如果你的集群使用 Kafka 3.5 或更早版本，可以从 [Releases](https://github.com/xxd763795151/kafka-console-ui/releases) 下载管理台 **1.2.0**。
+
+1.4.0 将后端迁移至 Java 17，移除 Scala 编译插件和运行时，并统一使用 Jackson 处理登录令牌、集群属性和控制台导入导出。
+
+从 1.3.1 升级前，请先停机备份 `data/` 和 `config/`。沿用原数据目录和认证密钥后，已有账号、角色、集群连接及未过期的登录令牌仍可使用。若已开启集群数据权限，请核对角色与集群的关联。1.4.0 对集群诊断等只读请求和删除连接操作也会校验集群授权，未获授权时返回 HTTP 403。
 
 ## 页面预览
 
@@ -42,7 +46,7 @@ v1.0.6版本之前，如果kafka集群启用了ACL，但是控制台没看到Acl
 ### Linux或Mac OS
 ```
 # 解压缩
-unzip kafka-console-ui.zip
+unzip kafka-console-ui-1.4.0.zip
 # 进入解压缩后的目录
 cd kafka-console-ui
 # 启动
@@ -56,8 +60,8 @@ sh bin/shutdown.sh
 从 [Docker Hub](https://hub.docker.com/repository/docker/xiaodonggg/kafka-console-ui) 拉取镜像并启动管理台。
 
 ```shell
-docker pull xiaodonggg/kafka-console-ui:1.3.1
-docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.3.1
+docker pull xiaodonggg/kafka-console-ui:1.4.0
+docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766:7766 -v kafka-console-ui-data:/app/data -v kafka-console-ui-logs:/app/logs xiaodonggg/kafka-console-ui:1.4.0
 ```
 
 上述命令仅开放本机访问，并使用 Docker 命名卷保存管理台数据和日志。添加 Kafka 集群时，请填写容器内可访问的 Broker 地址。更多配置见 [Docker Compose 部署说明](./document/deploy/docker部署.md)。

@@ -1,5 +1,6 @@
 package com.xuxd.kafka.console.beans;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.util.List;
@@ -24,6 +25,7 @@ public class Credentials {
 
     private List<Long> roleIdList;
 
+    @JsonIgnore
     public boolean isInvalid() {
         return this == INVALID;
     }

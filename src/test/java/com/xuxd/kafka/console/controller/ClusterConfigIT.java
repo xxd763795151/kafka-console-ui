@@ -35,6 +35,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -67,6 +68,7 @@ class ClusterConfigIT {
         jdbc.update("insert into t_sys_user(username,role_ids) values ('config-it','1')");
         jdbc.update("insert into t_cluster_info(id,cluster_name,address,properties) values (21,'plain',?,'{}'),(22,'sasl',?,?)",
                 System.getenv("KCU_PLAIN_BOOTSTRAP"), System.getenv("KCU_SASL_BOOTSTRAP"), ConvertUtil.toJsonString(sasl));
+        jdbc.update("insert into t_cluster_role_relation(role_id,cluster_info_id) values (1,21),(1,22)");
         sasl.setProperty("bootstrap.servers", System.getenv("KCU_SASL_BOOTSTRAP"));
         var user = new Credentials();
         user.setUsername("config-it");
@@ -90,13 +92,23 @@ class ClusterConfigIT {
             var resource = new ConfigResource(ConfigResource.Type.TOPIC, topic);
             var body = Map.of("entity", topic, "name", TopicConfig.RETENTION_MS_CONFIG, "value", "7200000");
             call(PLAIN, json(post("/config/topic"), body));
+            // Controller 确认写入后，Broker 可能尚未应用元数据。只等待回读，不重复写入。
+            await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
+                var entry = retention(admin, resource);
+                assertEquals(ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG, entry.source());
+                assertEquals("7200000", entry.value());
+            });
             call(PLAIN, get("/config/topic").param("topic", topic))
                     .andExpect(jsonPath("$.data[?(@.name == 'retention.ms' && @.value == '7200000')]").isNotEmpty());
             call(PLAIN, json(delete("/config/topic"), body));
-            var entry = admin.describeConfigs(List.of(resource)).values().get(resource)
-                    .get(10, TimeUnit.SECONDS).get(TopicConfig.RETENTION_MS_CONFIG);
-            assertNotEquals(ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG, entry.source());
+            await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                    assertNotEquals(ConfigEntry.ConfigSource.DYNAMIC_TOPIC_CONFIG, retention(admin, resource).source()));
         }
+    }
+
+    private ConfigEntry retention(Admin admin, ConfigResource resource) throws Exception {
+        return admin.describeConfigs(List.of(resource)).values().get(resource)
+                .get(10, TimeUnit.SECONDS).get(TopicConfig.RETENTION_MS_CONFIG);
     }
 
     @Test void scramCreationUpdateAndRemoval(CapturedOutput output) throws Exception {

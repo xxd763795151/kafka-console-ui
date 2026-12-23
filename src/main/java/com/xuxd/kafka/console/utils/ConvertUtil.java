@@ -1,17 +1,15 @@
 package com.xuxd.kafka.console.utils;
 
-import com.google.common.base.Preconditions;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
 import java.io.StringReader;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.util.ClassUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * kafka-console-ui.
@@ -19,68 +17,48 @@ import org.springframework.util.ClassUtils;
  * @author xuxd
  * @date 2021-09-08 16:21:43
  **/
-@Slf4j
 public class ConvertUtil {
 
-    public static Map<String, Object> toMap(Object src) {
-        Preconditions.checkNotNull(src);
-        Map<String, Object> res = new HashMap<>();
-        for (Class<?> clz = src.getClass(); clz != Object.class; clz = clz.getSuperclass()) {
-            if (ClassUtils.isCglibProxyClass(clz)) {
-                continue;
-            }
-            Arrays.stream(clz.getDeclaredFields()).forEach(f -> {
-
-                try {
-                    boolean accessible = f.isAccessible();
-                    f.setAccessible(true);
-                    res.put(f.getName(), f.get(src));
-                    f.setAccessible(accessible);
-                } catch (IllegalAccessException ignore) {
-                    log.error("filed: " + f.getName(), ignore);
-                }
-            });
-        }
-        Iterator<Map.Entry<String, Object>> iterator = res.entrySet().iterator();
-        while (iterator.hasNext()) {
-            if (iterator.next().getValue() == null) {
-                iterator.remove();
-            }
-        }
-        return res;
-    }
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .changeDefaultPropertyInclusion(value -> value.withValueInclusion(JsonInclude.Include.NON_NULL))
+            .build();
+    private static final TypeReference<Map<String, String>> PROPERTY_MAP = new TypeReference<>() {};
 
     public static String toJsonString(Object src) {
-        return GsonUtil.INSTANCE.get().toJson(src);
+        return JSON.writeValueAsString(src);
     }
 
     public static Properties toProperties(String jsonStr) {
-        Properties properties = GsonUtil.INSTANCE.get().fromJson(jsonStr, Properties.class);
-        // 旧版本可能把未配置的默认属性存成 JSON null。
-        return properties == null ? new Properties() : properties;
-    }
-
-    public static String jsonStr2PropertiesStr(String jsonStr) {
-        StringBuilder sb = new StringBuilder();
-        Map<String, Object> map = GsonUtil.INSTANCE.get().fromJson(jsonStr, Map.class);
-        map.keySet().forEach(k -> {
-            sb.append(k).append("=").append(map.get(k).toString()).append(System.lineSeparator());
-        });
-
-        return sb.toString();
+        Properties properties = new Properties();
+        properties.putAll(readProperties(jsonStr));
+        return properties;
     }
 
     public static List<String> jsonStr2List(String jsonStr) {
-        List<String> res = new LinkedList<>();
-        Map<String, Object> map = GsonUtil.INSTANCE.get().fromJson(jsonStr, Map.class);
-        if (map == null) {
-            return res;
-        }
-        map.forEach((k, v) -> {
-            res.add(k + "=" + v);
-        });
+        return readProperties(jsonStr).entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .toList();
+    }
 
-        return res;
+    private static Map<String, String> readProperties(String jsonStr) {
+        // 存量连接可能用空串或 JSON null 表示未配置。单个属性值必须能转换为字符串。
+        if (jsonStr == null || jsonStr.isBlank()) {
+            return Map.of();
+        }
+        try {
+            Map<String, String> values = JSON.readValue(jsonStr, PROPERTY_MAP);
+            if (values == null) {
+                return Map.of();
+            }
+            if (values.containsValue(null)) {
+                throw new IllegalArgumentException("集群属性值不能为 null");
+            }
+            return values;
+        } catch (JacksonException e) {
+            // 解析异常可能包含连接凭据。
+            throw new IllegalArgumentException("集群属性格式错误");
+        }
     }
 
     public static String propertiesStr2JsonStr(String propertiesStr) {
@@ -88,7 +66,7 @@ public class ConvertUtil {
             Properties properties = new Properties();
             properties.load(reader);
             return toJsonString(properties);
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
             throw new IllegalArgumentException("集群属性格式错误");
         }
     }

@@ -6,86 +6,67 @@ import com.xuxd.kafka.console.beans.Credentials;
 import com.xuxd.kafka.console.beans.dos.SysUserDO;
 import com.xuxd.kafka.console.cache.RolePermCache;
 import com.xuxd.kafka.console.config.AuthConfig;
-import com.xuxd.kafka.console.dao.SysPermissionMapper;
-import com.xuxd.kafka.console.dao.SysRoleMapper;
+import com.xuxd.kafka.console.config.ContextConfigHolder;
 import com.xuxd.kafka.console.dao.SysUserMapper;
 import com.xuxd.kafka.console.exception.UnAuthorizedException;
 import com.xuxd.kafka.console.filter.CredentialsContext;
-import lombok.extern.slf4j.Slf4j;
+import com.xuxd.kafka.console.service.ClusterRoleRelationService;
 import org.apache.commons.lang3.StringUtils;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.annotation.Before;
-import org.aspectj.lang.annotation.Pointcut;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
-import java.lang.reflect.Method;
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 
 /**
  * @author: xuxd
  * @date: 2023/5/17 22:32
  **/
-@Slf4j
 @Order(1)
 @Aspect
 @Component
 public class PermissionAspect {
 
-
-    private Map<String, Set<String>> permMap = new HashMap<>();
-
     private final AuthConfig authConfig;
 
     private final SysUserMapper userMapper;
 
-    private final SysRoleMapper roleMapper;
-
-    private final SysPermissionMapper permissionMapper;
+    private final ClusterRoleRelationService clusterRoles;
 
     private final RolePermCache rolePermCache;
 
     public PermissionAspect(AuthConfig authConfig,
                             SysUserMapper userMapper,
-                            SysRoleMapper roleMapper,
-                            SysPermissionMapper permissionMapper,
+                            ClusterRoleRelationService clusterRoles,
                             RolePermCache rolePermCache) {
         this.authConfig = authConfig;
         this.userMapper = userMapper;
-        this.roleMapper = roleMapper;
-        this.permissionMapper = permissionMapper;
+        this.clusterRoles = clusterRoles;
         this.rolePermCache = rolePermCache;
     }
 
-    @Pointcut("@annotation(com.xuxd.kafka.console.aspect.annotation.Permission)")
-    private void pointcut() {
-
-    }
-
-    @Before(value = "pointcut()")
+    @Before("@annotation(com.xuxd.kafka.console.aspect.annotation.Permission) || "
+            + "(within(com.xuxd.kafka.console.controller..*) && "
+            + "!@annotation(org.springframework.web.bind.annotation.ExceptionHandler))")
     public void before(JoinPoint joinPoint) {
         if (!authConfig.isEnable()) {
             return;
         }
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
-        Method method = signature.getMethod();
-        Permission permission = method.getAnnotation(Permission.class);
-        if (permission == null) {
+        Permission permission = signature.getMethod().getAnnotation(Permission.class);
+        // 无操作权限标注的只读接口也必须校验过滤器实际选中的集群。
+        var cluster = ContextConfigHolder.CONTEXT_CONFIG.get();
+        boolean checkCluster = authConfig.isEnableClusterAuthority() && cluster != null;
+        if (permission == null && !checkCluster) {
             return;
         }
-        String[] value = permission.value();
-        String name = method.getName() + "@" + method.hashCode();
-
-        Map<String, Set<String>> pm = checkPermMap(name, value);
-
-        Set<String> allowPermSet = pm.get(name);
-        if (allowPermSet == null) {
-            log.error("解析权限出现意外啦!!!");
-            return;
-        }
+        List<String> actions = permission == null ? List.of() : List.of(permission.value());
 
         Credentials credentials = CredentialsContext.get();
         if (credentials == null || credentials.isInvalid()) {
@@ -95,43 +76,34 @@ public class PermissionAspect {
         queryWrapper.eq("username", credentials.getUsername());
         SysUserDO userDO = userMapper.selectOne(queryWrapper);
         if (userDO == null) {
-            throw new UnAuthorizedException(credentials.getUsername() + ":" + allowPermSet);
+            throw new UnAuthorizedException("用户不存在");
         }
 
-        boolean unauthorized = !allowPermSet.isEmpty();
+        boolean unauthorized = !actions.isEmpty();
         boolean notFoundHideProperty = true;
         String roleIds = StringUtils.defaultString(userDO.getRoleIds());
-        List<Long> roleIdList = Arrays.stream(roleIds.split(",")).
-                map(String::trim).filter(StringUtils::isNotEmpty).
-                map(Long::valueOf).collect(Collectors.toList());
+        List<Long> roleIdList = Arrays.stream(roleIds.split(","))
+                .map(String::trim).filter(StringUtils::isNotEmpty)
+                .map(Long::valueOf).toList();
         for (Long roleId : roleIdList) {
             Set<String> permSet = rolePermCache.getRolePermCache().getOrDefault(roleId, Collections.emptySet());
-            for (String p : allowPermSet) {
-                if (permSet.contains(p)) {
-                    unauthorized = false;
-                }
+            if (!Collections.disjoint(permSet, actions)) {
+                unauthorized = false;
             }
             if (permSet.contains(authConfig.getHideClusterPropertyPerm())) {
                 notFoundHideProperty = false;
             }
         }
         if (unauthorized) {
-            throw new UnAuthorizedException(credentials.getUsername() + ":" + allowPermSet);
+            throw new UnAuthorizedException("无权限执行此操作");
         }
         if (authConfig.isHideClusterProperty() && notFoundHideProperty) {
             credentials.setHideClusterProperty(true);
         }
         credentials.setRoleIdList(roleIdList);
-    }
-
-    private Map<String, Set<String>> checkPermMap(String methodName, String[] value) {
-        if (!permMap.containsKey(methodName)) {
-            Map<String, Set<String>> map = new HashMap<>(permMap);
-            map.put(methodName, new HashSet<>(Arrays.asList(value)));
-            permMap = map;
-            return map;
+        if (checkCluster) {
+            clusterRoles.requireClusterAccess(cluster.getClusterInfoId());
         }
-        return permMap;
     }
 
 }

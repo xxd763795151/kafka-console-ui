@@ -1,8 +1,6 @@
 package com.xuxd.kafka.console.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.xuxd.kafka.console.beans.ConsoleData;
 import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.beans.dos.*;
@@ -12,15 +10,15 @@ import com.xuxd.kafka.console.service.OperationService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.OperationConsole;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.kafka.clients.admin.PartitionReassignment;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -122,8 +120,6 @@ public class OperationServiceImpl implements OperationService {
         List<SysRoleDO> sysRoleList = sysRoleMapper.selectList(null);
         List<SysUserDO> sysUserList = sysUserMapper.selectList(null);
         List<KafkaUserDO> kafkaUserList = kafkaUserMapper.selectList(null);
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.enable(SerializationFeature.INDENT_OUTPUT);
         ConsoleData consoleData = new ConsoleData();
         consoleData.setClusterInfoList(clusterInfoList);
         consoleData.setClusterRoleRelationList(clusterRoleRelationList);
@@ -131,8 +127,7 @@ public class OperationServiceImpl implements OperationService {
         consoleData.setSysUserList(sysUserList);
         consoleData.setKafkaUserList(kafkaUserList);
 
-        String jsonContent = objectMapper.writeValueAsString(consoleData);
-        byte[] jsonBytes = jsonContent.getBytes(StandardCharsets.UTF_8);
+        byte[] jsonBytes = JsonMapper.shared().writerWithDefaultPrettyPrinter().writeValueAsBytes(consoleData);
 
         String filename = "kafka-console-ui-export.json";
 
@@ -144,53 +139,53 @@ public class OperationServiceImpl implements OperationService {
 
     @Override
     public ResponseData importData(ConsoleData data) throws Exception {
-        if (CollectionUtils.isNotEmpty(data.getClusterInfoList())) {
+        if (!CollectionUtils.isEmpty(data.getClusterInfoList())) {
             Set<Long> idSet = clusterInfoMapper.selectList(new QueryWrapper<ClusterInfoDO>().select("id"))
                     .stream().map(ClusterInfoDO::getId).collect(Collectors.toSet());
             for (ClusterInfoDO infoDO : data.getClusterInfoList()) {
                 if (!idSet.contains(infoDO.getId())) {
                     clusterInfoMapper.insert(infoDO);
-                    log.info("Insert cluster info: {}", infoDO);
+                    log.info("导入集群，ID={}", infoDO.getId());
                 }
             }
         }
-        if (CollectionUtils.isNotEmpty(data.getClusterRoleRelationList())) {
+        if (!CollectionUtils.isEmpty(data.getClusterRoleRelationList())) {
             Set<Long> idSet = clusterRoleRelationMapper.selectList(new QueryWrapper<ClusterRoleRelationDO>().select("id"))
                     .stream().map(ClusterRoleRelationDO::getId).collect(Collectors.toSet());
             for (ClusterRoleRelationDO relationDO : data.getClusterRoleRelationList()) {
                 if (!idSet.contains(relationDO.getId())) {
                     clusterRoleRelationMapper.insert(relationDO);
-                    log.info("Insert cluster role relation: {}", relationDO);
+                    log.info("导入集群角色关联，ID={}", relationDO.getId());
                 }
             }
         }
-        if (CollectionUtils.isNotEmpty(data.getSysRoleList())) {
+        if (!CollectionUtils.isEmpty(data.getSysRoleList())) {
             Set<Long> idSet = sysRoleMapper.selectList(new QueryWrapper<SysRoleDO>().select("id"))
                     .stream().map(SysRoleDO::getId).collect(Collectors.toSet());
             for (SysRoleDO roleDO : data.getSysRoleList()) {
                 if (!idSet.contains(roleDO.getId())) {
                     sysRoleMapper.insert(roleDO);
-                    log.info("Insert sys role: {}", roleDO);
+                    log.info("导入角色，ID={}", roleDO.getId());
                 }
             }
         }
-        if (CollectionUtils.isNotEmpty(data.getSysUserList())) {
+        if (!CollectionUtils.isEmpty(data.getSysUserList())) {
             Set<Long> idSet = sysUserMapper.selectList(new QueryWrapper<SysUserDO>().select("id"))
                     .stream().map(SysUserDO::getId).collect(Collectors.toSet());
             for (SysUserDO userDO : data.getSysUserList()) {
                 if (!idSet.contains(userDO.getId())) {
                     sysUserMapper.insert(userDO);
-                    log.info("Insert sys user: {}", userDO);
+                    log.info("导入控制台用户，ID={}", userDO.getId());
                 }
             }
         }
-        if (CollectionUtils.isNotEmpty(data.getKafkaUserList())) {
+        if (!CollectionUtils.isEmpty(data.getKafkaUserList())) {
             Set<Long> idSet = kafkaUserMapper.selectList(new QueryWrapper<KafkaUserDO>().select("id"))
                     .stream().map(KafkaUserDO::getId).collect(Collectors.toSet());
             for (KafkaUserDO userDO : data.getKafkaUserList()) {
                 if (!idSet.contains(userDO.getId())) {
                     kafkaUserMapper.insert(userDO);
-                    log.info("Insert kafka user: {}", userDO);
+                    log.info("导入 Kafka 用户，ID={}", userDO.getId());
                 }
             }
         }

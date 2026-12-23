@@ -1,9 +1,7 @@
 package com.xuxd.kafka.console.dao.init;
 
 import com.xuxd.kafka.console.KafkaConsoleUiApplication;
-import com.xuxd.kafka.console.beans.ResponseData;
 import com.xuxd.kafka.console.utils.ConvertUtil;
-import com.xuxd.kafka.console.utils.GsonUtil;
 import com.xuxd.kafka.console.utils.UUIDStrUtil;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
@@ -15,6 +13,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -185,7 +184,6 @@ class LegacyH2CompatibilityTest {
                 "SELECT ID, GROUP_ID, TOPIC, THAT_OFFSET, THIS_OFFSET, UPDATE_TIME FROM T_MIN_OFFSET_ALIGNMENT ORDER BY ID");
     }
 
-    @SuppressWarnings("unchecked")
     private String login(HttpClient http, int port, String username, String password) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/auth/login"))
                 .timeout(Duration.ofSeconds(10))
@@ -195,10 +193,9 @@ class LegacyH2CompatibilityTest {
                 .build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, resp.statusCode());
-        ResponseData result = GsonUtil.INSTANCE.get().fromJson(resp.body(), ResponseData.class);
-        assertEquals(0, result.getCode());
-        Map<String, Object> data = (Map<String, Object>) result.getData();
-        return String.valueOf(data.get("token"));
+        var result = JsonMapper.shared().readTree(resp.body());
+        assertEquals(0, result.required("code").intValue());
+        return result.required("data").required("token").stringValue();
     }
 
     private void assertRetiredStatus(HttpClient http, int port, String token,

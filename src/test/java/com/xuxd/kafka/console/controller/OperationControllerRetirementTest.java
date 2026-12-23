@@ -1,8 +1,8 @@
 package com.xuxd.kafka.console.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xuxd.kafka.console.beans.ConsoleData;
 import com.xuxd.kafka.console.beans.Credentials;
+import com.xuxd.kafka.console.beans.KafkaOperationResult;
 import com.xuxd.kafka.console.beans.dos.ClusterInfoDO;
 import com.xuxd.kafka.console.config.AuthConfig;
 import com.xuxd.kafka.console.filter.AuthFilter;
@@ -15,9 +15,12 @@ import kafka.console.TopicConsole;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
@@ -28,7 +31,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
-import com.xuxd.kafka.console.beans.KafkaOperationResult;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -135,7 +138,7 @@ class OperationControllerRetirementTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
 
-        ObjectMapper mapper = new ObjectMapper();
+        JsonMapper mapper = JsonMapper.shared();
         ConsoleData data = mapper.readValue(exported, ConsoleData.class);
         assertThat(data.getClusterInfoList()).extracting(ClusterInfoDO::getClusterName).contains("primary");
         assertThat(data.getSysUserList()).isNotEmpty();
@@ -166,6 +169,51 @@ class OperationControllerRetirementTest {
                 .andExpect(status().isForbidden());
         mvc.perform(multipart("/op/console/import").file(file).header("X-Auth-Token", limitedToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void restoresLegacyExportWithoutLoggingCredentials(CapturedOutput output) throws Exception {
+        String sample = """
+                {
+                  "clusterInfoList": [{"id":91,"clusterName":"旧集群","address":"test:9092",
+                    "properties":"{\\"ssl.key.password\\":\\"private-key\\"}"}],
+                  "clusterRoleRelationList": [{"id":92,"roleId":93,"clusterInfoId":91}],
+                  "sysRoleList": [{"id":93,"roleName":"旧角色","description":null,"permissionIds":"172,173"}],
+                  "sysUserList": [{"id":94,"username":"旧用户","password":"private-hash","salt":"private-salt","roleIds":"93"}],
+                  "kafkaUserList": [{"id":95,"username":"test","password":"private-kafka","clusterInfoId":91}]
+                }
+                """;
+        var file = new MockMultipartFile("file", "legacy.json", MediaType.APPLICATION_JSON_VALUE,
+                sample.getBytes(StandardCharsets.UTF_8));
+        mvc.perform(multipart("/op/console/import").file(file).header("X-Auth-Token", adminToken))
+                .andExpect(jsonPath("$.code").value(0));
+
+        byte[] result = mvc.perform(get("/op/console/export").header("X-Auth-Token", adminToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        var restored = JsonMapper.shared().readValue(result, ConsoleData.class);
+        var original = JsonMapper.shared().readValue(sample, ConsoleData.class);
+        assertThat(restored.getClusterInfoList()).usingRecursiveFieldByFieldElementComparatorIgnoringFields("updateTime")
+                .containsAll(original.getClusterInfoList());
+        assertThat(restored.getClusterRoleRelationList()).usingRecursiveFieldByFieldElementComparatorIgnoringFields("updateTime")
+                .containsAll(original.getClusterRoleRelationList());
+        assertThat(restored.getSysRoleList()).containsAll(original.getSysRoleList());
+        assertThat(restored.getSysUserList()).containsAll(original.getSysUserList());
+        assertThat(restored.getKafkaUserList()).usingRecursiveFieldByFieldElementComparatorIgnoringFields("updateTime")
+                .containsAll(original.getKafkaUserList());
+        assertThat(output.getAll()).contains("操作=控制台数据导入").doesNotContain("private-");
+    }
+
+    @Test
+    void rejectsUnknownBackupFieldsBeforeWritingAnyRows() throws Exception {
+        String sample = """
+                {"sysRoleList":[{"id":99,"roleName":"不应导入"}],"unknown":[]}
+                """;
+        var file = new MockMultipartFile("file", "unknown.json", MediaType.APPLICATION_JSON_VALUE,
+                sample.getBytes(StandardCharsets.UTF_8));
+        mvc.perform(multipart("/op/console/import").file(file).header("X-Auth-Token", adminToken))
+                .andExpect(jsonPath("$.code").value(-9999));
+        assertThat(jdbc.queryForObject("select count(*) from t_sys_role where id=99", Integer.class)).isZero();
     }
 
     @Test

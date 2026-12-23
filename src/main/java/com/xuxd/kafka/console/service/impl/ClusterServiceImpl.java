@@ -18,10 +18,10 @@ import com.xuxd.kafka.console.service.ClusterService;
 import com.xuxd.kafka.console.utils.KafkaAdminResults;
 import kafka.console.ClusterConsole;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.kafka.common.KafkaException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.util.CollectionUtils;
 
 import java.sql.Timestamp;
 import java.time.Instant;

@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Set;
 import kafka.console.KafkaConfigConsole;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections.CollectionUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -67,7 +66,7 @@ public class KafkaAclSchedule {
                     clusterInfoIds.add(infoDO.getId());
                 }
             }
-            if (CollectionUtils.isNotEmpty(clusterInfoIds)) {
+            if (!clusterInfoIds.isEmpty()) {
                 log.info("Clear the cluster id {}, which not found.", clusterInfoIds);
                 QueryWrapper<KafkaUserDO> wrapper = new QueryWrapper<>();
                 wrapper.notIn("cluster_info_id", clusterInfoIds);
