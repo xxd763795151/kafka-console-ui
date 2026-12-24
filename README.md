@@ -117,7 +117,7 @@ docker run -d --name kafka-console-ui --restart unless-stopped -p 127.0.0.1:7766
 如果想通过源码打包，查看：[源码打包说明](./document/package/源码打包.md)
 
 ## 本地开发
-后端使用 Java 17，在仓库根目录执行 `mvn clean test`。Kafka 客户端与业务操作位于 [kafka/console](./src/main/java/kafka/console/)。IDE 配置、前后端联调和隔离测试方法见[开发配置](./document/develop/开发配置.md)。
+后端使用 Java 17，在仓库根目录执行 `mvn clean test`。Kafka 客户端与业务操作位于 [client](./src/main/java/io/github/xxd763795151/kcu/client/)。IDE 配置、前后端联调和隔离测试方法见[开发配置](./document/develop/开发配置.md)。
 
 ## 登录认证和权限
 1.0.7版本及之前，主分支不支持登录认证，感谢@dongyinuo 同学开发了一版支持登录认证，及相关的按钮权限（主要有两个角色：管理员和普通开发人员）。  

@@ -8,7 +8,7 @@
         <version>4.1.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
-    <groupId>com.xuxd</groupId>
+    <groupId>io.github.xxd763795151</groupId>
     <artifactId>kafka-console-ui</artifactId>
     <version>1.4.0</version>
     <name>kafka-console-ui</name>
